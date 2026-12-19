@@ -8,6 +8,11 @@ export interface Station {
   timeZone: TimeZoneId;
 }
 
+export interface GeoPoint {
+  lat: number;
+  lon: number;
+}
+
 export type JourneyMode = 'train' | 'bus' | 'flight' | 'ferry' | 'other';
 
 export interface Polyline {
@@ -41,7 +46,7 @@ export interface JourneyQuery {
 }
 
 export interface RoutingProvider {
-  searchStations(text: string): Promise<Station[]>;
+  searchStations(text: string, near?: GeoPoint): Promise<Station[]>;
   searchJourneys(q: JourneyQuery): Promise<JourneyOption[]>;
 }
 

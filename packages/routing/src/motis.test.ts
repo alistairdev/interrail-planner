@@ -174,6 +174,46 @@ describe('MotisProvider station search', () => {
     expect(testDeps.increments).toEqual([]);
   });
 
+  it('biases geocode with the near point, ranks by distance and drops non-stop results', async () => {
+    const fixture = loadFixture('geocode-belgrade.json');
+    if (!Array.isArray(fixture)) {
+      throw new Error('Expected geocode fixture array');
+    }
+    fixture.push({ type: 'ADDRESS', name: 'Not A Stop', id: 'address-1', lat: 44.79, lon: 20.45 });
+    const testDeps = makeDeps(fixture);
+    const stations = await provider(testDeps.deps).searchStations('Belgrade', {
+      lat: 44.7866,
+      lon: 20.4489,
+    });
+    expect(stations.every((station) => station.name !== 'Not A Stop')).toBe(true);
+    expect(stations[0]?.timeZone).toBe('Europe/Belgrade');
+    expect(stations[0]?.name).toBe('Belgrade Bus Station');
+    expect(stations.slice(0, 3).every((station) => station.timeZone === 'Europe/Belgrade')).toBe(
+      true,
+    );
+    const call = testDeps.calls[0];
+    if (call === undefined) {
+      throw new Error('Expected a request');
+    }
+    const url = new URL(call.url);
+    expect(url.searchParams.get('type')).toBe('STOP');
+    expect(url.searchParams.get('place')).toBe('44.7866,20.4489');
+    expect(testDeps.cache.sets[0]).toContain('stations:v6:Belgrade:44.7866,20.4489');
+  });
+
+  it('ranks cached stations by the near point without fetching', async () => {
+    const fixture = loadFixture('geocode-belgrade.json');
+    const testDeps = makeDeps(fixture, {
+      cacheInitial: { 'stations:v6:Belgrade:44.7866,20.4489': fixture },
+    });
+    const stations = await provider(testDeps.deps).searchStations('Belgrade', {
+      lat: 44.7866,
+      lon: 20.4489,
+    });
+    expect(stations[0]?.name).toBe('Belgrade Bus Station');
+    expect(testDeps.fetchFn).not.toHaveBeenCalled();
+  });
+
   it('ignores a malformed cache entry and fetches a fresh response', async () => {
     const fixture = loadFixture('geocode-budapest.json');
     const testDeps = makeDeps(fixture, {
@@ -259,7 +299,7 @@ describe('MotisProvider journey search', () => {
   });
 
   it('maps long distance and regional rail to trains and coach and bus to buses', async () => {
-    const railFixture = loadFixture('plan-budapest-zurich-night.json');
+    const railFixture = loadFixture('plan-budapest-zurich.json');
     const railDeps = makeDeps(railFixture);
     const railOptions = await provider(railDeps.deps).searchJourneys({ ...QUERY, maxResults: 3 });
     expect(railOptions[0]?.segments.map((segment) => segment.mode)).toEqual([

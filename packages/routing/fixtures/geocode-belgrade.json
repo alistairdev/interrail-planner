@@ -1,0 +1,562 @@
+[
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "Belgrade bus station",
+    "id": "al-ShowMeBus_station-231",
+    "lat": 44.806118000000005,
+    "lon": 20.415311999999997,
+    "country": "RS",
+    "tz": "Europe/Belgrade",
+    "areas": [
+      {
+        "name": "Serbia",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Central Serbia",
+        "adminLevel": 4,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "City of Belgrade",
+        "adminLevel": 6,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "City of Belgrade",
+        "adminLevel": 7,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "New Belgrade Urban Municipality",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      },
+      {
+        "name": "New Belgrade",
+        "adminLevel": 9,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Sava Quay",
+        "adminLevel": 10,
+        "matched": false,
+        "unique": false,
+        "default": false
+      }
+    ],
+    "score": -17.90257453918457,
+    "modes": ["COACH"],
+    "importance": 0.0005571625661104918
+  },
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "Belgrade Bus Station",
+    "id": "eu-blablacar-bus_BEL",
+    "lat": 44.810089999999995,
+    "lon": 20.454275000000003,
+    "country": "RS",
+    "tz": "Europe/Belgrade",
+    "areas": [
+      {
+        "name": "Serbia",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Central Serbia",
+        "adminLevel": 4,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "City of Belgrade",
+        "adminLevel": 6,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "City of Belgrade",
+        "adminLevel": 7,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Savski Venac Urban Municipality",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      },
+      {
+        "name": "Београд (Савски венац)",
+        "adminLevel": 9,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "МЗ Слободан Пенезић-Крцун",
+        "adminLevel": 10,
+        "matched": false,
+        "unique": false,
+        "default": false
+      }
+    ],
+    "score": -17.099998474121094,
+    "modes": [],
+    "importance": 0
+  },
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "Belgrade Bus Station (BAS)",
+    "id": "mk-AD-Galeb_BEG",
+    "lat": 44.80608699999999,
+    "lon": 20.410781999999998,
+    "country": "RS",
+    "tz": "Europe/Belgrade",
+    "areas": [
+      {
+        "name": "Serbia",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Central Serbia",
+        "adminLevel": 4,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "City of Belgrade",
+        "adminLevel": 6,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "City of Belgrade",
+        "adminLevel": 7,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "New Belgrade Urban Municipality",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      },
+      {
+        "name": "New Belgrade",
+        "adminLevel": 9,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Sava Quay",
+        "adminLevel": 10,
+        "matched": false,
+        "unique": false,
+        "default": false
+      }
+    ],
+    "score": -16.700000762939453,
+    "modes": ["BUS"],
+    "importance": 0.000001867721721282578
+  },
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "Belgrade Theatre",
+    "id": "gb-dft-bods_43000004101",
+    "lat": 52.41041,
+    "lon": -1.5138199999999997,
+    "country": "GB",
+    "tz": "Europe/London",
+    "areas": [
+      {
+        "name": "United Kingdom",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "England",
+        "adminLevel": 4,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "West Midlands",
+        "adminLevel": 5,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Coventry",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      }
+    ],
+    "score": -16.276287078857422,
+    "modes": ["BUS"],
+    "importance": 0.000363525643479079
+  },
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "Rio / de Belgrade",
+    "id": "ca-qc-STL_JANV2742726",
+    "lat": 45.613026,
+    "lon": -73.74605000000001,
+    "country": "CA",
+    "tz": "America/Toronto",
+    "areas": [
+      {
+        "name": "Canada",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Quebec",
+        "adminLevel": 4,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Laval (administrative region)",
+        "adminLevel": 5,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Laval",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      },
+      {
+        "name": "Auteuil",
+        "adminLevel": 10,
+        "matched": false,
+        "unique": false,
+        "default": false
+      }
+    ],
+    "score": -16.100000381469727,
+    "modes": ["BUS"],
+    "importance": 0.000015768328012200072
+  },
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "BELGRADE Village",
+    "id": "be-tec_tec:s-belgradevillage",
+    "lat": 50.470734,
+    "lon": 4.825674499999999,
+    "country": "BE",
+    "zip": "5001",
+    "tz": "Europe/Brussels",
+    "areas": [
+      {
+        "name": "Belgium",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Wallonia",
+        "adminLevel": 4,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Namur",
+        "adminLevel": 6,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Namur",
+        "adminLevel": 7,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Namur",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      },
+      {
+        "name": "Belgrade",
+        "adminLevel": 9,
+        "matched": false,
+        "unique": false,
+        "default": false
+      }
+    ],
+    "score": -15.84999942779541,
+    "modes": ["BUS"],
+    "importance": 0.000019883695131284185
+  },
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "BELGRADE Casernes",
+    "id": "be-tec_tec:s-belgradecasernes",
+    "lat": 50.464310000000005,
+    "lon": 4.81837,
+    "country": "BE",
+    "zip": "5001",
+    "tz": "Europe/Brussels",
+    "areas": [
+      {
+        "name": "Belgium",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Wallonia",
+        "adminLevel": 4,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Namur",
+        "adminLevel": 6,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Namur",
+        "adminLevel": 7,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Namur",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      },
+      {
+        "name": "Belgrade",
+        "adminLevel": 9,
+        "matched": false,
+        "unique": false,
+        "default": false
+      }
+    ],
+    "score": -15.59999942779541,
+    "modes": ["BUS"],
+    "importance": 0.000014734409887751099
+  },
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "MCFADDEN-BELGRADE",
+    "id": "us-ca-OC-Bus_7484",
+    "lat": 33.737705000000005,
+    "lon": -117.958115,
+    "country": "US",
+    "tz": "America/Los_Angeles",
+    "areas": [
+      {
+        "name": "United States",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "California",
+        "adminLevel": 4,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Orange County",
+        "adminLevel": 6,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Westminster",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      }
+    ],
+    "score": -15.59999942779541,
+    "modes": ["BUS"],
+    "importance": 0.000016768892237450927
+  },
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "BELGRADE Rue Arnould",
+    "id": "be-tec_tec:s-belgraderuearnould",
+    "lat": 50.46044,
+    "lon": 4.8212247,
+    "country": "BE",
+    "zip": "5001",
+    "tz": "Europe/Brussels",
+    "areas": [
+      {
+        "name": "Belgium",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Wallonia",
+        "adminLevel": 4,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Namur",
+        "adminLevel": 6,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Namur",
+        "adminLevel": 7,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Namur",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      },
+      {
+        "name": "Belgrade",
+        "adminLevel": 9,
+        "matched": false,
+        "unique": false,
+        "default": false
+      }
+    ],
+    "score": -15.09999942779541,
+    "modes": ["BUS"],
+    "importance": 0.000012086537026334554
+  },
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "BELGRADE Rue Delhaye",
+    "id": "be-tec_tec:s-belgraderuedelhaye",
+    "lat": 50.463985,
+    "lon": 4.824141499999999,
+    "country": "BE",
+    "zip": "5001",
+    "tz": "Europe/Brussels",
+    "areas": [
+      {
+        "name": "Belgium",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Wallonia",
+        "adminLevel": 4,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Namur",
+        "adminLevel": 6,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Namur",
+        "adminLevel": 7,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Namur",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      },
+      {
+        "name": "Belgrade",
+        "adminLevel": 9,
+        "matched": false,
+        "unique": false,
+        "default": false
+      }
+    ],
+    "score": -15.09999942779541,
+    "modes": ["BUS"],
+    "importance": 0.000012147441339038778
+  }
+]

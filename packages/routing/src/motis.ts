@@ -1,8 +1,9 @@
 import { Temporal } from '@js-temporal/polyfill';
-import { isInstantString, isTimeZoneId, timeZoneAt } from '@interrail/core';
+import { distanceMetres, isInstantString, isTimeZoneId, timeZoneAt } from '@interrail/core';
 import { MOTIS_GEOCODE_VERSION } from './constants.js';
 import {
   RoutingLimitError,
+  type GeoPoint,
   type JourneyMode,
   type JourneyOption,
   type JourneyQuery,
@@ -99,7 +100,7 @@ function parseGeocodeMatch(value: unknown, index: number): Station | null {
   return { ...station, id };
 }
 
-function parseGeocodeResponse(payload: unknown): Station[] {
+function parseGeocodeResponse(payload: unknown, near?: GeoPoint): Station[] {
   const matches = requireArray(payload, 'geocode response');
   const stations: Station[] = [];
   for (const [index, match] of matches.entries()) {
@@ -108,7 +109,10 @@ function parseGeocodeResponse(payload: unknown): Station[] {
       stations.push(station);
     }
   }
-  return stations;
+  if (near === undefined) {
+    return stations;
+  }
+  return [...stations].sort((a, b) => distanceMetres(a, near) - distanceMetres(b, near));
 }
 
 interface ModeMapping {
@@ -256,12 +260,13 @@ export class MotisProvider implements RoutingProvider {
     this.userAgent = `interrail-planner/${config.packageVersion} (${config.contact})`;
   }
 
-  async searchStations(text: string): Promise<Station[]> {
-    const cacheKey = `stations:${this.config.apiVersion}:${text}`;
+  async searchStations(text: string, near?: GeoPoint): Promise<Station[]> {
+    const nearKey = near === undefined ? '' : `:${String(near.lat)},${String(near.lon)}`;
+    const cacheKey = `stations:${this.config.apiVersion}:${text}${nearKey}`;
     const cached = await this.deps.cache.get(cacheKey);
     if (cached !== null) {
       try {
-        return parseGeocodeResponse(cached);
+        return parseGeocodeResponse(cached, near);
       } catch {
         // Ignore malformed cache entries and fetch a fresh response.
       }
@@ -271,8 +276,11 @@ export class MotisProvider implements RoutingProvider {
     url.searchParams.set('type', 'STOP');
     url.searchParams.set('language', 'en');
     url.searchParams.set('numResults', '10');
+    if (near !== undefined) {
+      url.searchParams.set('place', `${String(near.lat)},${String(near.lon)}`);
+    }
     const payload = await this.request(url);
-    const stations = parseGeocodeResponse(payload);
+    const stations = parseGeocodeResponse(payload, near);
     await this.deps.cache.set(cacheKey, payload);
     return stations;
   }

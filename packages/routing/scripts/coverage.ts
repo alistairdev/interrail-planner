@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { Temporal } from '@js-temporal/polyfill';
 import {
   localDateOf,
@@ -8,14 +9,19 @@ import {
 } from '@interrail/core';
 import {
   createRoutingProvider,
+  type CacheStore,
+  type GeoPoint,
   type JourneyOption,
+  type RoutingDeps,
   type RoutingProvider,
   type Station,
+  type UsageStore,
 } from '@interrail/routing';
 
 interface StationSpec {
   label: string;
   query: string;
+  near: GeoPoint;
 }
 
 interface RouteSpec {
@@ -25,6 +31,7 @@ interface RouteSpec {
 
 interface CoverageRow {
   route: string;
+  stations: string;
   date: LocalDate;
   options: string;
   firstDeparture: string;
@@ -34,17 +41,14 @@ interface CoverageRow {
 }
 
 const STATIONS: readonly StationSpec[] = [
-  { label: 'Paris', query: 'Paris' },
-  { label: 'Zurich', query: 'Zurich' },
-  { label: 'Munich', query: 'Munich' },
-  { label: 'Prague', query: 'Prague' },
-  { label: 'Kraków', query: 'Kraków' },
-  { label: 'Budapest', query: 'Budapest' },
-  { label: 'Belgrade', query: 'Belgrade' },
-  { label: 'Sofia', query: 'Sofia' },
-  { label: 'Sarajevo', query: 'Sarajevo' },
-  { label: 'Podgorica/Bar', query: 'Bar' },
-  { label: 'Thessaloniki', query: 'Thessaloniki' },
+  { label: 'Paris', query: 'Paris', near: { lat: 48.8566, lon: 2.3522 } },
+  { label: 'Zurich', query: 'Zurich', near: { lat: 47.3769, lon: 8.5417 } },
+  { label: 'Prague', query: 'Prague', near: { lat: 50.0755, lon: 14.4378 } },
+  { label: 'Budapest', query: 'Budapest', near: { lat: 47.4979, lon: 19.0402 } },
+  { label: 'Belgrade', query: 'Belgrade', near: { lat: 44.7866, lon: 20.4489 } },
+  { label: 'Sofia', query: 'Sofia', near: { lat: 42.6977, lon: 23.3219 } },
+  { label: 'Podgorica/Bar', query: 'Bar', near: { lat: 42.0931, lon: 19.1003 } },
+  { label: 'Thessaloniki', query: 'Thessaloniki', near: { lat: 40.6401, lon: 22.9444 } },
 ];
 
 const ROUTES: readonly RouteSpec[] = [
@@ -58,6 +62,49 @@ const ROUTES: readonly RouteSpec[] = [
 
 const MATRIX_DATE: LocalDate = '2027-05-18';
 const DEPARTURE_TIME = '07:00';
+
+function loadFixture(name: string): unknown {
+  const text = readFileSync(`packages/routing/fixtures/${name}`, 'utf8');
+  const parsed: unknown = JSON.parse(text);
+  return parsed;
+}
+
+function createDeps(): RoutingDeps {
+  const entries = new Map<string, unknown>();
+  const counts = new Map<string, number>();
+  const stationFixtures = new Map<string, unknown>([
+    ['Budapest', loadFixture('geocode-budapest.json')],
+    ['Belgrade', loadFixture('geocode-belgrade.json')],
+  ]);
+  const cache: CacheStore = {
+    get: (key) => {
+      if (key.startsWith('stations:')) {
+        for (const [label, payload] of stationFixtures) {
+          if (key.includes(`:${label}:`)) {
+            return Promise.resolve(payload);
+          }
+        }
+      }
+      return Promise.resolve(entries.get(key) ?? null);
+    },
+    set: (key, value) => {
+      entries.set(key, value);
+      return Promise.resolve();
+    },
+  };
+  const usage: UsageStore = {
+    increment: (day) => {
+      const next = (counts.get(day) ?? 0) + 1;
+      counts.set(day, next);
+      return Promise.resolve(next);
+    },
+  };
+  return {
+    fetch: (url, init) => fetch(url, init),
+    usage,
+    cache,
+  };
+}
 
 function laterDate(): LocalDate {
   return Temporal.Now.plainDateISO().add({ weeks: 4 }).toString();
@@ -93,10 +140,16 @@ function formatFirstDeparture(option: JourneyOption | undefined): string {
   return `${localDateOf(first.departs)} ${localTimeOf(first.departs)}`;
 }
 
-function buildRow(route: string, date: LocalDate, options: JourneyOption[]): CoverageRow {
+function buildRow(
+  route: string,
+  stations: string,
+  date: LocalDate,
+  options: JourneyOption[],
+): CoverageRow {
   const first = options[0];
   return {
     route,
+    stations,
     date,
     options: String(options.length),
     firstDeparture: formatFirstDeparture(first),
@@ -109,6 +162,7 @@ function buildRow(route: string, date: LocalDate, options: JourneyOption[]): Cov
 function printTable(rows: CoverageRow[]): void {
   const headers = [
     'Route',
+    'Stations',
     'Date',
     'Options',
     'First departure',
@@ -118,6 +172,7 @@ function printTable(rows: CoverageRow[]): void {
   ];
   const values = rows.map((row) => [
     row.route,
+    row.stations,
     row.date,
     row.options,
     row.firstDeparture,
@@ -141,7 +196,7 @@ function printTable(rows: CoverageRow[]): void {
 async function lookupStations(provider: RoutingProvider): Promise<Map<string, Station | null>> {
   const found = new Map<string, Station | null>();
   for (const spec of STATIONS) {
-    const matches = await provider.searchStations(spec.query);
+    const matches = await provider.searchStations(spec.query, spec.near);
     found.set(spec.label, matches[0] ?? null);
   }
   return found;
@@ -155,10 +210,13 @@ async function runCoverage(provider: RoutingProvider): Promise<CoverageRow[]> {
     const from = stations.get(route.from) ?? null;
     const to = stations.get(route.to) ?? null;
     const routeName = `${route.from} → ${route.to}`;
+    const stationNames =
+      from === null || to === null ? 'station missing' : `${from.name} → ${to.name}`;
     for (const date of dates) {
       if (from === null || to === null) {
         rows.push({
           route: routeName,
+          stations: stationNames,
           date,
           options: 'station missing',
           firstDeparture: '—',
@@ -170,14 +228,14 @@ async function runCoverage(provider: RoutingProvider): Promise<CoverageRow[]> {
       }
       const departAfter = zonedInstantFromLocal(date, DEPARTURE_TIME, from.timeZone).at;
       const options = await provider.searchJourneys({ from, to, departAfter });
-      rows.push(buildRow(routeName, date, options));
+      rows.push(buildRow(routeName, stationNames, date, options));
     }
   }
   return rows;
 }
 
 async function main(): Promise<void> {
-  const provider = createRoutingProvider(process.env);
+  const provider = createRoutingProvider(process.env, createDeps());
   if (provider === null) {
     throw new Error('Routing lookup is off: set ROUTING_CONTACT');
   }

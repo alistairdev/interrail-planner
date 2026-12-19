@@ -9,6 +9,7 @@ export { MotisProvider, type MotisConfig } from './motis.js';
 export {
   RoutingLimitError,
   type CacheStore,
+  type GeoPoint,
   type JourneyMode,
   type JourneyOption,
   type JourneyQuery,
