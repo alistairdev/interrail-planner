@@ -55,6 +55,10 @@ export type Cost = InferResponseType<
   Client['api']['v1']['trips'][':tripId']['costs'][':costId']['$patch'],
   200
 >;
+export type Actual = InferResponseType<
+  Client['api']['v1']['trips'][':tripId']['actuals'][':actualId']['$get'],
+  200
+>;
 export type FxRate = InferResponseType<Client['api']['v1']['fx']['manual']['$post'], 201>;
 export type FxRates = InferResponseType<Client['api']['v1']['fx']['rates']['$get'], 200>;
 

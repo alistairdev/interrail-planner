@@ -1,4 +1,5 @@
 import type {
+  Actual,
   ApiKey,
   Cost,
   CreatedApiKey,
@@ -77,6 +78,7 @@ export type ReservationRecord = SegmentRecord['reservations'][number];
 export type StayRecord = FullPlan['stays'][number];
 export type PlanItemRecord = FullPlan['planItems'][number];
 export type CostRecord = Cost;
+export type ActualRecord = Actual;
 export type BudgetStopRecord = FullPlan['budget']['stops'][number];
 
 export interface NewCostInput {
@@ -222,6 +224,45 @@ export interface NewPlanItemInput {
   booked?: boolean;
 }
 
+interface ZonedInstantInput {
+  at: string;
+  timeZone: string;
+}
+
+interface DifferentTrainInput {
+  operator?: string | null;
+  serviceName?: string | null;
+  departs: ZonedInstantInput;
+  arrives: ZonedInstantInput;
+}
+
+export interface NewSegmentTakenInput {
+  segmentId: string;
+  happenedAt?: ZonedInstantInput;
+  actualArrival?: ZonedInstantInput;
+  differentTrain?: DifferentTrainInput;
+  note?: string | null;
+}
+
+export interface NewPlaceVisitedInput {
+  placeId: string;
+  happenedAt?: ZonedInstantInput;
+  rating?: number | null;
+  note?: string | null;
+  photoFileId?: string | null;
+}
+
+export interface NewDaySpendInput {
+  date: string;
+  stopId: string;
+  amount: { amountMinor: number; currency: string };
+  category?: CostRecord['category'];
+  note?: string | null;
+  rate?: number;
+  rateDate?: string;
+  rateSource?: 'manual' | 'frankfurter';
+}
+
 export interface DataSource {
   uploadFile(file: File): Promise<UploadedFile>;
   listTrips(): Promise<Trip[]>;
@@ -285,6 +326,9 @@ export interface DataSource {
   deleteStay(tripId: string, stopId: string, stayId: string, confirm?: boolean): Promise<Stay>;
   createPlanItem(tripId: string, stopId: string, input: NewPlanItemInput): Promise<PlanItem>;
   deletePlanItem(tripId: string, stopId: string, planItemId: string): Promise<PlanItem>;
+  createSegmentTaken(tripId: string, input: NewSegmentTakenInput): Promise<ActualRecord>;
+  createPlaceVisited(tripId: string, input: NewPlaceVisitedInput): Promise<ActualRecord>;
+  createDaySpend(tripId: string, input: NewDaySpendInput): Promise<ActualRecord>;
   createCost(tripId: string, input: NewCostInput): Promise<CostRecord>;
   updateCost(tripId: string, costId: string, input: UpdateCostInput): Promise<CostRecord>;
   setCostActual(costId: string, input: ActualCostInput): Promise<CostRecord>;

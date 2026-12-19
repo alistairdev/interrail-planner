@@ -1,6 +1,7 @@
 import { ApiError, apiClient } from '../api/client';
 import type {
   ActualCostInput,
+  ActualRecord,
   ApiKey,
   Cost,
   CreatedApiKey,
@@ -11,13 +12,16 @@ import type {
   Leg,
   NewApiKeyInput,
   NewCostInput,
+  NewDaySpendInput,
   NewLegInput,
   NewManualRateInput,
   NewPassInput,
   NewPlaceInput,
+  NewPlaceVisitedInput,
   NewPlanItemInput,
   NewReservationInput,
   NewSegmentInput,
+  NewSegmentTakenInput,
   NewStayInput,
   NewStopInput,
   NewTripInput,
@@ -376,6 +380,33 @@ export class ApiDataSource implements DataSource {
     return readJson(
       apiClient.api.v1.trips[':tripId'].stops[':stopId']['plan-items'][':planItemId'].$delete({
         param: { tripId, stopId, planItemId },
+      }),
+    );
+  }
+
+  createSegmentTaken(tripId: string, input: NewSegmentTakenInput): Promise<ActualRecord> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].actuals['segment-taken'].$post({
+        param: { tripId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  createPlaceVisited(tripId: string, input: NewPlaceVisitedInput): Promise<ActualRecord> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].actuals['place-visited'].$post({
+        param: { tripId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  createDaySpend(tripId: string, input: NewDaySpendInput): Promise<ActualRecord> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].actuals['day-spend'].$post({
+        param: { tripId },
+        json: { ...input },
       }),
     );
   }

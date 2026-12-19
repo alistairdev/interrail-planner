@@ -14,6 +14,7 @@ import {
 import { useParams, useSearchParams } from 'react-router';
 import { useFullPlan, usePlaces } from '../data/hooks';
 import type {
+  ActualRecord,
   FullPlan,
   LegRecord,
   Place,
@@ -23,6 +24,8 @@ import type {
   StopRecord,
 } from '../data/types';
 import { zonedFromColumns } from '../plan/format';
+import { DaySpendForm, PlaceVisitedControl, SegmentActualControls } from './ActualForms';
+import { PlanVsActual, latestActualFor, type PlanVsActualSegment } from './PlanVsActual';
 
 const SLOT_ORDER: Record<PlanItemRecord['slot'], number> = {
   morning: 9 * 60,
@@ -322,8 +325,16 @@ function placesInCity(plan: FullPlan, places: Place[], stop: StopRecord | null):
   );
 }
 
-function TimelineItem({ entry }: { entry: TimelineEntry }) {
+interface TimelineItemProps {
+  entry: TimelineEntry;
+  tripId: string;
+  date: LocalDate;
+  actuals: ActualRecord[];
+}
+
+function TimelineItem({ entry, tripId, date, actuals }: TimelineItemProps) {
   if (entry.kind === 'planItem') {
+    const placeActual = latestActualFor(actuals, 'place_visited', entry.item.placeId);
     return (
       <li>
         <strong>{entry.item.place.name}</strong>{' '}
@@ -332,10 +343,19 @@ function TimelineItem({ entry }: { entry: TimelineEntry }) {
             ? entry.item.slot
             : `${entry.item.fixedTime} (${entry.stop.timeZone})`}
         </span>
+        <PlaceVisitedControl
+          tripId={tripId}
+          placeId={entry.item.placeId}
+          placeName={entry.item.place.name}
+          date={date}
+          timeZone={entry.stop.timeZone}
+          actual={placeActual}
+        />
       </li>
     );
   }
   const label = segmentLabel(entry.segment);
+  const segmentActual = latestActualFor(actuals, 'segment_taken', entry.segment.id);
   return (
     <li>
       <strong>{label.title}</strong>{' '}
@@ -348,6 +368,13 @@ function TimelineItem({ entry }: { entry: TimelineEntry }) {
           — {entry.state === 'continuing' ? 'Continuing' : 'Arriving'}
         </span>
       )}
+      <SegmentActualControls
+        tripId={tripId}
+        segment={entry.segment}
+        departs={entry.departs}
+        arrives={entry.arrives}
+        actual={segmentActual}
+      />
     </li>
   );
 }
@@ -393,7 +420,17 @@ export function TodayPage() {
   const stay = stayForDate(plan, date);
   const next = nextCandidate(plan, now);
   const timeline = timelineForDate(plan, date);
-  const alsoInCity = placesInCity(plan, placesQuery.data ?? [], stop);
+  const places = placesQuery.data ?? [];
+  const alsoInCity = placesInCity(plan, places, stop);
+  const segmentComparisons: PlanVsActualSegment[] = timeline
+    .filter((entry): entry is TimelineSegment => entry.kind === 'segment')
+    .map((entry) => ({
+      id: entry.segment.id,
+      label: segmentLabel(entry.segment).title,
+      segment: entry.segment,
+      departs: entry.departs,
+      arrives: entry.arrives,
+    }));
 
   function selectDate(nextDate: LocalDate) {
     const nextParams = new URLSearchParams(searchParams);
@@ -443,11 +480,32 @@ export function TodayPage() {
         ) : (
           <ul>
             {timeline.map((entry) => (
-              <TimelineItem key={`${entry.kind}-${entry.id}`} entry={entry} />
+              <TimelineItem
+                key={`${entry.kind}-${entry.id}`}
+                entry={entry}
+                tripId={tripId}
+                date={date}
+                actuals={plan.actuals}
+              />
             ))}
           </ul>
         )}
       </section>
+
+      {stop !== null && (
+        <section className="day-spend" aria-label="Day spend">
+          <h2>Day spend</h2>
+          <DaySpendForm tripId={tripId} date={date} stop={stop} />
+        </section>
+      )}
+
+      <PlanVsActual
+        plan={plan}
+        date={date}
+        stop={stop}
+        segments={segmentComparisons}
+        places={places}
+      />
 
       <section className="tonight-stay" aria-label="Tonight's stay">
         <h2>Tonight's stay</h2>
@@ -488,7 +546,15 @@ export function TodayPage() {
             <ul>
               {alsoInCity.map((place) => (
                 <li key={place.id}>
-                  {place.name} ({place.kind})
+                  {place.name} ({place.kind}){' '}
+                  <PlaceVisitedControl
+                    tripId={tripId}
+                    placeId={place.id}
+                    placeName={place.name}
+                    date={date}
+                    timeZone={stop.timeZone}
+                    actual={latestActualFor(plan.actuals, 'place_visited', place.id)}
+                  />
                 </li>
               ))}
             </ul>

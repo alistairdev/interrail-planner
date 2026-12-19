@@ -5,9 +5,19 @@ interface TicketFileFieldProps {
   fileId: string | null;
   onChange: (fileId: string | null) => void;
   onError: (message: string | null) => void;
+  label?: string;
+  removeLabel?: string;
+  linkLabel?: string;
 }
 
-export function TicketFileField({ fileId, onChange, onError }: TicketFileFieldProps) {
+export function TicketFileField({
+  fileId,
+  onChange,
+  onError,
+  label = 'Ticket file',
+  removeLabel = 'Remove ticket',
+  linkLabel = 'View ticket file',
+}: TicketFileFieldProps) {
   const dataSource = useDataSource();
   const inputId = useId();
   const [uploading, setUploading] = useState(false);
@@ -33,7 +43,7 @@ export function TicketFileField({ fileId, onChange, onError }: TicketFileFieldPr
   return (
     <div className="ticket-file-field">
       <label htmlFor={inputId}>
-        Ticket file
+        {label}
         <input
           id={inputId}
           type="file"
@@ -49,7 +59,7 @@ export function TicketFileField({ fileId, onChange, onError }: TicketFileFieldPr
       {fileId !== null && (
         <span className="ticket-file-current">
           <a href={`/api/v1/files/${fileId}`} target="_blank" rel="noreferrer">
-            {filename ?? 'View ticket file'}
+            {filename ?? linkLabel}
           </a>
           <button
             type="button"
@@ -58,7 +68,7 @@ export function TicketFileField({ fileId, onChange, onError }: TicketFileFieldPr
               onChange(null);
             }}
           >
-            Remove ticket
+            {removeLabel}
           </button>
         </span>
       )}

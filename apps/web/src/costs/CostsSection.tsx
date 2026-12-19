@@ -17,6 +17,7 @@ import type {
   UpdateCostInput,
 } from '../data/types';
 import { poundsToPence } from '../layout/money';
+import { ManualRateForm } from './ManualRateForm';
 
 const CATEGORIES: readonly CostRecord['category'][] = [
   'pass',
@@ -167,49 +168,22 @@ function AddCostForm({ tripId, stop, plan }: AddCostFormProps) {
   if (pendingRate !== null) {
     const currencyCode = pendingRate.amount.currency;
     return (
-      <form
+      <ManualRateForm
         className="cost-form"
-        aria-label={`Manual rate for ${currencyCode}`}
+        currency={currencyCode}
+        manualRate={manualRate}
+        onManualRateChange={setManualRate}
+        rateDate={rateDate}
+        onRateDateChange={setRateDate}
+        submitLabel="Save rate and cost"
+        error={rateError}
         onSubmit={(event) => {
           void handleManualRate(event);
         }}
-      >
-        <p>No exchange rate for {currencyCode}. Enter a manual rate.</p>
-        <label>
-          Manual rate ({currencyCode} per GBP)
-          <input
-            inputMode="decimal"
-            value={manualRate}
-            onChange={(event) => {
-              setManualRate(event.target.value);
-            }}
-          />
-        </label>
-        <label>
-          Rate date
-          <input
-            type="date"
-            value={rateDate}
-            onChange={(event) => {
-              setRateDate(event.target.value);
-            }}
-          />
-        </label>
-        <button type="submit">Save rate and cost</button>
-        <button
-          type="button"
-          onClick={() => {
-            setPendingRate(null);
-          }}
-        >
-          Cancel rate
-        </button>
-        {rateError !== null && (
-          <p className="error" role="alert">
-            {rateError}
-          </p>
-        )}
-      </form>
+        onCancel={() => {
+          setPendingRate(null);
+        }}
+      />
     );
   }
 

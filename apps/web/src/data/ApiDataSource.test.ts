@@ -2,12 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import { ApiDataSource } from './ApiDataSource';
 import type {
+  NewDaySpendInput,
   NewLegInput,
   NewPassInput,
   NewPlaceInput,
+  NewPlaceVisitedInput,
   NewPlanItemInput,
   NewReservationInput,
   NewSegmentInput,
+  NewSegmentTakenInput,
   NewStayInput,
   NewStopInput,
   NewTripInput,
@@ -147,6 +150,23 @@ describe('ApiDataSource', () => {
     await source.deleteStay(TRIP_ID, STOP_ID, STAY_ID, true);
     await source.createPlanItem(TRIP_ID, STOP_ID, planItem);
     await source.deletePlanItem(TRIP_ID, STOP_ID, PLAN_ITEM_ID);
+    const segmentTaken: NewSegmentTakenInput = {
+      segmentId: SEGMENT_ID,
+      actualArrival: { at: '2027-05-03T10:55:00Z', timeZone: 'Europe/Budapest' },
+    };
+    const placeVisited: NewPlaceVisitedInput = {
+      placeId: PLACE_ID,
+      rating: 4,
+      note: 'Good',
+    };
+    const daySpend: NewDaySpendInput = {
+      date: '2027-05-03',
+      stopId: STOP_ID,
+      amount: { amountMinor: 1250, currency: 'EUR' },
+    };
+    await source.createSegmentTaken(TRIP_ID, segmentTaken);
+    await source.createPlaceVisited(TRIP_ID, placeVisited);
+    await source.createDaySpend(TRIP_ID, daySpend);
     await source.createCost(TRIP_ID, {
       stopId: null,
       category: 'other',
@@ -159,13 +179,16 @@ describe('ApiDataSource', () => {
     await source.getFxRates();
     await source.saveManualRate({ currency: 'RSD', rate: 140.72, date: '2027-05-01' });
 
-    expect(fetchMock).toHaveBeenCalledTimes(44);
+    expect(fetchMock).toHaveBeenCalledTimes(47);
     const urls = calledUrls(fetchMock);
     expect(urls.some((url) => url.includes('/export.pdf'))).toBe(false);
     expect(urls.some((url) => url.includes('confirm=true'))).toBe(true);
     expect(urls.some((url) => url.endsWith('/api/v1/trips'))).toBe(true);
     expect(urls.some((url) => url.endsWith(`/api/v1/legs/${LEG_ID}/segments`))).toBe(true);
     expect(urls.some((url) => url.includes('/costs'))).toBe(true);
+    expect(urls.some((url) => url.endsWith('/actuals/segment-taken'))).toBe(true);
+    expect(urls.some((url) => url.endsWith('/actuals/place-visited'))).toBe(true);
+    expect(urls.some((url) => url.endsWith('/actuals/day-spend'))).toBe(true);
     expect(urls.some((url) => url.includes('/actual'))).toBe(true);
     expect(urls.some((url) => url.includes('/fx/rates'))).toBe(true);
     expect(urls.some((url) => url.includes('/fx/manual'))).toBe(true);

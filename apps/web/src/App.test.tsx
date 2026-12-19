@@ -213,6 +213,7 @@ function makeFullPlan(trip: Trip): FullPlan {
     stays: [],
     planItems: [],
     costs: [],
+    actuals: [],
     checks: [],
     budget: {
       stops: [],
@@ -612,6 +613,18 @@ class FakeDataSource implements DataSource {
   }
 
   deletePlanItem() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  createSegmentTaken() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  createPlaceVisited() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  createDaySpend() {
     return Promise.reject(new Error('not implemented'));
   }
 

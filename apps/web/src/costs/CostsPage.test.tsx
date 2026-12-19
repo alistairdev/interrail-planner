@@ -274,6 +274,7 @@ function makePlan(): FullPlan {
     ],
     planItems: [],
     costs: [makeCost()],
+    actuals: [],
     checks: [],
     budget: {
       stops: [
@@ -485,6 +486,18 @@ class CostsFakeDataSource implements DataSource {
   }
 
   deletePlanItem(): Promise<PlanItem> {
+    return Promise.reject(new Error('not used'));
+  }
+
+  createSegmentTaken(): Promise<never> {
+    return Promise.reject(new Error('not used'));
+  }
+
+  createPlaceVisited(): Promise<never> {
+    return Promise.reject(new Error('not used'));
+  }
+
+  createDaySpend(): Promise<never> {
     return Promise.reject(new Error('not used'));
   }
 

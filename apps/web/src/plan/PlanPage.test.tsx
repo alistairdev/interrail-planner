@@ -7,16 +7,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import { DataSourceProvider } from '../data/context';
 import type {
+  ActualRecord,
   DataSource,
   FullPlan,
+  FxRate,
   JourneyOption,
   Leg,
   NearPoint,
+  NewDaySpendInput,
   NewLegInput,
+  NewManualRateInput,
   NewPassInput,
+  NewPlaceVisitedInput,
   NewPlanItemInput,
   NewReservationInput,
   NewSegmentInput,
+  NewSegmentTakenInput,
   NewStayInput,
   NewStopInput,
   Pass,
@@ -283,6 +289,7 @@ function makePlan(): FullPlan {
       },
     ],
     costs: [],
+    actuals: [],
     checks: [
       {
         severity: 'warning',
@@ -334,8 +341,34 @@ function resolveFound<T>(item: T | undefined, label: string): Promise<T> {
   return Promise.resolve(item);
 }
 
+function makeActual(id: string, type: ActualRecord['type'], linkedId: string): ActualRecord {
+  return {
+    ...AUDIT,
+    id,
+    tripId: 'trip-1',
+    type,
+    linkedId,
+    happenedAt: '2027-05-03T08:00:00Z',
+    happenedAtTz: 'Europe/Vienna',
+    actualArrivalAt: null,
+    actualArrivalAtTz: null,
+    rating: null,
+    note: null,
+    photoFileId: null,
+    differentOperator: null,
+    differentServiceName: null,
+    differentDepartsAt: null,
+    differentDepartsTz: null,
+    differentArrivesAt: null,
+    differentArrivesTz: null,
+  };
+}
+
 class PlanFakeDataSource implements DataSource {
   uploadFileCalls: File[] = [];
+  createSegmentTakenCalls: { tripId: string; input: NewSegmentTakenInput }[] = [];
+  createPlaceVisitedCalls: { tripId: string; input: NewPlaceVisitedInput }[] = [];
+  createDaySpendCalls: { tripId: string; input: NewDaySpendInput }[] = [];
 
   uploadFile(file: File) {
     this.uploadFileCalls.push(file);
@@ -469,6 +502,58 @@ class PlanFakeDataSource implements DataSource {
     return Promise.reject(new Error('not used'));
   }
 
+  createSegmentTaken(tripId: string, input: NewSegmentTakenInput): Promise<ActualRecord> {
+    this.createSegmentTakenCalls.push({ tripId, input });
+    const actual = makeActual(
+      `actual-seg-${String(this.createSegmentTakenCalls.length)}`,
+      'segment_taken',
+      input.segmentId,
+    );
+    if (input.happenedAt !== undefined) {
+      actual.happenedAt = input.happenedAt.at;
+      actual.happenedAtTz = input.happenedAt.timeZone;
+    }
+    if (input.actualArrival !== undefined) {
+      actual.actualArrivalAt = input.actualArrival.at;
+      actual.actualArrivalAtTz = input.actualArrival.timeZone;
+    }
+    if (input.differentTrain !== undefined) {
+      actual.differentOperator = input.differentTrain.operator ?? null;
+      actual.differentServiceName = input.differentTrain.serviceName ?? null;
+      actual.differentDepartsAt = input.differentTrain.departs.at;
+      actual.differentDepartsTz = input.differentTrain.departs.timeZone;
+      actual.differentArrivesAt = input.differentTrain.arrives.at;
+      actual.differentArrivesTz = input.differentTrain.arrives.timeZone;
+    }
+    this.plan.actuals.push(actual);
+    return Promise.resolve(actual);
+  }
+
+  createPlaceVisited(tripId: string, input: NewPlaceVisitedInput): Promise<ActualRecord> {
+    this.createPlaceVisitedCalls.push({ tripId, input });
+    const actual = makeActual(
+      `actual-place-${String(this.createPlaceVisitedCalls.length)}`,
+      'place_visited',
+      input.placeId,
+    );
+    actual.rating = input.rating ?? null;
+    actual.note = input.note ?? null;
+    actual.photoFileId = input.photoFileId ?? null;
+    this.plan.actuals.push(actual);
+    return Promise.resolve(actual);
+  }
+
+  createDaySpend(tripId: string, input: NewDaySpendInput): Promise<ActualRecord> {
+    this.createDaySpendCalls.push({ tripId, input });
+    const actual = makeActual(
+      `actual-spend-${String(this.createDaySpendCalls.length)}`,
+      'day_spend',
+      'cost-new',
+    );
+    this.plan.actuals.push(actual);
+    return Promise.resolve(actual);
+  }
+
   createCost() {
     return Promise.reject(new Error('not used'));
   }
@@ -485,8 +570,14 @@ class PlanFakeDataSource implements DataSource {
     return Promise.resolve({ rates: [], stale: false });
   }
 
-  saveManualRate() {
-    return Promise.reject(new Error('not used'));
+  saveManualRate(input: NewManualRateInput): Promise<FxRate> {
+    return Promise.resolve({
+      date: input.date,
+      base: 'GBP',
+      currency: input.currency,
+      rate: String(input.rate),
+      source: 'manual',
+    });
   }
 
   createPass(tripId: string, input: NewPassInput): Promise<Pass> {
@@ -737,6 +828,41 @@ function renderToday(dataSource: PlanFakeDataSource, search = '') {
   );
 }
 
+async function openTodayTimeline(
+  dataSource: PlanFakeDataSource,
+  search: string,
+): Promise<HTMLElement> {
+  renderToday(dataSource, search);
+  return screen.findByRole('region', { name: 'Timeline' });
+}
+
+async function setupTodayWithTimeline(): Promise<{
+  user: ReturnType<typeof userEvent.setup>;
+  dataSource: PlanFakeDataSource;
+  timeline: HTMLElement;
+}> {
+  const user = userEvent.setup();
+  const dataSource = new PlanFakeDataSource();
+  const timeline = await openTodayTimeline(dataSource, '?date=2027-05-03&now=2027-05-03T12:00:00Z');
+  return { user, dataSource, timeline };
+}
+
+async function openMuseumVisitForm(
+  user: ReturnType<typeof userEvent.setup>,
+  resetActuals: boolean,
+): Promise<{ visitSource: PlanFakeDataSource; visitForm: HTMLElement }> {
+  cleanup();
+  const visitSource = new PlanFakeDataSource();
+  if (resetActuals) {
+    visitSource.plan.actuals = [];
+  }
+  renderToday(visitSource, '?date=2027-05-02&now=2027-05-02T07:00:00Z');
+  const visitTimeline = await screen.findByRole('region', { name: 'Timeline' });
+  await user.click(within(visitTimeline).getByRole('button', { name: 'Visited' }));
+  const visitForm = within(visitTimeline).getByRole('form', { name: 'Visit Test Museum' });
+  return { visitSource, visitForm };
+}
+
 function firstPlanSegment(dataSource: PlanFakeDataSource): PlanSegment {
   const segment = dataSource.plan.legs[0]?.segments[0];
   if (segment === undefined) {
@@ -932,6 +1058,358 @@ describe('today page', () => {
     const city = await screen.findByRole('region', { name: 'Also in Budapest' });
     expect(within(city).getByText(/Test Cafe Budapest/)).toBeTruthy();
     expect(within(city).queryByText(/Test Apartment Vienna/)).toBeNull();
+  });
+  it('shows the plan vs actual delay in minutes and planned vs actual spend', async () => {
+    const dataSource = new PlanFakeDataSource();
+    dataSource.plan.actuals = [
+      {
+        ...makeActual('actual-seg-day', 'segment_taken', 'seg-day'),
+        happenedAt: '2027-05-03T06:00:00Z',
+        happenedAtTz: 'Europe/Vienna',
+        actualArrivalAt: '2027-05-03T08:55:00Z',
+        actualArrivalAtTz: 'Europe/Budapest',
+      },
+      {
+        ...makeActual('actual-spend', 'day_spend', 'cost-spent'),
+        happenedAt: '2027-05-03T10:00:00Z',
+        happenedAtTz: 'Europe/Vienna',
+      },
+    ];
+    dataSource.plan.costs = [
+      {
+        ...AUDIT,
+        id: 'cost-spent',
+        tripId: 'trip-1',
+        stopId: 'stop-vienna',
+        category: 'food',
+        linkedType: 'actual',
+        linkedId: 'actual-spend',
+        amountMinor: 2500,
+        currency: 'EUR',
+        gbpMinor: 2100,
+        rate: '1.1905',
+        rateDate: '2027-05-03',
+        rateSource: 'manual',
+        status: 'spent',
+      },
+      {
+        ...AUDIT,
+        id: 'cost-planned',
+        tripId: 'trip-1',
+        stopId: 'stop-vienna',
+        category: 'activity',
+        linkedType: 'plan_item',
+        linkedId: 'item-museum',
+        amountMinor: 1000,
+        currency: 'EUR',
+        gbpMinor: 900,
+        rate: '1.1111',
+        rateDate: '2027-05-03',
+        rateSource: 'manual',
+        status: 'planned',
+      },
+    ];
+    renderToday(dataSource, '?date=2027-05-02&now=2027-05-02T07:00:00Z');
+    const pva = await screen.findByRole('region', { name: 'Plan vs actual' });
+    expect(within(pva).getByText('Planned spend: £9.00')).toBeTruthy();
+    expect(within(pva).getByText('Actual spend: £0.00')).toBeTruthy();
+
+    cleanup();
+    const delayed = new PlanFakeDataSource();
+    delayed.plan.actuals = [
+      {
+        ...makeActual('actual-seg-day', 'segment_taken', 'seg-day'),
+        happenedAt: '2027-05-03T06:00:00Z',
+        happenedAtTz: 'Europe/Vienna',
+        actualArrivalAt: '2027-05-03T08:55:00Z',
+        actualArrivalAtTz: 'Europe/Budapest',
+      },
+    ];
+    renderToday(delayed, '?date=2027-05-03&now=2027-05-03T12:00:00Z');
+    const delayedRegion = await screen.findByRole('region', { name: 'Plan vs actual' });
+    expect(within(delayedRegion).getByText(/25 min late/)).toBeTruthy();
+    expect(within(delayedRegion).getByText('Actual spend: £0.00')).toBeTruthy();
+  });
+
+  it('shows different trains, early or on-time arrivals, visits and stay spend in plan vs actual', async () => {
+    const dataSource = new PlanFakeDataSource();
+    dataSource.plan.actuals = [
+      {
+        ...makeActual('actual-seg-day', 'segment_taken', 'seg-day'),
+        differentOperator: 'Other Rail',
+        differentServiceName: 'OR 9',
+        differentDepartsAt: '2027-05-03T06:05:00Z',
+        differentDepartsTz: 'Europe/Vienna',
+        differentArrivesAt: '2027-05-03T08:20:00Z',
+        differentArrivesTz: 'Europe/Budapest',
+        actualArrivalAt: '2027-05-03T08:20:00Z',
+        actualArrivalAtTz: 'Europe/Budapest',
+      },
+      {
+        ...makeActual('actual-place', 'place_visited', 'place-museum'),
+        happenedAt: '2027-05-02T10:00:00Z',
+        happenedAtTz: 'Europe/Vienna',
+        rating: 5,
+        note: 'Loved it',
+        photoFileId: 'file-photo',
+      },
+      {
+        ...makeActual('actual-unknown-place', 'place_visited', 'place-missing'),
+        happenedAt: '2027-05-02T11:00:00Z',
+        happenedAtTz: 'Europe/Vienna',
+      },
+    ];
+    dataSource.plan.costs = [
+      {
+        ...AUDIT,
+        id: 'cost-stay',
+        tripId: 'trip-1',
+        stopId: 'stop-vienna',
+        category: 'stay',
+        linkedType: 'stay',
+        linkedId: 'stay-vienna',
+        amountMinor: 5000,
+        currency: 'EUR',
+        gbpMinor: 4200,
+        rate: '1.1905',
+        rateDate: '2027-05-01',
+        rateSource: 'manual',
+        status: 'booked',
+      },
+    ];
+    renderToday(dataSource, '?date=2027-05-03&now=2027-05-03T12:00:00Z');
+    const segmentRegion = await screen.findByRole('region', { name: 'Plan vs actual' });
+    expect(within(segmentRegion).getByText('Different train: Other Rail OR 9')).toBeTruthy();
+    expect(within(segmentRegion).getByText(/10 min early/)).toBeTruthy();
+    expect(within(segmentRegion).getByText('Planned spend: £0.00')).toBeTruthy();
+
+    cleanup();
+    const onTime = new PlanFakeDataSource();
+    onTime.plan.actuals = [
+      {
+        ...makeActual('actual-seg-day', 'segment_taken', 'seg-day'),
+        actualArrivalAt: '2027-05-03T08:30:00Z',
+        actualArrivalAtTz: 'Europe/Budapest',
+      },
+    ];
+    renderToday(onTime, '?date=2027-05-03&now=2027-05-03T12:00:00Z');
+    const onTimeRegion = await screen.findByRole('region', { name: 'Plan vs actual' });
+    expect(within(onTimeRegion).getByText(/on time/)).toBeTruthy();
+
+    cleanup();
+    const visitDay = new PlanFakeDataSource();
+    visitDay.plan.actuals = [
+      {
+        ...makeActual('actual-place', 'place_visited', 'place-museum'),
+        happenedAt: '2027-05-02T10:00:00Z',
+        happenedAtTz: 'Europe/Vienna',
+        rating: 5,
+        note: 'Loved it',
+        photoFileId: 'file-photo',
+      },
+      {
+        ...makeActual('actual-unknown', 'place_visited', 'place-missing'),
+        happenedAt: '2027-05-02T11:00:00Z',
+        happenedAtTz: 'Europe/Vienna',
+      },
+    ];
+    visitDay.plan.costs = [
+      {
+        ...AUDIT,
+        id: 'cost-item',
+        tripId: 'trip-1',
+        stopId: 'stop-vienna',
+        category: 'activity',
+        linkedType: 'plan_item',
+        linkedId: 'item-museum',
+        amountMinor: 1000,
+        currency: 'EUR',
+        gbpMinor: 900,
+        rate: '1.1111',
+        rateDate: '2027-05-02',
+        rateSource: 'manual',
+        status: 'planned',
+      },
+    ];
+    renderToday(visitDay, '?date=2027-05-02&now=2027-05-02T07:00:00Z');
+    const visitRegion = await screen.findByRole('region', { name: 'Plan vs actual' });
+    expect(within(visitRegion).getByText('No segments planned for this day.')).toBeTruthy();
+    expect(within(visitRegion).getByText('Planned spend: £9.00')).toBeTruthy();
+    expect(within(visitRegion).getByText(/Test Museum — rating 5\/5 — Loved it/)).toBeTruthy();
+    expect(within(visitRegion).getByRole('link', { name: 'Photo' }).getAttribute('href')).toBe(
+      '/api/v1/files/file-photo',
+    );
+    expect(within(visitRegion).getByText(/^Place$/)).toBeTruthy();
+  });
+
+  it('validates and reports errors for actual forms and day spend manual rates', async () => {
+    const { user, dataSource, timeline } = await setupTodayWithTimeline();
+
+    await user.click(within(timeline).getByRole('button', { name: 'Different train…' }));
+    const different = within(timeline).getByRole('form', { name: 'Different train' });
+    fireEvent.change(within(different).getByLabelText('Departure time'), {
+      target: { value: '' },
+    });
+    await user.click(within(different).getByRole('button', { name: 'Save different train' }));
+    expect(within(different).getByRole('alert').textContent).toBe(
+      'Enter both departure and arrival times',
+    );
+    await user.click(within(different).getByRole('button', { name: 'Cancel different train' }));
+    expect(within(timeline).queryByRole('form', { name: 'Different train' })).toBeNull();
+
+    await user.click(within(timeline).getByRole('button', { name: 'Arrived at…' }));
+    const arrived = within(timeline).getByRole('form', { name: 'Actual arrival' });
+    fireEvent.change(within(arrived).getByLabelText('Arrival time'), {
+      target: { value: '' },
+    });
+    await user.click(within(arrived).getByRole('button', { name: 'Save arrival' }));
+    expect(within(arrived).getByRole('alert').textContent).toBe('Enter the arrival date and time');
+    await user.click(within(arrived).getByRole('button', { name: 'Cancel arrival' }));
+
+    dataSource.createSegmentTaken = () => Promise.reject(new ApiError('http_error', 'Save failed'));
+    await user.click(within(timeline).getByRole('button', { name: 'Taken' }));
+    expect((await within(timeline).findByRole('alert')).textContent).toBe('Save failed');
+
+    const spendForm = screen.getByRole('form', { name: 'Day spend for 2027-05-03' });
+    await user.type(within(spendForm).getByLabelText('Spend amount'), 'abc');
+    await user.click(within(spendForm).getByRole('button', { name: 'Add day spend' }));
+    expect(within(spendForm).getByRole('alert').textContent).toBe('Invalid money amount: abc');
+    fireEvent.change(within(spendForm).getByLabelText('Spend amount'), {
+      target: { value: '12.50' },
+    });
+
+    let spendCalls = 0;
+    dataSource.createDaySpend = (tripId, input) => {
+      spendCalls += 1;
+      if (spendCalls === 1) {
+        return Promise.reject(new ApiError('rate_needed', 'No exchange rate available for HUF'));
+      }
+      dataSource.createDaySpendCalls.push({ tripId, input });
+      return Promise.resolve(makeActual('actual-spend', 'day_spend', 'cost-new'));
+    };
+    const savedRates: { currency: string; rate: number; date: string }[] = [];
+    dataSource.saveManualRate = (input) => {
+      savedRates.push(input);
+      return Promise.resolve({
+        date: input.date,
+        base: 'GBP',
+        currency: input.currency,
+        rate: String(input.rate),
+        source: 'manual',
+      });
+    };
+    await user.click(within(spendForm).getByRole('button', { name: 'Add day spend' }));
+    const rateForm = await screen.findByRole('form', { name: 'Manual rate for HUF' });
+    await user.click(within(rateForm).getByRole('button', { name: 'Save rate and day spend' }));
+    expect(within(rateForm).getByRole('alert').textContent).toBe(
+      'Enter a positive rate, for example 140.72',
+    );
+    fireEvent.change(within(rateForm).getByLabelText('Rate date'), { target: { value: '' } });
+    await user.type(within(rateForm).getByLabelText('Manual rate (HUF per GBP)'), '380');
+    await user.click(within(rateForm).getByRole('button', { name: 'Save rate and day spend' }));
+    expect(within(rateForm).getByRole('alert').textContent).toBe('Choose a rate date');
+    fireEvent.change(within(rateForm).getByLabelText('Rate date'), {
+      target: { value: '2027-05-03' },
+    });
+    await user.click(within(rateForm).getByRole('button', { name: 'Save rate and day spend' }));
+    await waitFor(() => {
+      expect(dataSource.createDaySpendCalls).toHaveLength(1);
+    });
+    expect(savedRates).toEqual([{ currency: 'HUF', rate: 380, date: '2027-05-03' }]);
+
+    const { visitSource, visitForm } = await openMuseumVisitForm(user, false);
+    visitSource.uploadFile = () => Promise.reject(new Error('Upload failed'));
+    await user.upload(
+      within(visitForm).getByLabelText('Photo'),
+      new File(['photo'], 'museum.jpg', { type: 'image/jpeg' }),
+    );
+    expect((await within(visitForm).findByRole('alert')).textContent).toBe('Upload failed');
+    visitSource.createPlaceVisited = () =>
+      Promise.reject(new ApiError('http_error', 'Visit failed'));
+    await user.click(within(visitForm).getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => {
+      expect(within(visitForm).getByRole('alert').textContent).toBe('Visit failed');
+    });
+  });
+
+  it('records a taken segment, actual arrival, visited place and day spend through the data source', async () => {
+    const { user, dataSource, timeline } = await setupTodayWithTimeline();
+    await user.click(within(timeline).getByRole('button', { name: 'Taken' }));
+    await waitFor(() => {
+      expect(dataSource.createSegmentTakenCalls).toHaveLength(1);
+    });
+    expect(dataSource.createSegmentTakenCalls[0]?.input).toEqual({ segmentId: 'seg-day' });
+
+    await user.click(within(timeline).getByRole('button', { name: 'Different train…' }));
+    const different = within(timeline).getByRole('form', { name: 'Different train' });
+    await user.clear(within(different).getByLabelText('Operator'));
+    await user.type(within(different).getByLabelText('Operator'), 'Other Rail');
+    await user.clear(within(different).getByLabelText('Service'));
+    await user.type(within(different).getByLabelText('Service'), 'OR 9');
+    await user.click(within(different).getByRole('button', { name: 'Save different train' }));
+    await waitFor(() => {
+      expect(dataSource.createSegmentTakenCalls).toHaveLength(2);
+    });
+    expect(dataSource.createSegmentTakenCalls[1]?.input.differentTrain).toMatchObject({
+      operator: 'Other Rail',
+      serviceName: 'OR 9',
+      departs: { at: '2027-05-03T06:00:00Z', timeZone: 'Europe/Vienna' },
+      arrives: { at: '2027-05-03T08:30:00Z', timeZone: 'Europe/Budapest' },
+    });
+
+    await user.click(within(timeline).getByRole('button', { name: 'Arrived at…' }));
+    const arrived = within(timeline).getByRole('form', { name: 'Actual arrival' });
+    fireEvent.change(within(arrived).getByLabelText('Arrival date'), {
+      target: { value: '2027-05-03' },
+    });
+    fireEvent.change(within(arrived).getByLabelText('Arrival time'), {
+      target: { value: '10:55' },
+    });
+    await user.click(within(arrived).getByRole('button', { name: 'Save arrival' }));
+    await waitFor(() => {
+      expect(dataSource.createSegmentTakenCalls).toHaveLength(3);
+    });
+    expect(dataSource.createSegmentTakenCalls[2]?.input.actualArrival).toEqual({
+      at: '2027-05-03T08:55:00Z',
+      timeZone: 'Europe/Budapest',
+    });
+
+    const spendForm = screen.getByRole('form', { name: 'Day spend for 2027-05-03' });
+    await user.type(within(spendForm).getByLabelText('Spend amount'), '12.50');
+    await user.click(within(spendForm).getByRole('button', { name: 'Add day spend' }));
+    await waitFor(() => {
+      expect(dataSource.createDaySpendCalls).toHaveLength(1);
+    });
+    expect(dataSource.createDaySpendCalls[0]).toEqual({
+      tripId: 'trip-1',
+      input: {
+        date: '2027-05-03',
+        stopId: 'stop-budapest',
+        amount: { amountMinor: 1250, currency: 'HUF' },
+      },
+    });
+
+    const { visitSource, visitForm } = await openMuseumVisitForm(user, true);
+    await user.selectOptions(within(visitForm).getByLabelText('Rating'), '4');
+    await user.type(within(visitForm).getByLabelText('Note'), 'Great collection');
+    await user.upload(
+      within(visitForm).getByLabelText('Photo'),
+      new File(['photo'], 'museum.jpg', { type: 'image/jpeg' }),
+    );
+    await waitFor(() => {
+      expect(visitSource.uploadFileCalls).toHaveLength(1);
+    });
+    await user.click(within(visitForm).getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => {
+      expect(visitSource.createPlaceVisitedCalls).toHaveLength(1);
+    });
+    expect(visitSource.createPlaceVisitedCalls[0]?.input).toMatchObject({
+      placeId: 'place-museum',
+      happenedAt: { at: '2027-05-02T10:00:00Z', timeZone: 'Europe/Vienna' },
+      rating: 4,
+      note: 'Great collection',
+      photoFileId: 'file-1',
+    });
   });
 });
 
