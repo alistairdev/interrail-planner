@@ -416,12 +416,14 @@ export const stay = pgTable(
     freeCancelUntil: timestamptz('free_cancel_until'),
     freeCancelUntilTz: text('free_cancel_until_tz'),
     reference: text('reference'),
+    ticketFileId: optionalId('ticket_file_id', file.id),
     status: text('status').notNull(),
   },
   (t) => [
     index('stay_owner_id_idx').on(t.ownerId),
     index('stay_stop_id_idx').on(t.stopId),
     index('stay_place_id_idx').on(t.placeId),
+    index('stay_ticket_file_id_idx').on(t.ticketFileId),
     check('stay_status_check', textIn(t.status, STAY_STATUSES)),
     check(
       'stay_free_cancel_pair_check',

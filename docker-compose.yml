@@ -22,9 +22,54 @@ services:
     environment:
       PORT: 3000
       DATABASE_URL: postgres://interrail:interrail@db:5432/interrail
+      FILE_STORE: local
+      FILE_DIR: /data/files
+    volumes:
+      - files-data:/data/files
     depends_on:
       db:
         condition: service_healthy
 
+  garage:
+    image: dxflrs/garage:v1.0.1
+    ports:
+      - '127.0.0.1:3900:3900'
+      - '127.0.0.1:3903:3903'
+    configs:
+      - source: garage_config
+        target: /etc/garage.toml
+    volumes:
+      - garage-data:/var/lib/garage
+
+configs:
+  garage_config:
+    content: |
+      metadata_dir = "/var/lib/garage/meta"
+      data_dir = "/var/lib/garage/data"
+      db_engine = "sqlite"
+
+      replication_factor = 1
+
+      rpc_bind_addr = "[::]:3901"
+      rpc_public_addr = "127.0.0.1:3901"
+      rpc_secret = "1799bccfd7411eddcf9ebd316bc1f5287ad12a68094e1c6ac6abde7e6feae1ec"
+
+      [s3_api]
+      s3_region = "garage"
+      api_bind_addr = "[::]:3900"
+      root_domain = ".s3.garage.localhost"
+
+      [s3_web]
+      bind_addr = "[::]:3902"
+      root_domain = ".web.garage.localhost"
+      index = "index.html"
+
+      [admin]
+      api_bind_addr = "[::]:3903"
+      admin_token = "local-dev-admin-token"
+      metrics_token = "local-dev-metrics-token"
+
 volumes:
   db-data:
+  files-data:
+  garage-data:
