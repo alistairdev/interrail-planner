@@ -1,7 +1,3 @@
-export function LibraryPage() {
-  return <h1>Library</h1>;
-}
-
 export function PlanPage() {
   return <h1>Plan</h1>;
 }

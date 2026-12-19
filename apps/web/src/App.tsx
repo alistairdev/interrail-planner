@@ -7,8 +7,11 @@ import { SignInPage } from './auth/SignInPage';
 import { ApiDataSource } from './data/ApiDataSource';
 import { DataSourceProvider } from './data/context';
 import type { DataSource } from './data/types';
+import { LibraryPage } from './library/LibraryPage';
+import type { MapLoader } from './library/mapLoader';
+import type { PlaceSearchFn } from './library/placeSearch';
 import { Layout } from './layout/Layout';
-import { CostsPage, LibraryPage, MapPage, PlanPage, TodayPage } from './pages/Pages';
+import { CostsPage, MapPage, PlanPage, TodayPage } from './pages/Pages';
 import { SettingsPage } from './settings/SettingsPage';
 
 const defaultDataSource = new ApiDataSource();
@@ -17,9 +20,17 @@ export interface AppProps {
   dataSource?: DataSource;
   auth?: AuthClient;
   queryClient?: QueryClient;
+  placeSearch?: PlaceSearchFn | undefined;
+  mapLoader?: MapLoader | undefined;
 }
 
-function AppRoutes() {
+function AppRoutes({
+  placeSearch,
+  mapLoader,
+}: {
+  placeSearch?: PlaceSearchFn | undefined;
+  mapLoader?: MapLoader | undefined;
+}) {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -37,7 +48,10 @@ function AppRoutes() {
     <Routes>
       <Route path="/" element={<Layout />}>
         <Route index element={<Navigate to="/library" replace />} />
-        <Route path="library" element={<LibraryPage />} />
+        <Route
+          path="library"
+          element={<LibraryPage placeSearch={placeSearch} mapLoader={mapLoader} />}
+        />
         <Route path="trips/:tripId/plan" element={<PlanPage />} />
         <Route path="trips/:tripId/costs" element={<CostsPage />} />
         <Route path="trips/:tripId/map" element={<MapPage />} />
@@ -49,7 +63,7 @@ function AppRoutes() {
   );
 }
 
-export function App({ dataSource, auth, queryClient }: AppProps = {}) {
+export function App({ dataSource, auth, queryClient, placeSearch, mapLoader }: AppProps = {}) {
   const [client] = useState(
     () =>
       queryClient ??
@@ -63,7 +77,7 @@ export function App({ dataSource, auth, queryClient }: AppProps = {}) {
       <DataSourceProvider dataSource={dataSource ?? defaultDataSource}>
         <AuthProvider client={auth ?? defaultAuthClient}>
           <BrowserRouter>
-            <AppRoutes />
+            <AppRoutes placeSearch={placeSearch} mapLoader={mapLoader} />
           </BrowserRouter>
         </AuthProvider>
       </DataSourceProvider>

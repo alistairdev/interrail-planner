@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDataSource } from './context';
-import type { NewApiKeyInput, NewTripInput } from './types';
+import type { NewApiKeyInput, NewPlaceInput, NewTripInput, UpdatePlaceInput } from './types';
 
 const queryKeys = {
   trips: ['trips'] as const,
@@ -36,6 +36,49 @@ export function useCreateTrip() {
         queryClient.invalidateQueries({ queryKey: queryKeys.trips }),
         queryClient.invalidateQueries({ queryKey: queryKeys.fullPlan(trip.id) }),
       ]);
+    },
+  });
+}
+
+export function usePlaces() {
+  const dataSource = useDataSource();
+  return useQuery({
+    queryKey: queryKeys.places,
+    queryFn: () => dataSource.listPlaces(),
+  });
+}
+
+export function useCreatePlace() {
+  const dataSource = useDataSource();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: NewPlaceInput) => dataSource.createPlace(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.places });
+    },
+  });
+}
+
+export function useUpdatePlace() {
+  const dataSource = useDataSource();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ placeId, input }: { placeId: string; input: UpdatePlaceInput }) =>
+      dataSource.updatePlace(placeId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.places });
+    },
+  });
+}
+
+export function useMergePlaces() {
+  const dataSource = useDataSource();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ keepId, mergeId }: { keepId: string; mergeId: string }) =>
+      dataSource.mergePlaces(keepId, mergeId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.places });
     },
   });
 }

@@ -200,6 +200,30 @@ async function addStop(
   return json<IdRow>(res);
 }
 
+async function createTripWithViennaStop(
+  app: ReturnType<typeof createApp>,
+  tripName: string,
+): Promise<{ email: string; userId: string; cookie: string; tripId: string; stopId: string }> {
+  const user = await makeUser(app);
+  const tripRes = await authCall(app, user.cookie, 'POST', '/api/v1/trips', {
+    name: tripName,
+    startDate: '2027-05-01',
+    budgetTotalMinor: 100000,
+  });
+  const trip = await json<IdRow>(tripRes);
+  const stopRes = await authCall(app, user.cookie, 'POST', `/api/v1/trips/${trip.id}/stops`, {
+    position: 0,
+    city: 'Vienna',
+    country: 'AT',
+    lat: 48.2,
+    lon: 16.37,
+    timeZone: 'Europe/Vienna',
+    nights: 2,
+  });
+  const stop = await json<IdRow>(stopRes);
+  return { ...user, tripId: trip.id, stopId: stop.id };
+}
+
 interface ErrorBody {
   error: { code: string; message: string; details?: { current?: IdRow } };
   sideEffects?: {
@@ -391,24 +415,7 @@ describe('authentication and sessions', () => {
 
 describe('API CRUD, locking, versions and ownership', () => {
   async function setupTrip() {
-    const user = await makeUser(app);
-    const tripRes = await authCall(app, user.cookie, 'POST', '/api/v1/trips', {
-      name: 'API Trip',
-      startDate: '2027-05-01',
-      budgetTotalMinor: 100000,
-    });
-    const trip = await json<IdRow>(tripRes);
-    const stopRes = await authCall(app, user.cookie, 'POST', `/api/v1/trips/${trip.id}/stops`, {
-      position: 0,
-      city: 'Vienna',
-      country: 'AT',
-      lat: 48.2,
-      lon: 16.37,
-      timeZone: 'Europe/Vienna',
-      nights: 2,
-    });
-    const stop = await json<IdRow>(stopRes);
-    return { ...user, tripId: trip.id, stopId: stop.id };
+    return createTripWithViennaStop(app, 'API Trip');
   }
 
   it('handles trips, pass, places, stops, legs, segments, reservations, stays, plan items, costs and undo', async () => {
@@ -1013,6 +1020,7 @@ describe('API CRUD, locking, versions and ownership', () => {
       ['/api/v1/places/{placeId}', 'get'],
       ['/api/v1/places/{placeId}', 'patch'],
       ['/api/v1/places/{placeId}', 'delete'],
+      ['/api/v1/places/{keepId}/merge', 'post'],
       ['/api/v1/trips/{tripId}/stops', 'get'],
       ['/api/v1/trips/{tripId}/stops', 'post'],
       ['/api/v1/trips/{tripId}/stops/{stopId}', 'get'],
@@ -1065,6 +1073,236 @@ describe('API CRUD, locking, versions and ownership', () => {
     for (const [path, method] of expected) {
       expect(spec.paths[path]?.[method], `${method} ${path}`).toBeDefined();
     }
+  });
+});
+
+describe('places planned flag and merge', () => {
+  async function setupPlaceContext() {
+    return createTripWithViennaStop(app, 'Places Trip');
+  }
+
+  async function createPlace(
+    cookie: string,
+    body: Record<string, unknown>,
+  ): Promise<
+    IdRow & {
+      timeZone: string | null;
+      city: string | null;
+      country: string | null;
+      address: string | null;
+      notes: string | null;
+      priceMinor: number | null;
+      priceCurrency: string | null;
+      meals: string[] | null;
+      links: { id: string; url: string; label: string | null }[];
+    }
+  > {
+    const res = await authCall(app, cookie, 'POST', '/api/v1/places', body);
+    expect(res.status).toBe(201);
+    return json(res);
+  }
+
+  it('marks places referenced by a plan item or stay as planned', async () => {
+    const { cookie, tripId, stopId } = await setupPlaceContext();
+    const withPlanItem = await createPlace(cookie, { name: 'Museum', kind: 'attraction' });
+    const withStay = await createPlace(cookie, { name: 'Hotel', kind: 'stay' });
+    const unplanned = await createPlace(cookie, { name: 'Cafe', kind: 'food' });
+
+    const planItemRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/stops/${stopId}/plan-items`,
+      { placeId: withPlanItem.id, date: '2027-05-02', slot: 'morning' },
+    );
+    expect(planItemRes.status).toBe(201);
+    const planItem = await json<IdRow>(planItemRes);
+    const stayRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/stops/${stopId}/stays`,
+      {
+        placeId: withStay.id,
+        checkInDate: '2027-05-01',
+        checkOutDate: '2027-05-03',
+        status: 'considering',
+      },
+    );
+    expect(stayRes.status).toBe(201);
+
+    const listRes = await authCall(app, cookie, 'GET', '/api/v1/places');
+    expect(listRes.status).toBe(200);
+    const places = await json<(IdRow & { planned: boolean })[]>(listRes);
+    const plannedById = new Map(places.map((row) => [row.id, row.planned]));
+    expect(plannedById.get(withPlanItem.id)).toBe(true);
+    expect(plannedById.get(withStay.id)).toBe(true);
+    expect(plannedById.get(unplanned.id)).toBe(false);
+
+    const deletePlanItem = await authCall(
+      app,
+      cookie,
+      'DELETE',
+      `/api/v1/trips/${tripId}/stops/${stopId}/plan-items/${planItem.id}`,
+    );
+    expect(deletePlanItem.status).toBe(200);
+    const afterDeleteRes = await authCall(app, cookie, 'GET', '/api/v1/places');
+    const afterDelete = await json<(IdRow & { planned: boolean })[]>(afterDeleteRes);
+    expect(afterDelete.find((row) => row.id === withPlanItem.id)?.planned).toBe(false);
+    expect(afterDelete.find((row) => row.id === withStay.id)?.planned).toBe(true);
+  });
+
+  it('merges places in one change set and undo restores both places and references', async () => {
+    const { cookie, tripId, stopId } = await setupPlaceContext();
+    const keep = await createPlace(cookie, {
+      name: 'Cafe Central',
+      kind: 'food',
+      status: 'saved',
+      links: [{ url: 'https://example.test/a', label: 'A' }],
+    });
+    const merged = await createPlace(cookie, {
+      name: 'Cafe Central Wien',
+      kind: 'food',
+      status: 'saved',
+      city: 'Vienna',
+      country: 'AT',
+      lat: 48.2082,
+      lon: 16.3738,
+      address: 'Herrengasse 1',
+      notes: 'Merged notes',
+      priceMinor: 1200,
+      priceCurrency: 'EUR',
+      meals: ['lunch'],
+      bookingNeeded: true,
+      links: [
+        { url: 'https://example.test/a', label: 'Duplicate' },
+        { url: 'https://example.test/b', label: 'B' },
+      ],
+    });
+    expect(merged.timeZone).toBe('Europe/Vienna');
+
+    const planItemRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/stops/${stopId}/plan-items`,
+      { placeId: merged.id, date: '2027-05-02', slot: 'morning' },
+    );
+    const planItem = await json<IdRow>(planItemRes);
+    const stayRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/stops/${stopId}/stays`,
+      {
+        placeId: merged.id,
+        checkInDate: '2027-05-01',
+        checkOutDate: '2027-05-03',
+        status: 'considering',
+      },
+    );
+    const stay = await json<IdRow>(stayRes);
+
+    const selfMerge = await authCall(app, cookie, 'POST', `/api/v1/places/${keep.id}/merge`, {
+      mergeId: keep.id,
+    });
+    expect(selfMerge.status).toBe(400);
+    const otherKind = await createPlace(cookie, { name: 'Other kind', kind: 'stay' });
+    const kindMerge = await authCall(app, cookie, 'POST', `/api/v1/places/${keep.id}/merge`, {
+      mergeId: otherKind.id,
+    });
+    expect(kindMerge.status).toBe(400);
+
+    const mergeRes = await authCall(app, cookie, 'POST', `/api/v1/places/${keep.id}/merge`, {
+      mergeId: merged.id,
+    });
+    expect(mergeRes.status).toBe(200);
+    const mergedKeep = await json<{
+      id: string;
+      version: number;
+      city: string | null;
+      country: string | null;
+      address: string | null;
+      notes: string | null;
+      priceMinor: number | null;
+      priceCurrency: string | null;
+      meals: string[] | null;
+      bookingNeeded: boolean;
+      timeZone: string | null;
+      links: { url: string; label: string | null }[];
+    }>(mergeRes);
+    expect(mergedKeep.id).toBe(keep.id);
+    expect(mergedKeep.city).toBe('Vienna');
+    expect(mergedKeep.country).toBe('AT');
+    expect(mergedKeep.address).toBe('Herrengasse 1');
+    expect(mergedKeep.notes).toBe('Merged notes');
+    expect(mergedKeep.priceMinor).toBe(1200);
+    expect(mergedKeep.priceCurrency).toBe('EUR');
+    expect(mergedKeep.meals).toEqual(['lunch']);
+    expect(mergedKeep.bookingNeeded).toBe(true);
+    expect(mergedKeep.timeZone).toBe('Europe/Vienna');
+    expect(mergedKeep.links.map((link) => link.url).sort()).toEqual([
+      'https://example.test/a',
+      'https://example.test/b',
+    ]);
+
+    const listRes = await authCall(app, cookie, 'GET', '/api/v1/places');
+    const listed = await json<(IdRow & { planned: boolean })[]>(listRes);
+    expect(listed.some((row) => row.id === merged.id)).toBe(false);
+    expect(listed.find((row) => row.id === keep.id)?.planned).toBe(true);
+    const planList = await authCall(
+      app,
+      cookie,
+      'GET',
+      `/api/v1/trips/${tripId}/stops/${stopId}/plan-items`,
+    );
+    const planItems = await json<(IdRow & { placeId: string })[]>(planList);
+    expect(planItems.find((row) => row.id === planItem.id)?.placeId).toBe(keep.id);
+    const stayList = await authCall(
+      app,
+      cookie,
+      'GET',
+      `/api/v1/trips/${tripId}/stops/${stopId}/stays`,
+    );
+    const stays = await json<(IdRow & { placeId: string })[]>(stayList);
+    expect(stays.find((row) => row.id === stay.id)?.placeId).toBe(keep.id);
+
+    const undo = await authCall(app, cookie, 'POST', '/api/v1/undo');
+    expect(undo.status).toBe(200);
+    const restoredList = await authCall(app, cookie, 'GET', '/api/v1/places');
+    const restored = await json<
+      (IdRow & {
+        name: string;
+        city: string | null;
+        notes: string | null;
+        links: { url: string }[];
+      })[]
+    >(restoredList);
+    const restoredKeep = restored.find((row) => row.id === keep.id);
+    const restoredMerged = restored.find((row) => row.id === merged.id);
+    expect(restoredKeep?.city).toBeNull();
+    expect(restoredKeep?.notes).toBeNull();
+    expect(restoredKeep?.links.map((link) => link.url)).toEqual(['https://example.test/a']);
+    expect(restoredMerged?.links.map((link) => link.url).sort()).toEqual([
+      'https://example.test/a',
+      'https://example.test/b',
+    ]);
+    const restoredPlan = await authCall(
+      app,
+      cookie,
+      'GET',
+      `/api/v1/trips/${tripId}/stops/${stopId}/plan-items/${planItem.id}`,
+    );
+    const restoredPlanBody = await json<{ placeId: string }>(restoredPlan);
+    expect(restoredPlanBody.placeId).toBe(merged.id);
+    const restoredStay = await authCall(
+      app,
+      cookie,
+      'GET',
+      `/api/v1/trips/${tripId}/stops/${stopId}/stays/${stay.id}`,
+    );
+    const restoredStayBody = await json<{ placeId: string }>(restoredStay);
+    expect(restoredStayBody.placeId).toBe(merged.id);
   });
 });
 

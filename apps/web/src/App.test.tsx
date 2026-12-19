@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import type { AuthClient, AuthSession, AuthUser } from './auth/client';
 import type {
@@ -9,11 +9,86 @@ import type {
   DataSource,
   FullPlan,
   NewApiKeyInput,
+  NewPlaceInput,
   NewTripInput,
   Place,
   Trip,
   UndoResult,
+  UpdatePlaceInput,
 } from './data/types';
+import { defaultMapLoader, type MapLoader } from './library/mapLoader';
+import { searchPlaces, type PlaceSearchFn, type PlaceSearchResult } from './library/placeSearch';
+
+interface MapRecord {
+  options: {
+    container: HTMLElement;
+    style: string;
+    center: [number, number];
+    zoom: number;
+    attributionControl: boolean;
+  };
+  handlers: Record<string, ((event: unknown) => void) | undefined>;
+  center: [number, number] | undefined;
+  removed: boolean;
+}
+
+interface MarkerRecord {
+  coordinates: [number, number] | undefined;
+  map: unknown;
+}
+
+const mapHarness = vi.hoisted(() => ({
+  maps: [] as MapRecord[],
+  markers: [] as MarkerRecord[],
+}));
+
+vi.mock('maplibre-gl', () => {
+  class FakeMap {
+    private readonly record: MapRecord;
+
+    constructor(options: MapRecord['options']) {
+      this.record = {
+        options,
+        handlers: {},
+        center: undefined,
+        removed: false,
+      };
+      mapHarness.maps.push(this.record);
+    }
+
+    on(event: string, handler: (payload: unknown) => void) {
+      this.record.handlers[event] = handler;
+    }
+
+    setCenter(center: [number, number]) {
+      this.record.center = center;
+    }
+
+    remove() {
+      this.record.removed = true;
+    }
+  }
+
+  class FakeMarker {
+    private readonly record: MarkerRecord = { coordinates: undefined, map: null };
+
+    constructor() {
+      mapHarness.markers.push(this.record);
+    }
+
+    setLngLat(coordinates: [number, number]) {
+      this.record.coordinates = coordinates;
+      return this;
+    }
+
+    addTo(map: unknown) {
+      this.record.map = map;
+      return this;
+    }
+  }
+
+  return { Map: FakeMap, Marker: FakeMarker };
+});
 
 function makeTrip(id: string, name: string): Trip {
   return {
@@ -101,12 +176,17 @@ class FakeAuth implements AuthClient {
 
 class FakeDataSource implements DataSource {
   trips: Trip[] = [];
+  places: Place[] = [];
   apiKeys: ApiKey[] = [];
   createTripCalls: NewTripInput[] = [];
   fullPlanCalls: string[] = [];
   undoCalls = 0;
+  createPlaceCalls: NewPlaceInput[] = [];
+  updatePlaceCalls: { placeId: string; input: UpdatePlaceInput }[] = [];
+  mergeCalls: { keepId: string; mergeId: string }[] = [];
   createApiKeyCalls: NewApiKeyInput[] = [];
   disabledKeyIds: string[] = [];
+  private nextPlaceNumber = 1;
 
   listTrips(): Promise<Trip[]> {
     return Promise.resolve(this.trips);
@@ -138,7 +218,94 @@ class FakeDataSource implements DataSource {
   }
 
   listPlaces(): Promise<Place[]> {
-    return Promise.resolve([]);
+    return Promise.resolve([...this.places]);
+  }
+
+  createPlace(input: NewPlaceInput): Promise<Place> {
+    this.createPlaceCalls.push(input);
+    const id = `place-${String(this.nextPlaceNumber)}`;
+    this.nextPlaceNumber += 1;
+    const record: Place = {
+      id,
+      ownerId: 'user-1',
+      createdAt: '2027-01-01T00:00:00Z',
+      updatedAt: '2027-01-01T00:00:00Z',
+      deletedAt: null,
+      version: 1,
+      ...input,
+      timeZone: null,
+      planned: false,
+      links: input.links.map((link, index) => ({
+        id: `${id}-link-${String(index)}`,
+        ownerId: 'user-1',
+        createdAt: '2027-01-01T00:00:00Z',
+        updatedAt: '2027-01-01T00:00:00Z',
+        deletedAt: null,
+        version: 1,
+        placeId: id,
+        url: link.url,
+        label: link.label,
+      })),
+    };
+    this.places.push(record);
+    return Promise.resolve(record);
+  }
+
+  updatePlace(placeId: string, input: UpdatePlaceInput): Promise<Place> {
+    this.updatePlaceCalls.push({ placeId, input });
+    const index = this.places.findIndex((place) => place.id === placeId);
+    const existing = this.places[index];
+    if (existing === undefined) {
+      return Promise.reject(new Error('Place not found'));
+    }
+    const { links, ...fields } = input;
+    const updated: Place = {
+      ...existing,
+      ...fields,
+      version: existing.version + 1,
+      links:
+        links === undefined
+          ? existing.links
+          : links.map((link, linkIndex) => ({
+              id: `${placeId}-link-new-${String(linkIndex)}`,
+              ownerId: 'user-1',
+              createdAt: '2027-01-01T00:00:00Z',
+              updatedAt: '2027-01-01T00:00:00Z',
+              deletedAt: null,
+              version: 1,
+              placeId,
+              url: link.url,
+              label: link.label,
+            })),
+    };
+    this.places[index] = updated;
+    return Promise.resolve(updated);
+  }
+
+  mergePlaces(keepId: string, mergeId: string): Promise<Place> {
+    this.mergeCalls.push({ keepId, mergeId });
+    const keep = this.places.find((place) => place.id === keepId);
+    const merged = this.places.find((place) => place.id === mergeId);
+    if (keep === undefined || merged === undefined) {
+      return Promise.reject(new Error('Place not found'));
+    }
+    const urls = new Set(keep.links.map((link) => link.url));
+    const extraLinks = merged.links
+      .filter((link) => !urls.has(link.url))
+      .map((link, index) => ({
+        ...link,
+        id: `${keepId}-merged-link-${String(index)}`,
+        placeId: keepId,
+      }));
+    const updated: Place = {
+      ...keep,
+      version: keep.version + 1,
+      links: [...keep.links, ...extraLinks],
+    };
+    this.places = this.places
+      .filter((place) => place.id !== mergeId)
+      .map((place) => (place.id === keepId ? updated : place));
+    return Promise.resolve(updated);
   }
 
   undo(): Promise<UndoResult> {
@@ -180,9 +347,100 @@ function signedInAuth(): FakeAuth {
   return auth;
 }
 
-function renderAt(path: string, dataSource: FakeDataSource, auth: FakeAuth = signedInAuth()) {
+function makePlace(overrides: Partial<Place> & Pick<Place, 'id' | 'name' | 'kind'>): Place {
+  return {
+    ownerId: 'user-1',
+    createdAt: '2027-01-01T00:00:00Z',
+    updatedAt: '2027-01-01T00:00:00Z',
+    deletedAt: null,
+    version: 1,
+    subtype: null,
+    city: null,
+    country: null,
+    lat: null,
+    lon: null,
+    timeZone: null,
+    address: null,
+    priority: null,
+    status: 'saved',
+    priceLevel: null,
+    priceMinor: null,
+    priceCurrency: null,
+    notes: null,
+    source: 'manual',
+    meals: null,
+    timeNeededMinutes: null,
+    bookingNeeded: false,
+    openingNotes: null,
+    openingCheckedAt: null,
+    links: [],
+    planned: false,
+    ...overrides,
+  };
+}
+
+const workingMapLoader: MapLoader = () =>
+  Promise.resolve({ setPoint: () => undefined, destroy: () => undefined });
+const failingMapLoader: MapLoader = () => Promise.reject(new Error('Map failed to load'));
+const emptyPlaceSearch: PlaceSearchFn = () => Promise.resolve([]);
+
+async function savePlaceAndGetInput(
+  user: ReturnType<typeof userEvent.setup>,
+  dataSource: FakeDataSource,
+): Promise<NewPlaceInput> {
+  await user.click(screen.getByRole('button', { name: 'Save place' }));
+  await waitFor(() => {
+    expect(dataSource.createPlaceCalls).toHaveLength(1);
+  });
+  const input = dataSource.createPlaceCalls[0];
+  if (input === undefined) {
+    throw new Error('Expected a createPlace call');
+  }
+  return input;
+}
+
+async function openDuplicateWarning(
+  dataSource: FakeDataSource,
+  existingName: string,
+  newName: string,
+): Promise<ReturnType<typeof userEvent.setup>> {
+  const user = userEvent.setup();
+  dataSource.places = [
+    makePlace({
+      id: 'existing',
+      name: existingName,
+      kind: 'food',
+      lat: 48.21,
+      lon: 16.37,
+      status: 'saved',
+    }),
+  ];
+  renderAt('/library', dataSource, signedInAuth(), { mapLoader: failingMapLoader });
+  await user.click(await screen.findByRole('button', { name: 'Add place' }));
+  await user.type(screen.getByLabelText('Place name'), newName);
+  await user.selectOptions(screen.getByLabelText('Kind'), 'food');
+  fireEvent.change(await screen.findByLabelText('Latitude'), { target: { value: '48.2101' } });
+  fireEvent.change(screen.getByLabelText('Longitude'), { target: { value: '16.3701' } });
+  await user.click(screen.getByRole('button', { name: 'Save place' }));
+  expect(await screen.findByText('Possible duplicates')).toBeTruthy();
+  return user;
+}
+
+function renderAt(
+  path: string,
+  dataSource: FakeDataSource,
+  auth: FakeAuth = signedInAuth(),
+  options: { placeSearch?: PlaceSearchFn; mapLoader?: MapLoader } = {},
+) {
   window.history.pushState({}, '', path);
-  render(<App dataSource={dataSource} auth={auth} />);
+  render(
+    <App
+      dataSource={dataSource}
+      auth={auth}
+      placeSearch={options.placeSearch ?? emptyPlaceSearch}
+      mapLoader={options.mapLoader ?? workingMapLoader}
+    />,
+  );
   return auth;
 }
 
@@ -320,5 +578,593 @@ describe('web app foundation', () => {
 
     expect((await screen.findByRole('alert')).textContent).toBe('Choose at least one scope');
     expect(dataSource.createApiKeyCalls).toEqual([]);
+  });
+});
+
+describe('library screens', () => {
+  it('adds a place with country code, minor-unit price, meals and links', async () => {
+    const user = userEvent.setup();
+    const dataSource = new FakeDataSource();
+    renderAt('/library', dataSource);
+    expect(await screen.findByRole('heading', { name: 'Library' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Add place' }));
+    await user.type(screen.getByLabelText('Place name'), 'Cafe Vienna');
+    await user.selectOptions(screen.getByLabelText('Kind'), 'food');
+    await user.type(screen.getByLabelText('City'), 'Vienna');
+    fireEvent.change(screen.getByLabelText('Country'), { target: { value: 'at' } });
+    await user.type(screen.getByLabelText('Price amount'), '12.50');
+    fireEvent.change(screen.getByLabelText('Currency'), { target: { value: 'EUR' } });
+    await user.click(screen.getByRole('checkbox', { name: 'lunch' }));
+    await user.click(screen.getByRole('button', { name: 'Add link' }));
+    await user.type(screen.getByLabelText('Link URL'), 'https://example.test/cafe');
+    await user.type(screen.getByLabelText('Link label'), 'Site');
+    const input = await savePlaceAndGetInput(user, dataSource);
+    expect(input).toMatchObject({
+      name: 'Cafe Vienna',
+      kind: 'food',
+      city: 'Vienna',
+      country: 'AT',
+      priceMinor: 1250,
+      priceCurrency: 'EUR',
+      meals: ['lunch'],
+      links: [{ url: 'https://example.test/cafe', label: 'Site' }],
+    });
+  });
+
+  it('filters the list and keeps filter values in the URL', async () => {
+    const user = userEvent.setup();
+    const dataSource = new FakeDataSource();
+    dataSource.places = [
+      makePlace({
+        id: 'p1',
+        name: 'Cafe Vienna',
+        kind: 'food',
+        city: 'Vienna',
+        country: 'AT',
+        priority: 'must',
+      }),
+      makePlace({
+        id: 'p2',
+        name: 'Museum Budapest',
+        kind: 'attraction',
+        city: 'Budapest',
+        country: 'HU',
+        priority: 'maybe',
+        planned: true,
+      }),
+    ];
+    renderAt('/library', dataSource);
+    expect(await screen.findByText('Cafe Vienna')).toBeTruthy();
+    expect(screen.getByText('Museum Budapest')).toBeTruthy();
+
+    await user.selectOptions(screen.getByLabelText('Filter kind'), 'food');
+    expect(screen.queryByText('Museum Budapest')).toBeNull();
+    expect(new URLSearchParams(window.location.search).get('kind')).toBe('food');
+
+    await user.selectOptions(screen.getByLabelText('Filter country'), 'AT');
+    expect(screen.getByText('Cafe Vienna')).toBeTruthy();
+    expect(new URLSearchParams(window.location.search).get('country')).toBe('AT');
+
+    await user.selectOptions(screen.getByLabelText('Filter city'), 'Budapest');
+    expect(screen.queryByText('Cafe Vienna')).toBeNull();
+    expect(new URLSearchParams(window.location.search).get('city')).toBe('Budapest');
+
+    await user.selectOptions(screen.getByLabelText('Filter kind'), '');
+    await user.selectOptions(screen.getByLabelText('Filter country'), '');
+    expect(await screen.findByText('Museum Budapest')).toBeTruthy();
+    expect(new URLSearchParams(window.location.search).get('kind')).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Filter city'), '');
+    await user.selectOptions(screen.getByLabelText('Filter priority'), 'maybe');
+    expect(screen.queryByText('Cafe Vienna')).toBeNull();
+    expect(screen.getByText('Museum Budapest')).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText('Filter priority'), '');
+    await user.selectOptions(screen.getByLabelText('Filter planned'), 'true');
+    expect(screen.getByText('Museum Budapest')).toBeTruthy();
+    expect(screen.queryByText('Cafe Vienna')).toBeNull();
+    expect(new URLSearchParams(window.location.search).get('planned')).toBe('true');
+  });
+
+  it('warns about a near-identical nearby place and merges into it', async () => {
+    const dataSource = new FakeDataSource();
+    const user = await openDuplicateWarning(dataSource, 'Café Central', 'Cafe Central Wien');
+    expect(dataSource.createPlaceCalls).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Merge into this one' }));
+
+    await waitFor(() => {
+      expect(dataSource.mergeCalls).toEqual([{ keepId: 'existing', mergeId: 'place-1' }]);
+    });
+    expect(dataSource.createPlaceCalls).toHaveLength(1);
+  });
+
+  it('saves or rejects unsorted places and hides rejected places', async () => {
+    const user = userEvent.setup();
+    const dataSource = new FakeDataSource();
+    dataSource.places = [
+      makePlace({ id: 'u1', name: 'Unsorted Cafe', kind: 'food', status: 'unsorted' }),
+      makePlace({ id: 'u2', name: 'Unsorted Bar', kind: 'food', status: 'unsorted' }),
+    ];
+    renderAt('/library', dataSource);
+    expect(await screen.findByText('Unsorted Cafe')).toBeTruthy();
+    expect(screen.getByText('Unsorted Bar')).toBeTruthy();
+    const unsorted = screen.getByRole('region', { name: 'Unsorted places' });
+    const firstRow = within(unsorted).getAllByRole('listitem')[0];
+    if (firstRow === undefined) {
+      throw new Error('Expected first unsorted row');
+    }
+    await user.click(within(firstRow).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(dataSource.updatePlaceCalls[0]).toMatchObject({
+        placeId: 'u1',
+        input: { status: 'saved', version: 1 },
+      });
+    });
+    await waitFor(() => {
+      expect(within(unsorted).getAllByRole('listitem')).toHaveLength(1);
+    });
+
+    const secondRow = within(unsorted).getAllByRole('listitem')[0];
+    if (secondRow === undefined) {
+      throw new Error('Expected second unsorted row');
+    }
+    await user.click(within(secondRow).getByRole('button', { name: 'Reject' }));
+    await waitFor(() => {
+      expect(dataSource.updatePlaceCalls[1]).toMatchObject({
+        placeId: 'u2',
+        input: { status: 'rejected', version: 1 },
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('Unsorted Bar')).toBeNull();
+    });
+    await user.click(screen.getByLabelText('Show rejected'));
+    expect(await screen.findByText('Unsorted Bar')).toBeTruthy();
+  });
+
+  it('shows lat/lon inputs when the map loader throws and saves their values', async () => {
+    const user = userEvent.setup();
+    const dataSource = new FakeDataSource();
+    renderAt('/library', dataSource, signedInAuth(), { mapLoader: failingMapLoader });
+    await user.click(await screen.findByRole('button', { name: 'Add place' }));
+    const latitude = await screen.findByLabelText('Latitude');
+    const longitude = screen.getByLabelText('Longitude');
+    fireEvent.change(latitude, { target: { value: '48.2' } });
+    fireEvent.change(longitude, { target: { value: '16.37' } });
+    fireEvent.change(latitude, { target: { value: '' } });
+    fireEvent.change(latitude, { target: { value: '48.2' } });
+    await user.type(screen.getByLabelText('Place name'), 'Mapped place');
+    const input = await savePlaceAndGetInput(user, dataSource);
+    expect(input).toMatchObject({ lat: 48.2, lon: 16.37 });
+  });
+
+  it('searches Photon through the injected search and fills fields from a result', async () => {
+    const user = userEvent.setup();
+    const dataSource = new FakeDataSource();
+    const queries: string[] = [];
+    const fakeSearch: PlaceSearchFn = (query) => {
+      queries.push(query);
+      return Promise.resolve([
+        {
+          id: 'node-1',
+          name: 'State Opera',
+          city: 'Vienna',
+          country: 'AT',
+          lat: 48.203,
+          lon: 16.369,
+          address: 'Opernring 2, 1010 Vienna',
+        },
+      ]);
+    };
+    renderAt('/library', dataSource, signedInAuth(), { placeSearch: fakeSearch });
+    await user.click(await screen.findByRole('button', { name: 'Add place' }));
+    await user.type(screen.getByLabelText('Search places'), 'Vienna');
+    expect(await screen.findByText('OpenStreetMap / Photon', {}, { timeout: 1500 })).toBeTruthy();
+    expect(queries).toEqual(['Vienna']);
+    await user.click(screen.getByRole('button', { name: 'State Opera, Vienna' }));
+    const nameInput = screen.getByLabelText('Place name');
+    const cityInput = screen.getByLabelText('City');
+    const countryInput = screen.getByLabelText('Country');
+    expect(nameInput instanceof HTMLInputElement ? nameInput.value : '').toBe('State Opera');
+    expect(cityInput instanceof HTMLInputElement ? cityInput.value : '').toBe('Vienna');
+    expect(countryInput instanceof HTMLInputElement ? countryInput.value : '').toBe('AT');
+  });
+
+  it('merges another place of the same kind from the detail view', async () => {
+    const user = userEvent.setup();
+    const dataSource = new FakeDataSource();
+    dataSource.places = [
+      makePlace({ id: 'p1', name: 'Cafe One', kind: 'food' }),
+      makePlace({ id: 'p2', name: 'Cafe Two', kind: 'food' }),
+    ];
+    renderAt('/library', dataSource);
+    await user.click(await screen.findByRole('button', { name: 'Cafe One' }));
+    await user.selectOptions(screen.getByLabelText('Merge with'), 'p2');
+    await user.click(screen.getByRole('button', { name: 'Merge place' }));
+    await waitFor(() => {
+      expect(dataSource.mergeCalls).toEqual([{ keepId: 'p1', mergeId: 'p2' }]);
+    });
+  });
+});
+
+function mockFetch(body: unknown, status = 200) {
+  const fetchMock = vi.fn(async () =>
+    Promise.resolve(new Response(JSON.stringify(body), { status })),
+  );
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+describe('Photon place search client', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('returns nothing for a blank query without calling Photon', async () => {
+    const fetchMock = mockFetch({});
+    expect(await searchPlaces('   ')).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('queries Photon with the limit and parses place fields', async () => {
+    const fetchMock = mockFetch({
+      features: [
+        {
+          geometry: { coordinates: [16.37, 48.2] },
+          properties: {
+            name: 'State Opera',
+            city: 'Vienna',
+            countrycode: 'at',
+            street: 'Opernring',
+            housenumber: '2',
+            postcode: '1010',
+            osm_id: '123',
+          },
+        },
+        {
+          geometry: { coordinates: [19.04, 47.5] },
+          properties: { street: 'Vaci utca', town: 'Budapest', countrycode: '' },
+        },
+        {
+          geometry: { coordinates: [20.45, 44.79] },
+          properties: { name: 'Old Town', village: 'Belgrade' },
+        },
+        {
+          geometry: { coordinates: [16.37, 48.2] },
+          properties: { city: 'Vienna' },
+        },
+        {
+          geometry: { coordinates: [2, 3] },
+          properties: { name: 'Only Name' },
+        },
+        {
+          geometry: { coordinates: [16.37, 48.2] },
+          properties: { name: '' },
+        },
+        null,
+        42,
+        [],
+        { geometry: null, properties: {} },
+        { geometry: { coordinates: [2, 3] }, properties: null },
+        { geometry: {}, properties: { name: 'No coords' } },
+        { geometry: { coordinates: 'nope' }, properties: { name: 'Bad coords' } },
+        { geometry: { coordinates: [1] }, properties: { name: 'Short' } },
+        { geometry: { coordinates: ['1', 2] }, properties: { name: 'Latitude string' } },
+        { geometry: { coordinates: [1, '2'] }, properties: { name: 'Longitude string' } },
+        { geometry: { coordinates: [Infinity, 2] }, properties: { name: 'Infinite lat' } },
+        { geometry: { coordinates: [1, Infinity] }, properties: { name: 'Infinite lon' } },
+      ],
+    });
+    const results = await searchPlaces('Vienna opera');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://photon.komoot.io/api/?q=Vienna%20opera&limit=5',
+      undefined,
+    );
+    expect(results).toHaveLength(5);
+    const first = results[0];
+    const second = results[1];
+    const third = results[2];
+    const fourth = results[3];
+    const fifth = results[4];
+    expect(first).toEqual<PlaceSearchResult>({
+      id: '123',
+      name: 'State Opera',
+      city: 'Vienna',
+      country: 'AT',
+      lat: 48.2,
+      lon: 16.37,
+      address: '2 Opernring, 1010 Vienna',
+    });
+    expect(second).toEqual<PlaceSearchResult>({
+      id: '47.5,19.04,1',
+      name: 'Vaci utca',
+      city: 'Budapest',
+      country: null,
+      lat: 47.5,
+      lon: 19.04,
+      address: 'Vaci utca, Budapest',
+    });
+    expect(third).toEqual<PlaceSearchResult>({
+      id: '44.79,20.45,2',
+      name: 'Old Town',
+      city: 'Belgrade',
+      country: null,
+      lat: 44.79,
+      lon: 20.45,
+      address: 'Belgrade',
+    });
+    expect(fourth).toEqual<PlaceSearchResult>({
+      id: '48.2,16.37,3',
+      name: 'Vienna',
+      city: 'Vienna',
+      country: null,
+      lat: 48.2,
+      lon: 16.37,
+      address: 'Vienna',
+    });
+    expect(fifth).toEqual<PlaceSearchResult>({
+      id: '3,2,4',
+      name: 'Only Name',
+      city: null,
+      country: null,
+      lat: 3,
+      lon: 2,
+      address: null,
+    });
+  });
+
+  it('passes the abort signal to fetch', async () => {
+    const fetchMock = mockFetch({ features: [] });
+    const controller = new AbortController();
+    expect(await searchPlaces('Vienna', controller.signal)).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledWith('https://photon.komoot.io/api/?q=Vienna&limit=5', {
+      signal: controller.signal,
+    });
+  });
+
+  it('throws on an error response', async () => {
+    mockFetch({}, 503);
+    await expect(searchPlaces('Vienna')).rejects.toThrow('Place search failed with status 503');
+  });
+
+  it('returns nothing when the response body has no feature list', async () => {
+    mockFetch([]);
+    expect(await searchPlaces('Vienna')).toEqual([]);
+    mockFetch({});
+    expect(await searchPlaces('Vienna')).toEqual([]);
+  });
+});
+
+describe('default map loader', () => {
+  it('creates a map, reports clicks and errors, moves the marker and removes the map', async () => {
+    mapHarness.maps.length = 0;
+    mapHarness.markers.length = 0;
+    const container = document.createElement('div');
+    const onPick = vi.fn();
+    const onError = vi.fn();
+    const handle = await defaultMapLoader(container, {
+      lat: null,
+      lon: null,
+      onPick,
+      onError,
+    });
+    const map = mapHarness.maps[0];
+    const marker = mapHarness.markers[0];
+    if (map === undefined || marker === undefined) {
+      throw new Error('Expected map and marker');
+    }
+    expect(map.options.container).toBe(container);
+    expect(map.options.style).toBe('https://tiles.openfreemap.org/styles/liberty');
+    expect(map.options.center).toEqual([16.37, 48.2]);
+    expect(map.options.zoom).toBe(12);
+    expect(map.options.attributionControl).toBe(false);
+    expect(marker.coordinates).toEqual([16.37, 48.2]);
+
+    map.handlers.click?.({ lngLat: { lat: 48.3, lng: 16.4 } });
+    expect(onPick).toHaveBeenCalledWith(48.3, 16.4);
+    map.handlers.error?.({});
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    handle.setPoint(49, 21);
+    expect(marker.coordinates).toEqual([21, 49]);
+    expect(map.center).toEqual([21, 49]);
+    handle.destroy();
+    expect(map.removed).toBe(true);
+  });
+
+  it('uses given coordinates and tolerates a missing error handler', async () => {
+    mapHarness.maps.length = 0;
+    mapHarness.markers.length = 0;
+    const container = document.createElement('div');
+    const handle = await defaultMapLoader(container, {
+      lat: 47.5,
+      lon: 19.04,
+      onPick: vi.fn(),
+    });
+    const map = mapHarness.maps[0];
+    const marker = mapHarness.markers[0];
+    if (map === undefined || marker === undefined) {
+      throw new Error('Expected map and marker');
+    }
+    expect(map.options.center).toEqual([19.04, 47.5]);
+    expect(marker.coordinates).toEqual([19.04, 47.5]);
+    expect(() => {
+      map.handlers.error?.({});
+    }).not.toThrow();
+    handle.destroy();
+  });
+});
+
+describe('library form editing and checks', () => {
+  it('edits a place with prefilled fields, price, meals and links', async () => {
+    const user = userEvent.setup();
+    const dataSource = new FakeDataSource();
+    dataSource.places = [
+      makePlace({
+        id: 'p1',
+        name: 'Old Cafe',
+        kind: 'food',
+        subtype: 'bakery',
+        city: 'Vienna',
+        country: 'AT',
+        lat: 48.2,
+        lon: 16.37,
+        timeZone: 'Europe/Vienna',
+        address: 'Street 1',
+        priority: 'must',
+        status: 'saved',
+        priceLevel: 2,
+        priceMinor: 1250,
+        priceCurrency: 'EUR',
+        notes: 'Note',
+        source: 'link',
+        meals: ['breakfast', 'lunch'],
+        timeNeededMinutes: 45,
+        bookingNeeded: true,
+        openingNotes: 'Closed Mondays',
+        openingCheckedAt: '2027-04-01T10:00:00Z',
+        planned: true,
+        links: [
+          {
+            id: 'l1',
+            ownerId: 'user-1',
+            createdAt: '2027-01-01T00:00:00Z',
+            updatedAt: '2027-01-01T00:00:00Z',
+            deletedAt: null,
+            version: 1,
+            placeId: 'p1',
+            url: 'https://a.test',
+            label: 'A',
+          },
+          {
+            id: 'l2',
+            ownerId: 'user-1',
+            createdAt: '2027-01-01T00:00:00Z',
+            updatedAt: '2027-01-01T00:00:00Z',
+            deletedAt: null,
+            version: 1,
+            placeId: 'p1',
+            url: 'https://b.test',
+            label: null,
+          },
+        ],
+      }),
+    ];
+    renderAt('/library', dataSource);
+    await user.click(await screen.findByRole('button', { name: 'Old Cafe' }));
+    const detail = screen.getByRole('region', { name: 'Details for Old Cafe' });
+    expect(within(detail).getByText('No other places of the same kind.')).toBeTruthy();
+    expect(within(detail).getByRole('link', { name: 'A' })).toBeTruthy();
+    expect(within(detail).getByRole('link', { name: 'https://b.test' })).toBeTruthy();
+    expect(within(detail).getByText(/12\.50/)).toBeTruthy();
+    expect(within(detail).getAllByText('Yes')).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: 'Edit place' }));
+    const nameInput = screen.getByLabelText('Place name');
+    const priceInput = screen.getByLabelText('Price amount');
+    const timeInput = screen.getByLabelText('Time needed (minutes)');
+    expect(nameInput instanceof HTMLInputElement ? nameInput.value : '').toBe('Old Cafe');
+    expect(priceInput instanceof HTMLInputElement ? priceInput.value : '').toBe('12.50');
+    expect(timeInput instanceof HTMLInputElement ? timeInput.value : '').toBe('45');
+
+    await user.selectOptions(screen.getByLabelText('Kind'), 'stay');
+    expect(screen.queryByRole('checkbox', { name: 'breakfast' })).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Kind'), 'food');
+    await user.click(screen.getByRole('checkbox', { name: 'breakfast' }));
+    await user.click(screen.getByRole('checkbox', { name: 'dinner' }));
+    const removeButtons = screen.getAllByRole('button', { name: 'Remove link' });
+    const secondRemove = removeButtons[1];
+    if (secondRemove === undefined) {
+      throw new Error('Expected second remove link button');
+    }
+    await user.click(secondRemove);
+    fireEvent.change(priceInput, { target: { value: '9.99' } });
+    fireEvent.change(timeInput, { target: { value: '30' } });
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => {
+      expect(dataSource.updatePlaceCalls).toHaveLength(1);
+    });
+    expect(dataSource.updatePlaceCalls[0]).toMatchObject({
+      placeId: 'p1',
+      input: {
+        version: 1,
+        name: 'Old Cafe',
+        kind: 'food',
+        subtype: 'bakery',
+        city: 'Vienna',
+        country: 'AT',
+        lat: 48.2,
+        lon: 16.37,
+        address: 'Street 1',
+        priority: 'must',
+        status: 'saved',
+        priceLevel: 2,
+        priceMinor: 999,
+        priceCurrency: 'EUR',
+        notes: 'Note',
+        source: 'link',
+        meals: ['lunch', 'dinner'],
+        timeNeededMinutes: 30,
+        bookingNeeded: true,
+        openingNotes: 'Closed Mondays',
+        openingCheckedAt: '2027-04-01T10:00:00Z',
+        links: [{ url: 'https://a.test', label: 'A' }],
+      },
+    });
+  });
+
+  it('validates price and required time fields before saving', async () => {
+    const user = userEvent.setup();
+    const dataSource = new FakeDataSource();
+    renderAt('/library', dataSource);
+    await user.click(await screen.findByRole('button', { name: 'Add place' }));
+    await user.type(screen.getByLabelText('Place name'), 'Bad Price Place');
+    await user.type(screen.getByLabelText('Price amount'), 'abc');
+    await user.click(screen.getByRole('button', { name: 'Save place' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Invalid money amount: abc');
+
+    fireEvent.change(screen.getByLabelText('Price amount'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Time needed (minutes)'), { target: { value: '1.5' } });
+    const form = screen.getByRole('button', { name: 'Save place' }).closest('form');
+    if (form === null) {
+      throw new Error('Expected place form');
+    }
+    fireEvent.submit(form);
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe('Time needed must be a whole number');
+    });
+    expect(dataSource.createPlaceCalls).toEqual([]);
+
+    fireEvent.change(screen.getByLabelText('Time needed (minutes)'), { target: { value: '' } });
+    await user.click(screen.getByRole('button', { name: 'Save place' }));
+    await waitFor(() => {
+      expect(dataSource.createPlaceCalls).toHaveLength(1);
+    });
+  });
+
+  it('saves anyway after a duplicate warning when asked', async () => {
+    const dataSource = new FakeDataSource();
+    const user = await openDuplicateWarning(dataSource, 'Cafe Central', 'Cafe Central Wien');
+    await user.click(screen.getByRole('button', { name: 'Save anyway' }));
+    await waitFor(() => {
+      expect(dataSource.createPlaceCalls).toHaveLength(1);
+    });
+    expect(dataSource.mergeCalls).toEqual([]);
+  });
+
+  it('reports a failed place search and clears it when the query is cleared', async () => {
+    const user = userEvent.setup();
+    const dataSource = new FakeDataSource();
+    const failingSearch: PlaceSearchFn = () => Promise.reject(new Error('Search offline'));
+    renderAt('/library', dataSource, signedInAuth(), { placeSearch: failingSearch });
+    await user.click(await screen.findByRole('button', { name: 'Add place' }));
+    const searchInput = screen.getByLabelText('Search places');
+    await user.type(searchInput, 'Vienna');
+    expect((await screen.findByRole('alert', {}, { timeout: 1500 })).textContent).toBe(
+      'Search offline',
+    );
+    await user.clear(searchInput);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

@@ -5,10 +5,13 @@ import type {
   DataSource,
   FullPlan,
   NewApiKeyInput,
+  NewPlaceInput,
   NewTripInput,
   Place,
+  PlaceRecord,
   Trip,
   UndoResult,
+  UpdatePlaceInput,
 } from './types';
 
 interface ApiResponse<T> {
@@ -55,6 +58,22 @@ export class ApiDataSource implements DataSource {
 
   listPlaces(): Promise<Place[]> {
     return readJson(apiClient.api.v1.places.$get());
+  }
+
+  createPlace(input: NewPlaceInput): Promise<PlaceRecord> {
+    return readJson(apiClient.api.v1.places.$post({ json: input }));
+  }
+
+  updatePlace(placeId: string, input: UpdatePlaceInput): Promise<PlaceRecord> {
+    return readJson(
+      apiClient.api.v1.places[':placeId'].$patch({ param: { placeId }, json: input }),
+    );
+  }
+
+  mergePlaces(keepId: string, mergeId: string): Promise<PlaceRecord> {
+    return readJson(
+      apiClient.api.v1.places[':keepId'].merge.$post({ param: { keepId }, json: { mergeId } }),
+    );
   }
 
   undo(): Promise<UndoResult> {

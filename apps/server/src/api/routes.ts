@@ -32,8 +32,11 @@ import {
   jsonResponse,
   legParams,
   legResponse,
+  mergePlaceBody,
+  mergePlaceParams,
   openApiSchema,
   passResponse,
+  placeListItemResponse,
   placeResponse,
   placeWithLinksResponse,
   planItemResponse,
@@ -111,6 +114,7 @@ import {
   listStays,
   listStops,
   listTrips,
+  mergePlaces,
   moveStop,
   setCostActual,
   undoLatest,
@@ -419,7 +423,7 @@ const listPlacesRoute = createRoute({
   path: '/api/v1/places',
   tags: ['places'],
   middleware: [requireAuth],
-  responses: { 200: okResponse(z.array(placeWithLinksResponse)), ...errorResponses },
+  responses: { 200: okResponse(z.array(placeListItemResponse)), ...errorResponses },
 });
 
 const createPlaceRoute = createRoute({
@@ -461,6 +465,18 @@ const deletePlaceRoute = createRoute({
   middleware: [requireAuth],
   request: { params: placeParams },
   responses: { 200: okResponse(placeResponse), ...errorResponses },
+});
+
+const mergePlaceRoute = createRoute({
+  method: 'post',
+  path: '/api/v1/places/{keepId}/merge',
+  tags: ['places'],
+  middleware: [requireAuth],
+  request: {
+    params: mergePlaceParams,
+    body: { content: { 'application/json': { schema: mergePlaceBody } }, required: true },
+  },
+  responses: { 200: okResponse(placeWithLinksResponse), ...errorResponses },
 });
 
 const listStopsRoute = createRoute({
@@ -1041,7 +1057,7 @@ export function createApiApp(deps: ApiDeps) {
     })
     .openapi(listPlacesRoute, async (c) =>
       c.json(
-        responseBody(z.array(placeWithLinksResponse), await listPlaces(c.var.serviceContext)),
+        responseBody(z.array(placeListItemResponse), await listPlaces(c.var.serviceContext)),
         200,
       ),
     )
@@ -1085,6 +1101,16 @@ export function createApiApp(deps: ApiDeps) {
         200,
       ),
     )
+    .openapi(mergePlaceRoute, async (c) => {
+      const { keepId } = c.req.valid('param');
+      return c.json(
+        responseBody(
+          placeWithLinksResponse,
+          await mergePlaces(c.var.serviceContext, keepId, c.req.valid('json')),
+        ),
+        200,
+      );
+    })
     .openapi(listStopsRoute, async (c) =>
       c.json(
         responseBody(

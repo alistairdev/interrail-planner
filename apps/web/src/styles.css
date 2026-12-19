@@ -194,6 +194,95 @@ td {
   word-break: break-all;
 }
 
+.library-header,
+.form-actions,
+.detail-header,
+.link-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+  margin: 1rem 0;
+}
+
+.filters label {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.filters label:has(input[type='checkbox']) {
+  flex-direction: row;
+  align-items: center;
+}
+
+.place-form,
+.place-detail,
+.duplicate-warning {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid #c6ced6;
+  background: #fff;
+}
+
+.place-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+}
+
+.place-search,
+.map-section,
+.links {
+  margin: 0.75rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.map-picker,
+.map-canvas {
+  min-height: 220px;
+  width: 100%;
+  max-width: 32rem;
+}
+
+.map-fallback {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.search-results ul,
+.place-detail ul {
+  padding-left: 1.25rem;
+}
+
+.credit {
+  font-size: 0.85rem;
+  color: #525d68;
+}
+
+.place-name {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #1e4f8f;
+  text-decoration: underline;
+}
+
+.unsorted,
+.filters ~ section {
+  margin-top: 1rem;
+}
+
 @media (max-width: 640px) {
   .topbar,
   .new-trip,

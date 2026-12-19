@@ -105,6 +105,9 @@ export const createPlaceSchema = z
     'Price amount and currency must be set together',
   );
 export const updatePlaceSchema = z.object(placeFields).partial();
+export const mergePlaceSchema = z.object({
+  mergeId: z.string().regex(UUIDV7_PATTERN, 'Invalid id'),
+});
 
 const tripFields = {
   name: z.string().min(1),

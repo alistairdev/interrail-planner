@@ -28,6 +28,7 @@ import {
   createLegSchema,
   createPassSchema,
   createPlaceSchema,
+  mergePlaceSchema,
   createPlanItemSchema,
   createReservationSchema,
   currencySchema,
@@ -65,6 +66,7 @@ export const planItemParams = stopParams.extend({ planItemId: idField });
 export const costParams = tripParams.extend({ costId: idField });
 export const costIdParams = z.object({ costId: idField });
 export const placeParams = z.object({ placeId: idField });
+export const mergePlaceParams = z.object({ keepId: idField });
 export const tokenIdParams = z.object({ tokenId: idField });
 
 export const confirmQuery = z.object({ confirm: z.string().optional() });
@@ -95,6 +97,7 @@ export const costActualBody = z.object({
 export const createManualRateBody = manualRateSchema;
 export const createPlaceBody = createPlaceSchema;
 export const updatePlaceBody = updatePlaceSchema.extend({ version: versionField });
+export const mergePlaceBody = mergePlaceSchema;
 
 export const createTokenBody = z.object({
   name: z.string().min(1),
@@ -194,6 +197,10 @@ const placeWithLinksSchema = placeSchema.extend({
 });
 type PlaceWithLinksOutput = z.output<typeof placeWithLinksSchema>;
 export const placeWithLinksResponse: z.ZodType<PlaceWithLinksOutput> = placeWithLinksSchema;
+
+const placeListItemSchema = placeWithLinksSchema.extend({ planned: z.boolean() });
+type PlaceListItemOutput = z.output<typeof placeListItemSchema>;
+export const placeListItemResponse: z.ZodType<PlaceListItemOutput> = placeListItemSchema;
 
 const stopSchema = z.object({
   ...auditFields,
