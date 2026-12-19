@@ -1,3 +1,5 @@
+import { createMapElement, importMapLibre } from '../map/maplibre';
+
 interface MapOptions {
   lat: number | null;
   lon: number | null;
@@ -17,11 +19,12 @@ const DEFAULT_CENTER = { lat: 48.2, lon: 16.37 };
 const DEFAULT_ZOOM = 12;
 
 export const defaultMapLoader: MapLoader = async (container, options) => {
-  const maplibregl = await import('maplibre-gl');
+  const maplibregl = await importMapLibre();
   const latitude = options.lat ?? DEFAULT_CENTER.lat;
   const longitude = options.lon ?? DEFAULT_CENTER.lon;
+  const element = createMapElement(container);
   const map = new maplibregl.Map({
-    container,
+    container: element,
     style: LIBERTY_STYLE_URL,
     center: [longitude, latitude],
     zoom: DEFAULT_ZOOM,
@@ -41,6 +44,7 @@ export const defaultMapLoader: MapLoader = async (container, options) => {
     },
     destroy: () => {
       map.remove();
+      element.remove();
     },
   };
 };

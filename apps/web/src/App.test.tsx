@@ -70,6 +70,7 @@ const mapHarness = vi.hoisted(() => ({
   maps: [] as MapRecord[],
   markers: [] as MarkerRecord[],
   popups: [] as PopupRecord[],
+  workerUrls: [] as string[],
 }));
 
 vi.mock('maplibre-gl', () => {
@@ -186,7 +187,15 @@ vi.mock('maplibre-gl', () => {
     }
   }
 
-  return { Map: FakeMap, Marker: FakeMarker, Popup: FakePopup, GeoJSONSource: FakeGeoJSONSource };
+  return {
+    Map: FakeMap,
+    Marker: FakeMarker,
+    Popup: FakePopup,
+    GeoJSONSource: FakeGeoJSONSource,
+    setWorkerUrl: (url: string) => {
+      mapHarness.workerUrls.push(url);
+    },
+  };
 });
 
 function makeTrip(id: string, name: string): Trip {
@@ -898,8 +907,17 @@ describe('web app foundation', () => {
     });
   });
 
+  it('creates read-only keys unless write is ticked', async () => {
+    const { user, dataSource } = await setupSettingsKeyForm();
+    await user.click(screen.getByRole('button', { name: 'Create API key' }));
+
+    expect(await screen.findByText('irp_secret_1')).toBeTruthy();
+    expect(dataSource.createApiKeyCalls).toEqual([{ name: 'claude', scopes: ['read'] }]);
+  });
+
   it('shows a new API key once and removes a disabled key from the active list', async () => {
     const { user, dataSource } = await setupSettingsKeyForm();
+    await user.click(screen.getByLabelText('Write'));
     await user.click(screen.getByRole('button', { name: 'Create API key' }));
 
     expect(await screen.findByText('irp_secret_1')).toBeTruthy();
@@ -918,7 +936,6 @@ describe('web app foundation', () => {
   it('requires at least one scope when creating an API key', async () => {
     const { user, dataSource } = await setupSettingsKeyForm();
     await user.click(screen.getByLabelText('Read'));
-    await user.click(screen.getByLabelText('Write'));
     await user.click(screen.getByRole('button', { name: 'Create API key' }));
 
     expect((await screen.findByRole('alert')).textContent).toBe('Choose at least one scope');
@@ -1385,7 +1402,8 @@ describe('default map loader', () => {
     if (map === undefined || marker === undefined) {
       throw new Error('Expected map and marker');
     }
-    expect(map.options.container).toBe(container);
+    expect(map.options.container.parentElement).toBe(container);
+    expect(mapHarness.workerUrls.at(-1)).toContain('maplibre-gl-worker');
     expect(map.options.style).toBe('https://tiles.openfreemap.org/styles/liberty');
     expect(map.options.center).toEqual([16.37, 48.2]);
     expect(map.options.zoom).toBe(12);
@@ -1402,6 +1420,7 @@ describe('default map loader', () => {
     expect(map.center).toEqual([21, 49]);
     handle.destroy();
     expect(map.removed).toBe(true);
+    expect(container.children).toHaveLength(0);
   });
 
   it('uses given coordinates and tolerates a missing error handler', async () => {
@@ -1502,7 +1521,7 @@ describe('trip map loader', () => {
       if (map === undefined) {
         throw new Error('Expected map');
       }
-      expect(map.options.container).toBe(container);
+      expect(map.options.container.parentElement).toBe(container);
       expect(map.options.style).toBe('https://tiles.openfreemap.org/styles/liberty');
       expect(map.options.center).toEqual([17.67, 47.86]);
       expect(mapHarness.markers).toHaveLength(3);

@@ -5,6 +5,7 @@ import type {
   MapPointFeature,
   MapPosition,
 } from './mapFeatures';
+import { createMapElement, importMapLibre } from './maplibre';
 
 export interface MapLoadOptions {
   features: MapFeatureCollection;
@@ -152,10 +153,11 @@ export async function loadMap(
   if (!hasWebGl()) {
     throw new Error('WebGL is unavailable');
   }
-  const maplibregl = await import('maplibre-gl');
+  const maplibregl = await importMapLibre();
   const initialView = viewFor(options.features);
+  const element = createMapElement(container);
   const map = new maplibregl.Map({
-    container,
+    container: element,
     style: OPENFREEMAP_STYLE_URL,
     center: initialView.center,
     zoom: 5,
@@ -252,6 +254,7 @@ export async function loadMap(
     destroy: () => {
       clearMarkers();
       map.remove();
+      element.remove();
     },
   };
 }
