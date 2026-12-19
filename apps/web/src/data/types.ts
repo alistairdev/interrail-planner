@@ -109,6 +109,13 @@ export interface NearPoint {
   lon: number;
 }
 
+export interface UploadedFile {
+  id: string;
+  filename: string;
+  mime: string;
+  sizeBytes: number;
+}
+
 export type ReplaceSegmentInput = Omit<NewSegmentInput, 'position'>;
 
 export interface SearchJourneysInput {
@@ -188,6 +195,7 @@ export interface NewReservationInput {
   reference?: string | null;
   coach?: string | null;
   seat?: string | null;
+  ticketFileId?: string | null;
 }
 
 export type UpdateReservationInput = Partial<NewReservationInput> & { version?: number };
@@ -200,6 +208,7 @@ export interface NewStayInput {
   freeCancelUntil?: string | null;
   freeCancelUntilTz?: string | null;
   reference?: string | null;
+  ticketFileId?: string | null;
   status?: StayRecord['status'];
 }
 
@@ -214,6 +223,7 @@ export interface NewPlanItemInput {
 }
 
 export interface DataSource {
+  uploadFile(file: File): Promise<UploadedFile>;
   listTrips(): Promise<Trip[]>;
   createTrip(input: NewTripInput): Promise<Trip>;
   updateTrip(tripId: string, input: UpdateTripInput): Promise<Trip>;

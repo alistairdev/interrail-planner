@@ -19,6 +19,7 @@ import { LookupPanel } from './LookupPanel';
 import { SegmentFields } from './SegmentFields';
 import { initialSegmentDraft, parseSegmentDraft } from './segmentForm';
 import { TextField } from './TextField';
+import { TicketFileField } from './TicketFileField';
 
 interface LegsSectionProps {
   tripId: string;
@@ -127,6 +128,8 @@ function ReservationForm({
   const [reference, setReference] = useState(initial?.reference ?? '');
   const [coach, setCoach] = useState(initial?.coach ?? '');
   const [seat, setSeat] = useState(initial?.seat ?? '');
+  const [ticketFileId, setTicketFileId] = useState<string | null>(initial?.ticketFileId ?? null);
+  const [formError, setFormError] = useState<string | null>(null);
   async function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = {
@@ -137,6 +140,7 @@ function ReservationForm({
       reference: textOrNull(reference),
       coach: textOrNull(coach),
       seat: textOrNull(seat),
+      ticketFileId,
     };
     const result =
       initial === null
@@ -239,7 +243,8 @@ function ReservationForm({
           setSeat(value);
         }}
       />
-      <FormFooter submitLabel="Save reservation" onCancel={onClose} error={null}>
+      <TicketFileField fileId={ticketFileId} onChange={setTicketFileId} onError={setFormError} />
+      <FormFooter submitLabel="Save reservation" onCancel={onClose} error={formError}>
         {initial !== null && (
           <button
             type="button"

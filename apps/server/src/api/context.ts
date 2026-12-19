@@ -3,6 +3,7 @@ import type { RoutingAttribution, RoutingProvider } from '@interrail/routing';
 import type { AuthInstance } from '../auth/createAuth.js';
 import type { Clock } from '../clock.js';
 import type { ServiceContext } from '../services/context.js';
+import type { FileStore } from '../files/store.js';
 
 export interface ApiDeps {
   db: Database;
@@ -13,6 +14,7 @@ export interface ApiDeps {
   auth: AuthInstance;
   routingProvider: RoutingProvider | null;
   routingAttribution: RoutingAttribution;
+  fileStore: FileStore;
 }
 
 export interface AuthInfo {

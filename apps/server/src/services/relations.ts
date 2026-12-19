@@ -1,4 +1,4 @@
-import { place, stop, type Place, type Stop } from '@interrail/db';
+import { file, place, stop, type Place, type Stop } from '@interrail/db';
 import type { ServiceContext } from './context.js';
 import { ValidationError } from './errors.js';
 import { findOwned } from './reads.js';
@@ -21,4 +21,17 @@ export async function assertStopInTrip(
     throw new ValidationError('Invalid stop');
   }
   return row;
+}
+
+export async function assertTicketFile(
+  ctx: ServiceContext,
+  ticketFileId: string | null | undefined,
+): Promise<void> {
+  if (ticketFileId === undefined || ticketFileId === null) {
+    return;
+  }
+  const row = await findOwned(ctx, file, ticketFileId);
+  if (row === null) {
+    throw new ValidationError('Invalid ticket file');
+  }
 }

@@ -227,3 +227,67 @@ describe('ApiDataSource routing', () => {
     expect(urls[2]).toContain('departAfter=2027-05-18T05%3A00%3A00Z');
   });
 });
+
+describe('ApiDataSource file upload', () => {
+  it('uploads a file as multipart form data', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'file-1',
+            filename: 'ticket.pdf',
+            mime: 'application/pdf',
+            sizeBytes: 5,
+          }),
+          { status: 201 },
+        ),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const source = new ApiDataSource();
+    const file = new File(['hello'], 'ticket.pdf', { type: 'application/pdf' });
+    const uploaded = await source.uploadFile(file);
+    expect(uploaded).toEqual({
+      id: 'file-1',
+      filename: 'ticket.pdf',
+      mime: 'application/pdf',
+      sizeBytes: 5,
+    });
+    const call = fetchMock.mock.calls[0];
+    expect(call?.[0]).toBe('/api/v1/files');
+    expect(call?.[1]?.method).toBe('POST');
+    expect(call?.[1]?.credentials).toBe('include');
+    expect(call?.[1]?.body instanceof FormData).toBe(true);
+  });
+
+  it('rejects error responses and malformed file payloads', async () => {
+    const source = new ApiDataSource();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: { code: 'validation', message: 'Bad file' } }), {
+            status: 400,
+          }),
+        ),
+      ),
+    );
+    const file = new File(['hello'], 'ticket.pdf', { type: 'application/pdf' });
+    await expect(source.uploadFile(file)).rejects.toMatchObject({
+      code: 'validation',
+      message: 'Bad file',
+    });
+
+    for (const body of [null, {}, { id: 1, filename: 'x', mime: 'x', sizeBytes: 1 }]) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>(() =>
+          Promise.resolve(new Response(JSON.stringify(body), { status: 201 })),
+        ),
+      );
+      await expect(source.uploadFile(file)).rejects.toMatchObject({
+        code: 'invalid_response',
+      });
+    }
+  });
+});

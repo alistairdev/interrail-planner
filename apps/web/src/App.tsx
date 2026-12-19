@@ -14,7 +14,7 @@ import { Layout } from './layout/Layout';
 import type { LoadMapFn } from './map/loadMap';
 import { MapPage } from './map/MapPage';
 import { CostsPage } from './costs/CostsPage';
-import { TodayPage } from './pages/Pages';
+import { TodayPage } from './today/TodayPage';
 import { PlanPage } from './plan/PlanPage';
 import { SettingsPage } from './settings/SettingsPage';
 

@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -40,6 +41,7 @@ import type { PlaceSearchFn } from '../library/placeSearch';
 import { formatZonedAt, formatZonedInstant, textOrNull } from './format';
 import { LockedDialog } from './LockedDialog';
 import { PlanPage } from './PlanPage';
+import { TodayPage } from '../today/TodayPage';
 
 type PlanLeg = FullPlan['legs'][number];
 type PlanSegment = PlanLeg['segments'][number];
@@ -262,6 +264,7 @@ function makePlan(): FullPlan {
         freeCancelUntil: '2027-05-20T12:00:00Z',
         freeCancelUntilTz: 'Europe/Vienna',
         reference: 'ORIGINAL',
+        ticketFileId: null,
         status: 'booked',
         place: PLAN_PLACE,
       },
@@ -311,6 +314,7 @@ function makePlan(): FullPlan {
     },
     suggestedPassStartDate: '2027-05-03',
     today: '2027-05-02',
+    now: '2027-05-02T10:00:00Z',
   };
 }
 
@@ -331,6 +335,18 @@ function resolveFound<T>(item: T | undefined, label: string): Promise<T> {
 }
 
 class PlanFakeDataSource implements DataSource {
+  uploadFileCalls: File[] = [];
+
+  uploadFile(file: File) {
+    this.uploadFileCalls.push(file);
+    return Promise.resolve({
+      id: `file-${String(this.uploadFileCalls.length)}`,
+      filename: file.name,
+      mime: file.type,
+      sizeBytes: file.size,
+    });
+  }
+
   plan = makePlan();
   places: Place[] = [
     { ...PLAN_PLACE, planned: true, links: [] },
@@ -681,21 +697,52 @@ class PlanFakeDataSource implements DataSource {
 
 const noResultsSearch: PlaceSearchFn = () => Promise.resolve([]);
 
-function renderPlan(dataSource: PlanFakeDataSource, placeSearch: PlaceSearchFn = noResultsSearch) {
+function renderWithRoute(
+  dataSource: PlanFakeDataSource,
+  path: string,
+  routePath: string,
+  element: ReactNode,
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   render(
     <QueryClientProvider client={queryClient}>
       <DataSourceProvider dataSource={dataSource}>
-        <MemoryRouter initialEntries={['/trips/trip-1/plan']}>
+        <MemoryRouter initialEntries={[path]}>
           <Routes>
-            <Route path="/trips/:tripId/plan" element={<PlanPage placeSearch={placeSearch} />} />
+            <Route path={routePath} element={element} />
           </Routes>
         </MemoryRouter>
       </DataSourceProvider>
     </QueryClientProvider>,
   );
+}
+
+function renderPlan(dataSource: PlanFakeDataSource, placeSearch: PlaceSearchFn = noResultsSearch) {
+  renderWithRoute(
+    dataSource,
+    '/trips/trip-1/plan',
+    '/trips/:tripId/plan',
+    <PlanPage placeSearch={placeSearch} />,
+  );
+}
+
+function renderToday(dataSource: PlanFakeDataSource, search = '') {
+  renderWithRoute(
+    dataSource,
+    `/trips/trip-1/today${search}`,
+    '/trips/:tripId/today',
+    <TodayPage />,
+  );
+}
+
+function firstPlanSegment(dataSource: PlanFakeDataSource): PlanSegment {
+  const segment = dataSource.plan.legs[0]?.segments[0];
+  if (segment === undefined) {
+    throw new Error('missing fixture segment');
+  }
+  return segment;
 }
 
 async function openPlanWithPassCounter() {
@@ -719,6 +766,174 @@ async function openStayEditor(user: ReturnType<typeof userEvent.setup>) {
   await user.type(reference, 'CHANGED');
   await user.click(within(stayGroup).getByRole('button', { name: 'Save stay' }));
 }
+
+describe('today page', () => {
+  it('shows the correct next train with its local time and countdown for a fixed now', async () => {
+    const dataSource = new PlanFakeDataSource();
+    renderToday(dataSource, '?date=2027-05-03&now=2027-05-03T05:00:00Z');
+    const next = await screen.findByRole('region', { name: 'Next item' });
+    expect(within(next).getByText('Test Rail TR 100: Wien Hbf to Budapest-Keleti')).toBeTruthy();
+    expect(within(next).getByText(/08:00 \(Europe\/Vienna\)/)).toBeTruthy();
+    expect(within(next).getByText(/in 1h/)).toBeTruthy();
+  });
+
+  it("shows tonight's stay with address, check-in, reference, directions and ticket file", async () => {
+    const dataSource = new PlanFakeDataSource();
+    const stayPlace = {
+      ...PLAN_PLACE,
+      id: 'place-stay-budapest',
+      name: 'Test Hotel Budapest',
+      city: 'Budapest',
+      address: 'Test utca 2, 1051 Budapest, Hungary',
+      lat: 47.5,
+      lon: 19.04,
+    };
+    dataSource.plan.stays.push({
+      ...AUDIT,
+      id: 'stay-budapest',
+      stopId: 'stop-budapest',
+      placeId: stayPlace.id,
+      checkInDate: '2027-05-03',
+      checkOutDate: '2027-05-06',
+      checkInTime: '15:00',
+      freeCancelUntil: null,
+      freeCancelUntilTz: null,
+      reference: 'BOOK1',
+      ticketFileId: 'file-123',
+      status: 'booked',
+      place: stayPlace,
+    });
+    renderToday(dataSource, '?date=2027-05-03&now=2027-05-03T12:00:00Z');
+    const stay = await screen.findByRole('region', { name: "Tonight's stay" });
+    expect(within(stay).getByText('Test Hotel Budapest')).toBeTruthy();
+    expect(within(stay).getByText('Test utca 2, 1051 Budapest, Hungary')).toBeTruthy();
+    expect(within(stay).getByText('Check-in: 15:00')).toBeTruthy();
+    expect(within(stay).getByText('Reference: BOOK1')).toBeTruthy();
+    expect(within(stay).getByRole('link', { name: 'Directions' }).getAttribute('href')).toBe(
+      'https://www.openstreetmap.org/directions?to=47.5,19.04',
+    );
+    expect(
+      within(stay).getByRole('link', { name: 'Ticket or booking file' }).getAttribute('href'),
+    ).toBe('/api/v1/files/file-123');
+  });
+
+  it('shows a night train on both days and changes day with the day strip', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    renderToday(dataSource, '?date=2027-05-05&now=2027-05-05T12:00:00Z');
+    const timeline = await screen.findByRole('region', { name: 'Timeline' });
+    expect(
+      within(timeline).getByText('Test Night Rail TN 200: Budapest-Keleti to Beograd Centar'),
+    ).toBeTruthy();
+    expect(within(timeline).getByText(/Continuing/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: '2027-05-06' }));
+    await waitFor(() => {
+      const arrived = screen.getByRole('region', { name: 'Timeline' });
+      expect(within(arrived).getByText(/Arriving/)).toBeTruthy();
+      expect(within(arrived).queryByText(/Continuing/)).toBeNull();
+    });
+    const chips = screen.getByRole('navigation', { name: 'Trip days' });
+    expect(
+      within(chips).getByRole('button', { name: '2027-05-06' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+  });
+
+  it('uses plan.now and the current stop time zone, and shows a fixed-time plan item next', async () => {
+    const dataSource = new PlanFakeDataSource();
+    dataSource.plan.now = '2027-05-01T10:00:00Z';
+    renderToday(dataSource);
+    expect(await screen.findByText('2027-05-01')).toBeTruthy();
+    const next = await screen.findByRole('region', { name: 'Next item' });
+    expect(within(next).getByText('Plan item: Test Museum')).toBeTruthy();
+    expect(within(next).getByText(/in 22h/)).toBeTruthy();
+    const timeline = screen.getByRole('region', { name: 'Timeline' });
+    expect(within(timeline).getByText('Nothing planned for this day.')).toBeTruthy();
+  });
+
+  it('shows plan items on the timeline and handles missing places and empty trips', async () => {
+    const dataSource = new PlanFakeDataSource();
+    dataSource.plan.now = '2027-05-02T07:00:00Z';
+    renderToday(dataSource);
+    const timeline = await screen.findByRole('region', { name: 'Timeline' });
+    expect(within(timeline).getByText('Test Museum')).toBeTruthy();
+    expect(within(timeline).getByText('10:00 (Europe/Vienna)')).toBeTruthy();
+    const next = screen.getByRole('region', { name: 'Next item' });
+    expect(within(next).getByText('Plan item: Test Museum')).toBeTruthy();
+
+    cleanup();
+    const empty = new PlanFakeDataSource();
+    empty.plan.stops = [];
+    empty.plan.legs = [];
+    empty.plan.stays = [];
+    empty.plan.planItems = [];
+    empty.places = [];
+    renderToday(empty, '?date=2027-05-01&now=not-an-instant');
+    expect(await screen.findByText('No upcoming items.')).toBeTruthy();
+    expect(screen.getByText('No stay planned for tonight.')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /Also in/ })).toBeNull();
+  });
+
+  it('filters already planned places, hides non-saved places and falls back to a departure-day stop', async () => {
+    const dataSource = new PlanFakeDataSource();
+    dataSource.places.push(
+      {
+        ...PLAN_PLACE,
+        id: 'place-planned-budapest',
+        name: 'Planned Budapest Place',
+        city: 'Budapest',
+        planned: true,
+        links: [],
+      },
+      {
+        ...PLAN_PLACE,
+        id: 'place-unsorted-budapest',
+        name: 'Unsorted Budapest Place',
+        city: 'Budapest',
+        status: 'unsorted',
+        planned: false,
+        links: [],
+      },
+    );
+    renderToday(dataSource, '?date=2027-05-08&now=2027-05-08T10:00:00Z');
+    const city = await screen.findByRole('region', { name: 'Also in Belgrade' });
+    expect(within(city).queryByText(/Planned Budapest Place/)).toBeNull();
+    expect(within(city).queryByText(/Unsorted Budapest Place/)).toBeNull();
+    expect(within(city).getByText('No saved places left in Belgrade.')).toBeTruthy();
+    expect(await screen.findByText('No stay planned for tonight.')).toBeTruthy();
+  });
+
+  it('skips segments without times and shows the empty loading state', async () => {
+    const dataSource = new PlanFakeDataSource();
+    const segment = firstPlanSegment(dataSource);
+    segment.departsAt = null;
+    segment.departsTz = null;
+    dataSource.plan.planItems = [];
+    renderToday(dataSource, '?date=2027-05-03&now=2027-05-03T05:00:00Z');
+    expect(await screen.findByText('No stay planned for tonight.')).toBeTruthy();
+    const next = screen.getByRole('region', { name: 'Next item' });
+    expect(
+      within(next).getByText('Test Night Rail TN 200: Budapest-Keleti to Beograd Centar'),
+    ).toBeTruthy();
+  });
+
+  it('lists a saved library place in the current city that is not in the plan', async () => {
+    const dataSource = new PlanFakeDataSource();
+    dataSource.places.push({
+      ...PLAN_PLACE,
+      id: 'place-cafe-budapest',
+      name: 'Test Cafe Budapest',
+      kind: 'food',
+      city: 'Budapest',
+      planned: false,
+      links: [],
+    });
+    renderToday(dataSource, '?date=2027-05-03&now=2027-05-03T12:00:00Z');
+    const city = await screen.findByRole('region', { name: 'Also in Budapest' });
+    expect(within(city).getByText(/Test Cafe Budapest/)).toBeTruthy();
+    expect(within(city).queryByText(/Test Apartment Vienna/)).toBeNull();
+  });
+});
 
 describe('plan screen', () => {
   it('shows used, free and estimated pass days from the full plan', async () => {
@@ -1130,10 +1345,7 @@ describe('plan screen', () => {
 
   it('shows estimate text when a segment has no times', async () => {
     const dataSource = new PlanFakeDataSource();
-    const segment = dataSource.plan.legs[0]?.segments[0];
-    if (segment === undefined) {
-      throw new Error('missing fixture segment');
-    }
+    const segment = firstPlanSegment(dataSource);
     segment.departsAt = null;
     renderPlan(dataSource);
     const legDay = await screen.findByRole('region', { name: 'Leg Vienna to Budapest' });
@@ -1242,6 +1454,79 @@ describe('plan screen', () => {
         { tripId: 'trip-1', stopId: 'stop-vienna', planItemId: 'item-museum' },
       ]);
     });
+  });
+
+  it('uploads and attaches a ticket file to a stay and a reservation', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    const firstStay = dataSource.plan.stays[0];
+    if (firstStay === undefined) {
+      throw new Error('missing fixture stay');
+    }
+    firstStay.status = 'considering';
+    renderPlan(dataSource);
+    const stayGroup = await screen.findByRole('group', { name: 'Stay Test Apartment Vienna' });
+    await user.click(within(stayGroup).getByRole('button', { name: 'Edit stay' }));
+    const stayForm = within(stayGroup).getByRole('form', { name: 'Edit stay' });
+    await user.upload(
+      within(stayForm).getByLabelText('Ticket file'),
+      new File(['booking'], 'booking.pdf', { type: 'application/pdf' }),
+    );
+    await waitFor(() => {
+      expect(dataSource.uploadFileCalls).toHaveLength(1);
+    });
+    expect(await within(stayForm).findByRole('link', { name: 'booking.pdf' })).toBeTruthy();
+    await user.click(within(stayForm).getByRole('button', { name: 'Save stay' }));
+    await waitFor(() => {
+      expect(dataSource.updateStayCalls[0]?.input.ticketFileId).toBe('file-1');
+    });
+
+    const legDay = await screen.findByRole('region', { name: 'Leg Vienna to Budapest' });
+    const segDay = within(legDay).getByRole('group', {
+      name: 'Segment Wien Hbf to Budapest-Keleti',
+    });
+    const reservationForm = within(segDay).getByRole('form', { name: 'Edit reservation' });
+    await user.upload(
+      within(reservationForm).getByLabelText('Ticket file'),
+      new File(['ticket'], 'reservation.png', { type: 'image/png' }),
+    );
+    await waitFor(() => {
+      expect(dataSource.uploadFileCalls).toHaveLength(2);
+    });
+    await user.click(within(reservationForm).getByRole('button', { name: 'Save reservation' }));
+    await waitFor(() => {
+      expect(dataSource.updateReservationCalls[0]?.input.ticketFileId).toBe('file-2');
+    });
+  });
+
+  it('removes an attached ticket and reports upload errors', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    const stay = dataSource.plan.stays[0];
+    if (stay === undefined) {
+      throw new Error('missing fixture stay');
+    }
+    stay.status = 'considering';
+    stay.ticketFileId = 'file-existing';
+    renderPlan(dataSource);
+    const stayGroup = await screen.findByRole('group', { name: 'Stay Test Apartment Vienna' });
+    expect(within(stayGroup).getByRole('link', { name: 'View ticket file' })).toBeTruthy();
+    await user.click(within(stayGroup).getByRole('button', { name: 'Edit stay' }));
+    const form = within(stayGroup).getByRole('form', { name: 'Edit stay' });
+    await user.click(within(form).getByRole('button', { name: 'Remove ticket' }));
+    await user.click(within(form).getByRole('button', { name: 'Save stay' }));
+    await waitFor(() => {
+      expect(dataSource.updateStayCalls[0]?.input.ticketFileId).toBeNull();
+    });
+
+    dataSource.uploadFile = () => Promise.reject(new Error('Upload failed'));
+    await user.click(within(stayGroup).getByRole('button', { name: 'Edit stay' }));
+    const errorForm = within(stayGroup).getByRole('form', { name: 'Edit stay' });
+    await user.upload(
+      within(errorForm).getByLabelText('Ticket file'),
+      new File(['bad'], 'bad.pdf', { type: 'application/pdf' }),
+    );
+    expect((await within(errorForm).findByRole('alert')).textContent).toBe('Upload failed');
   });
 
   it('saves and deletes a stop and validates nights', async () => {

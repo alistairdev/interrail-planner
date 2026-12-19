@@ -26,6 +26,7 @@ import {
   VersionConflictError,
 } from './services/errors.js';
 import { normalizeTimestamps } from './instant.js';
+import { LocalFileStore, type FileStore } from './files/store.js';
 
 export interface AppDeps {
   db: Database;
@@ -37,6 +38,7 @@ export interface AppDeps {
   clock?: Clock;
   routingProvider?: RoutingProvider | null;
   routingAttribution?: RoutingAttribution;
+  fileStore?: FileStore;
 }
 
 const webDistPath = fileURLToPath(new URL('../../web/dist', import.meta.url));
@@ -113,6 +115,7 @@ export function createApp(deps: AppDeps) {
     auth,
     routingProvider: deps.routingProvider ?? null,
     routingAttribution: deps.routingAttribution ?? routingAttribution({}),
+    fileStore: deps.fileStore ?? new LocalFileStore('.data/files'),
   };
   const apiApp = createApiApp(apiDeps);
 

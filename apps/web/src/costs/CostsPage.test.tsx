@@ -252,6 +252,7 @@ function makePlan(): FullPlan {
         freeCancelUntil: '2027-05-05T12:00:00Z',
         freeCancelUntilTz: 'Europe/Vienna',
         reference: null,
+        ticketFileId: null,
         status: 'booked',
         place: PLACE,
       },
@@ -266,6 +267,7 @@ function makePlan(): FullPlan {
         freeCancelUntil: '2027-05-30T12:00:00Z',
         freeCancelUntilTz: 'Europe/Budapest',
         reference: null,
+        ticketFileId: null,
         status: 'booked',
         place: PLACE,
       },
@@ -314,10 +316,15 @@ function makePlan(): FullPlan {
     passUsage: null,
     suggestedPassStartDate: null,
     today: '2027-05-02',
+    now: '2027-05-02T10:00:00Z',
   };
 }
 
 class CostsFakeDataSource implements DataSource {
+  uploadFile() {
+    return Promise.reject(new Error('not used'));
+  }
+
   plan = makePlan();
   fxRates: FxRates = { rates: [], stale: false };
   updateTripCalls: { tripId: string; input: UpdateTripInput }[] = [];

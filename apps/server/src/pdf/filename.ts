@@ -11,10 +11,18 @@ export function tripPdfFilename(tripName: string): string {
   return `${cleaned === '' ? 'trip' : cleaned}.pdf`;
 }
 
-export function attachmentDisposition(filename: string): string {
+function encodedFilename(filename: string): string {
   const ascii = filename
     .replace(/[^\x20-\x7e]/g, '_')
     .replaceAll('\\', '\\\\')
     .replaceAll('"', '\\"');
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+  return `filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
+
+export function attachmentDisposition(filename: string): string {
+  return `attachment; ${encodedFilename(filename)}`;
+}
+
+export function inlineDisposition(filename: string): string {
+  return `inline; ${encodedFilename(filename)}`;
 }

@@ -10,7 +10,7 @@ import {
   insertInChangeSet,
   updateInChangeSet,
 } from '../entityHelpers.js';
-import { assertPlaceExists } from '../relations.js';
+import { assertPlaceExists, assertTicketFile } from '../relations.js';
 import { listOwned } from '../reads.js';
 import { assertCanAccessStop } from '../ownership.js';
 import { createStaySchema, parseInput, updateStaySchema } from '../schemas.js';
@@ -20,6 +20,7 @@ export async function createStay(ctx: ServiceContext, input: unknown): Promise<S
   const parsed = parseInput(createStaySchema, input);
   await assertCanAccessStop(ctx, parsed.stopId);
   await assertPlaceExists(ctx, parsed.placeId);
+  await assertTicketFile(ctx, parsed.ticketFileId);
   const values: InsertRow<typeof stay> = {
     ...parsed,
     status: parsed.status ?? 'considering',
@@ -36,6 +37,7 @@ export async function updateStay(ctx: ServiceContext, id: string, input: unknown
   if (parsed.placeId !== undefined) {
     await assertPlaceExists(ctx, parsed.placeId);
   }
+  await assertTicketFile(ctx, parsed.ticketFileId);
   const patch: UpdateRow<typeof stay> = { ...parsed };
   return updateInChangeSet(ctx, stay, id, patch);
 }

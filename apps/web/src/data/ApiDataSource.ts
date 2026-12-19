@@ -46,6 +46,7 @@ import type {
   UpdateStopInput,
   UpdateTripInput,
   SearchJourneysInput,
+  UploadedFile,
 } from './types';
 
 interface ApiResponse<T> {
@@ -69,7 +70,41 @@ async function readJson<T>(
   return response.json();
 }
 
+function parseUploadedFile(value: unknown): UploadedFile {
+  if (typeof value !== 'object' || value === null) {
+    throw new ApiError('invalid_response', 'Invalid file response');
+  }
+  const id = 'id' in value ? value.id : null;
+  const filename = 'filename' in value ? value.filename : null;
+  const mime = 'mime' in value ? value.mime : null;
+  const sizeBytes = 'sizeBytes' in value ? value.sizeBytes : null;
+  if (
+    typeof id !== 'string' ||
+    typeof filename !== 'string' ||
+    typeof mime !== 'string' ||
+    typeof sizeBytes !== 'number'
+  ) {
+    throw new ApiError('invalid_response', 'Invalid file response');
+  }
+  return { id, filename, mime, sizeBytes };
+}
+
 export class ApiDataSource implements DataSource {
+  async uploadFile(file: File): Promise<UploadedFile> {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await fetch('/api/v1/files', {
+      method: 'POST',
+      credentials: 'include',
+      body: form,
+    });
+    if (!response.ok) {
+      throw await ApiError.fromResponse(response);
+    }
+    const body: unknown = await response.json();
+    return parseUploadedFile(body);
+  }
+
   listTrips(): Promise<Trip[]> {
     return readJson(apiClient.api.v1.trips.$get());
   }

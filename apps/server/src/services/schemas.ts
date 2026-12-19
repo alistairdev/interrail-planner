@@ -239,6 +239,7 @@ const stayFields = {
   freeCancelUntil: nullableInstant,
   freeCancelUntilTz: nullableTimeZone,
   reference: nullableText,
+  ticketFileId: nullableId,
   status: z.enum(STAY_STATUSES).optional(),
 };
 

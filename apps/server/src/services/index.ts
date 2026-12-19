@@ -11,6 +11,7 @@ export * from './entities/stop.js';
 export * from './entities/leg.js';
 export * from './entities/segment.js';
 export * from './entities/reservation.js';
+export * from './entities/file.js';
 export * from './entities/stay.js';
 export * from './entities/planItem.js';
 export * from './entities/cost.js';

@@ -15,6 +15,7 @@ import { FormFooter } from './FormFooter';
 import { formatZonedAt, textOrNull } from './format';
 import { PlaceOptions } from './PlaceOptions';
 import { TextField } from './TextField';
+import { TicketFileField } from './TicketFileField';
 
 interface StopExtrasProps {
   tripId: string;
@@ -49,6 +50,7 @@ function StayForm({ tripId, stop, stay, stayPlaces, runAction, onClose }: StayFo
     initialDeadline === null ? '' : localTimeOf(initialDeadline),
   );
   const [reference, setReference] = useState(stay?.reference ?? '');
+  const [ticketFileId, setTicketFileId] = useState<string | null>(stay?.ticketFileId ?? null);
   const [status, setStatus] = useState<StayRecord['status']>(stay?.status ?? 'considering');
   const [formError, setFormError] = useState<string | null>(null);
   const selectedPlace = stayPlaces.find((place) => place.id === placeId);
@@ -86,6 +88,7 @@ function StayForm({ tripId, stop, stay, stayPlaces, runAction, onClose }: StayFo
       freeCancelUntil: deadline?.at ?? null,
       freeCancelUntilTz: deadline?.timeZone ?? null,
       reference: textOrNull(reference),
+      ticketFileId,
       status,
     };
     let result;
@@ -169,6 +172,7 @@ function StayForm({ tripId, stop, stay, stayPlaces, runAction, onClose }: StayFo
           setReference(value);
         }}
       />
+      <TicketFileField fileId={ticketFileId} onChange={setTicketFileId} onError={setFormError} />
       <label>
         Status
         <select
@@ -222,6 +226,13 @@ function StayCard({ tripId, stop, stay, stayPlaces, runAction, highlighted }: St
       </p>
       {stay.freeCancelUntil !== null && stay.freeCancelUntilTz !== null && (
         <p>Free cancellation until {formatZonedAt(stay.freeCancelUntil, stay.freeCancelUntilTz)}</p>
+      )}
+      {stay.ticketFileId !== null && (
+        <p>
+          <a href={`/api/v1/files/${stay.ticketFileId}`} target="_blank" rel="noreferrer">
+            View ticket file
+          </a>
+        </p>
       )}
       <div className="form-actions">
         <button

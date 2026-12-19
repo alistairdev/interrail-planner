@@ -1,4 +1,4 @@
-import { file, reservation } from '@interrail/db';
+import { reservation } from '@interrail/db';
 
 type Reservation = typeof reservation.$inferSelect;
 
@@ -10,21 +10,11 @@ import {
   insertInChangeSet,
   updateInChangeSet,
 } from '../entityHelpers.js';
-import { ValidationError } from '../errors.js';
 import { assertCanAccessSegment } from '../ownership.js';
-import { findOwned, listOwned } from '../reads.js';
+import { assertTicketFile } from '../relations.js';
+import { listOwned } from '../reads.js';
 import { createReservationSchema, parseInput, updateReservationSchema } from '../schemas.js';
 import type { InsertRow, UpdateRow } from '../tables.js';
-
-async function assertTicketFile(ctx: ServiceContext, ticketFileId: string | null | undefined) {
-  if (ticketFileId === undefined || ticketFileId === null) {
-    return;
-  }
-  const row = await findOwned(ctx, file, ticketFileId);
-  if (row === null) {
-    throw new ValidationError('Invalid ticket file');
-  }
-}
 
 export async function createReservation(ctx: ServiceContext, input: unknown): Promise<Reservation> {
   const parsed = parseInput(createReservationSchema, input);

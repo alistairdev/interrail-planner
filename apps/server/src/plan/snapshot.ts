@@ -78,6 +78,7 @@ export interface FullTripResponse {
   passUsage: PassUsage | null;
   suggestedPassStartDate: LocalDate | null;
   today: LocalDate;
+  now: string;
 }
 
 const STAY_STATUS = z.enum(['considering', 'booked', 'rejected']);
@@ -396,5 +397,6 @@ export async function loadFullTrip(
     passUsage,
     suggestedPassStartDate,
     today,
+    now: normalizeInstant(clock.now()),
   };
 }

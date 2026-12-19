@@ -18,10 +18,30 @@ const envSchema = z.object({
   ROUTING_BASE_URL: z.url().default(DEFAULT_MOTIS_BASE_URL),
   ROUTING_CONTACT: z.string().default(''),
   ROUTING_DAILY_LIMIT: z.coerce.number().int().min(1).default(DEFAULT_ROUTING_DAILY_LIMIT),
+  FILE_STORE: z.enum(['local', 's3']).default('local'),
+  FILE_DIR: z.string().min(1).default('.data/files'),
+  S3_ENDPOINT: z.string().default(''),
+  S3_REGION: z.string().default(''),
+  S3_BUCKET: z.string().default(''),
+  S3_ACCESS_KEY_ID: z.string().default(''),
+  S3_SECRET_ACCESS_KEY: z.string().default(''),
 });
 
 export type Env = z.infer<typeof envSchema>;
 
 export function loadEnv(source: Record<string, string | undefined>): Env {
-  return envSchema.parse(source);
+  const env = envSchema.parse(source);
+  if (
+    env.FILE_STORE === 's3' &&
+    [
+      env.S3_ENDPOINT,
+      env.S3_REGION,
+      env.S3_BUCKET,
+      env.S3_ACCESS_KEY_ID,
+      env.S3_SECRET_ACCESS_KEY,
+    ].some((value) => value.length === 0)
+  ) {
+    throw new Error('S3 settings are required when FILE_STORE=s3');
+  }
+  return env;
 }

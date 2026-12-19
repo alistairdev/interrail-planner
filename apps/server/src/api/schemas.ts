@@ -65,6 +65,7 @@ export const reservationParams = segmentParams.extend({ reservationId: idField }
 export const stayParams = stopParams.extend({ stayId: idField });
 export const planItemParams = stopParams.extend({ planItemId: idField });
 export const costParams = tripParams.extend({ costId: idField });
+export const fileParams = z.object({ fileId: idField });
 export const costIdParams = z.object({ costId: idField });
 export const placeParams = z.object({ placeId: idField });
 export const mergePlaceParams = z.object({ keepId: idField });
@@ -291,6 +292,7 @@ const staySchema = z.object({
   freeCancelUntil: instantSchema.nullable(),
   freeCancelUntilTz: timeZoneSchema.nullable(),
   reference: z.string().nullable(),
+  ticketFileId: idField.nullable(),
   status: z.enum(STAY_STATUSES),
 });
 type StayOutput = z.output<typeof staySchema>;
@@ -325,6 +327,16 @@ const costSchema = z.object({
 });
 type CostOutput = z.output<typeof costSchema>;
 export const costResponse: z.ZodType<CostOutput> = costSchema;
+
+const fileSchema = z.object({
+  ...auditFields,
+  filename: z.string(),
+  mime: z.string(),
+  sizeBytes: safeIntSchema,
+  storageKey: z.string(),
+});
+type FileOutput = z.output<typeof fileSchema>;
+export const fileResponse: z.ZodType<FileOutput> = fileSchema;
 
 const checkSeveritySchema = z.enum(['error', 'warning', 'info']);
 
@@ -404,6 +416,7 @@ const fullTripSchema = z.object({
   passUsage: passUsageSchema.nullable(),
   suggestedPassStartDate: localDateSchema.nullable(),
   today: localDateSchema,
+  now: instantSchema,
 });
 type FullTripOutput = z.output<typeof fullTripSchema>;
 export const fullTripResponse: z.ZodType<FullTripOutput> = fullTripSchema;
@@ -547,6 +560,11 @@ export const errorResponses = {
 export const routingErrorResponses = {
   ...errorResponses,
   503: jsonResponse('Routing lookup is off', errorSchema),
+};
+
+export const fileErrorResponses = {
+  ...errorResponses,
+  413: jsonResponse('File too large', errorSchema),
 };
 
 export function okResponse<TSchema extends z.ZodType>(schema: TSchema) {

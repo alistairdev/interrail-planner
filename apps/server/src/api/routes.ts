@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { normalizeTimestamps } from '../instant.js';
 import type { Station } from '@interrail/routing';
@@ -22,6 +23,9 @@ import {
   createTripBody,
   confirmQuery,
   errorResponses,
+  fileErrorResponses,
+  fileParams,
+  fileResponse,
   fullTripResponse,
   fxRateResponse,
   fxRatesResponse,
@@ -77,17 +81,24 @@ import {
   updateTripBody,
 } from './schemas.js';
 import type { StayCancelInfo } from '../plan/lockEffects.js';
+import { newId } from '../services/ids.js';
 import { loadFullTrip } from '../plan/snapshot.js';
-import { attachmentDisposition, tripPdfFilename } from '../pdf/filename.js';
+import { attachmentDisposition, inlineDisposition, tripPdfFilename } from '../pdf/filename.js';
 import { registerPdfFonts } from '../pdf/fonts.js';
 import { renderTripPdf } from '../pdf/render.js';
 import { getFxRates, saveManualRate } from '../fx/index.js';
 import { APIError } from 'better-auth';
-import { NotFoundError, RoutingOffError, VersionConflictError } from '../services/errors.js';
+import {
+  NotFoundError,
+  RoutingOffError,
+  ValidationError,
+  VersionConflictError,
+} from '../services/errors.js';
 import type { ServiceContext } from '../services/context.js';
 import {
   assertCanAccessTrip,
   createCost,
+  createFile,
   createLeg,
   createPass,
   createPlace,
@@ -108,6 +119,7 @@ import {
   deleteStop,
   deleteTrip,
   getCost,
+  getFile,
   getLeg,
   getPlace,
   getPlanItem,
@@ -391,6 +403,39 @@ const exportTripPdfRoute = createRoute({
     200: {
       description: 'The trip as a PDF',
       content: { 'application/pdf': { schema: z.string() } },
+    },
+    ...errorResponses,
+  },
+});
+
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
+const ALLOWED_FILE_TYPES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/heic',
+  'image/heif',
+  'image/webp',
+]);
+
+const createFileRoute = createRoute({
+  method: 'post',
+  path: '/api/v1/files',
+  tags: ['files'],
+  middleware: [requireAuth],
+  responses: { 201: createdResponse(fileResponse), ...fileErrorResponses },
+});
+
+const getFileRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/files/{fileId}',
+  tags: ['files'],
+  middleware: [requireAuth],
+  request: { params: fileParams },
+  responses: {
+    200: {
+      description: 'The stored file',
+      content: { 'application/octet-stream': { schema: z.string() } },
     },
     ...errorResponses,
   },
@@ -1095,6 +1140,45 @@ export function createApiApp(deps: ApiDeps) {
       return c.body(new Uint8Array(pdf), 200, {
         'Content-Type': 'application/pdf',
         'Content-Disposition': attachmentDisposition(filename),
+      });
+    })
+    .openapi(createFileRoute, async (c) => {
+      const body = await c.req.parseBody();
+      const uploaded = body.file;
+      if (!(uploaded instanceof File)) {
+        throw new ValidationError('File is required');
+      }
+      if (uploaded.size > MAX_FILE_BYTES) {
+        throw new ValidationError('File must be 15 MB or smaller');
+      }
+      const mime = uploaded.type.toLowerCase();
+      if (!ALLOWED_FILE_TYPES.has(mime)) {
+        throw new ValidationError('Unsupported file type');
+      }
+      const bytes = new Uint8Array(await uploaded.arrayBuffer());
+      const storageKey = newId();
+      const fileStore = c.var.deps.fileStore;
+      await fileStore.put(storageKey, bytes, mime);
+      let row;
+      try {
+        row = await createFile(c.var.serviceContext, {
+          filename: uploaded.name.length === 0 ? 'file' : uploaded.name,
+          mime,
+          sizeBytes: uploaded.size,
+          storageKey,
+        });
+      } catch (error) {
+        await fileStore.delete(storageKey);
+        throw error;
+      }
+      return c.json(responseBody(fileResponse, row), 201);
+    })
+    .openapi(getFileRoute, async (c) => {
+      const row = await getFile(c.var.serviceContext, c.req.valid('param').fileId);
+      const stream = await c.var.deps.fileStore.get(row.storageKey);
+      return c.body(Readable.toWeb(stream), 200, {
+        'Content-Type': row.mime,
+        'Content-Disposition': inlineDisposition(row.filename),
       });
     })
     .openapi(undoRoute, async (c) => {

@@ -221,6 +221,7 @@ function makeFullPlan(trip: Trip): FullPlan {
     passUsage: null,
     suggestedPassStartDate: null,
     today: '2027-05-01',
+    now: '2027-05-01T10:00:00Z',
   };
 }
 
@@ -360,6 +361,10 @@ class FakeAuth implements AuthClient {
 }
 
 class FakeDataSource implements DataSource {
+  uploadFile() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
   trips: Trip[] = [];
   places: Place[] = [];
   plan: FullPlan | null = null;

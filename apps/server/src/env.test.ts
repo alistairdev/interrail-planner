@@ -8,6 +8,27 @@ import { loadEnv } from './env.js';
 
 const SECRET = 'test-secret-that-is-at-least-32-chars';
 
+const DEFAULTS = {
+  PORT: 3000,
+  DATABASE_URL: 'postgres://localhost/test',
+  APP_ORIGIN: 'http://localhost:3000',
+  NODE_ENV: 'development',
+  BETTER_AUTH_SECRET: SECRET,
+  BETTER_AUTH_URL: 'http://localhost:3000',
+  FX_FETCH: 'on',
+  ROUTING_PROVIDER: DEFAULT_ROUTING_PROVIDER,
+  ROUTING_BASE_URL: DEFAULT_MOTIS_BASE_URL,
+  ROUTING_CONTACT: '',
+  ROUTING_DAILY_LIMIT: DEFAULT_ROUTING_DAILY_LIMIT,
+  FILE_STORE: 'local',
+  FILE_DIR: '.data/files',
+  S3_ENDPOINT: '',
+  S3_REGION: '',
+  S3_BUCKET: '',
+  S3_ACCESS_KEY_ID: '',
+  S3_SECRET_ACCESS_KEY: '',
+};
+
 describe('loadEnv', () => {
   it('reads port, database url and auth settings', () => {
     expect(
@@ -16,37 +37,13 @@ describe('loadEnv', () => {
         DATABASE_URL: 'postgres://localhost/test',
         BETTER_AUTH_SECRET: SECRET,
       }),
-    ).toEqual({
-      PORT: 4000,
-      DATABASE_URL: 'postgres://localhost/test',
-      APP_ORIGIN: 'http://localhost:3000',
-      NODE_ENV: 'development',
-      BETTER_AUTH_SECRET: SECRET,
-      BETTER_AUTH_URL: 'http://localhost:3000',
-      FX_FETCH: 'on',
-      ROUTING_PROVIDER: DEFAULT_ROUTING_PROVIDER,
-      ROUTING_BASE_URL: DEFAULT_MOTIS_BASE_URL,
-      ROUTING_CONTACT: '',
-      ROUTING_DAILY_LIMIT: DEFAULT_ROUTING_DAILY_LIMIT,
-    });
+    ).toEqual({ ...DEFAULTS, PORT: 4000 });
   });
 
   it('defaults port to 3000', () => {
     expect(
       loadEnv({ DATABASE_URL: 'postgres://localhost/test', BETTER_AUTH_SECRET: SECRET }),
-    ).toEqual({
-      PORT: 3000,
-      DATABASE_URL: 'postgres://localhost/test',
-      APP_ORIGIN: 'http://localhost:3000',
-      NODE_ENV: 'development',
-      BETTER_AUTH_SECRET: SECRET,
-      BETTER_AUTH_URL: 'http://localhost:3000',
-      FX_FETCH: 'on',
-      ROUTING_PROVIDER: DEFAULT_ROUTING_PROVIDER,
-      ROUTING_BASE_URL: DEFAULT_MOTIS_BASE_URL,
-      ROUTING_CONTACT: '',
-      ROUTING_DAILY_LIMIT: DEFAULT_ROUTING_DAILY_LIMIT,
-    });
+    ).toEqual(DEFAULTS);
   });
 
   it('rejects a missing database url', () => {
@@ -89,5 +86,24 @@ describe('loadEnv', () => {
         FX_FETCH: 'off',
       }).FX_FETCH,
     ).toBe('off');
+  });
+
+  it('requires S3 settings when FILE_STORE is s3', () => {
+    const base = {
+      DATABASE_URL: 'postgres://localhost/test',
+      BETTER_AUTH_SECRET: SECRET,
+      FILE_STORE: 's3',
+    };
+    expect(() => loadEnv(base)).toThrow('S3 settings are required');
+    const env = loadEnv({
+      ...base,
+      S3_ENDPOINT: 'http://localhost:3900',
+      S3_REGION: 'garage',
+      S3_BUCKET: 'interrail',
+      S3_ACCESS_KEY_ID: 'key',
+      S3_SECRET_ACCESS_KEY: 'secret',
+    });
+    expect(env.FILE_STORE).toBe('s3');
+    expect(env.S3_BUCKET).toBe('interrail');
   });
 });

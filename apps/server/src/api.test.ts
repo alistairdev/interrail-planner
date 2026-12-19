@@ -1,3 +1,6 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { changeLog, createDb, fxRates, runMigrations, seedTestData, user } from '@interrail/db';
 import { eq } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
@@ -5,6 +8,7 @@ import { RoutingLimitError, routingAttribution, type RoutingProvider } from '@in
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from './app.js';
 import { createAuth, type AuthInstance } from './auth/createAuth.js';
+import { LocalFileStore, type FileStore } from './files/store.js';
 import type { Database } from '@interrail/db';
 
 const ORIGIN = 'http://localhost:3000';
@@ -26,7 +30,7 @@ function makeClock(initial: string): MutableClock {
   };
 }
 
-function makeApp(db: Database, clock: MutableClock, nodeEnv = 'test') {
+function makeApp(db: Database, clock: MutableClock, nodeEnv = 'test', fileStore?: FileStore) {
   return createApp({
     db,
     checkDatabase: () => Promise.resolve(true),
@@ -35,6 +39,7 @@ function makeApp(db: Database, clock: MutableClock, nodeEnv = 'test') {
     authSecret: AUTH_SECRET,
     nodeEnv,
     clock,
+    ...(fileStore === undefined ? {} : { fileStore }),
   });
 }
 
@@ -53,7 +58,8 @@ async function setupTestApp(): Promise<{
   const db = createDb('pglite://memory');
   await runMigrations(db);
   const clock = makeClock('2027-05-02T10:00:00Z');
-  const app = makeApp(db, clock);
+  const root = await mkdtemp(path.join(tmpdir(), 'interrail-api-files-'));
+  const app = makeApp(db, clock, 'test', new LocalFileStore(root));
   return { db, clock, app };
 }
 
@@ -1069,6 +1075,8 @@ describe('API CRUD, locking, versions and ownership', () => {
       ['/api/v1/trips/{tripId}/costs/{costId}', 'patch'],
       ['/api/v1/trips/{tripId}/costs/{costId}', 'delete'],
       ['/api/v1/costs/{costId}/actual', 'patch'],
+      ['/api/v1/files', 'post'],
+      ['/api/v1/files/{fileId}', 'get'],
       ['/api/v1/fx/rates', 'get'],
       ['/api/v1/fx/manual', 'post'],
     ];
@@ -1305,6 +1313,123 @@ describe('places planned flag and merge', () => {
     );
     const restoredStayBody = await json<{ placeId: string }>(restoredStay);
     expect(restoredStayBody.placeId).toBe(merged.id);
+  });
+});
+
+describe('file uploads and downloads', () => {
+  async function uploadFile(
+    cookie: string,
+    bytes: Uint8Array,
+    name: string,
+    type: string,
+  ): Promise<Response> {
+    const form = new FormData();
+    form.append('file', new Blob([bytes], { type }), name);
+    return app.request('/api/v1/files', {
+      method: 'POST',
+      headers: { cookie, origin: ORIGIN },
+      body: form,
+    });
+  }
+
+  it('uploads a file, streams it to its owner and hides it from another user', async () => {
+    const owner = await makeUser(app);
+    const other = await makeUser(app);
+    const bytes = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55]);
+    const uploaded = await uploadFile(owner.cookie, bytes, 'My Ticket.pdf', 'application/pdf');
+    expect(uploaded.status).toBe(201);
+    const record = await json<{
+      id: string;
+      filename: string;
+      mime: string;
+      sizeBytes: number;
+      storageKey: string;
+    }>(uploaded);
+    expect(record.filename).toBe('My Ticket.pdf');
+    expect(record.mime).toBe('application/pdf');
+    expect(record.sizeBytes).toBe(bytes.length);
+    expect(record.storageKey).not.toContain('My Ticket');
+    expect(record.storageKey).not.toContain('pdf');
+    expect(record.storageKey).not.toBe(record.filename);
+
+    const download = await authCall(app, owner.cookie, 'GET', `/api/v1/files/${record.id}`);
+    expect(download.status).toBe(200);
+    expect(download.headers.get('content-type')).toBe('application/pdf');
+    expect(download.headers.get('content-disposition')).toMatch(/^inline;/);
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(bytes);
+
+    const foreign = await authCall(app, other.cookie, 'GET', `/api/v1/files/${record.id}`);
+    expect(foreign.status).toBe(404);
+  });
+
+  it('rejects missing, wrong-type and oversized uploads', async () => {
+    const { cookie } = await makeUser(app);
+    const empty = await app.request('/api/v1/files', {
+      method: 'POST',
+      headers: { cookie, origin: ORIGIN },
+      body: new FormData(),
+    });
+    expect(empty.status).toBe(400);
+
+    const wrongType = await uploadFile(cookie, new Uint8Array([1]), 'notes.txt', 'text/plain');
+    expect(wrongType.status).toBe(400);
+    const wrongBody = await json<ErrorBody>(wrongType);
+    expect(wrongBody.error.code).toBe('validation');
+
+    const huge = new Uint8Array(15 * 1024 * 1024 + 1);
+    const oversize = await uploadFile(cookie, huge, 'huge.pdf', 'application/pdf');
+    expect(oversize.status).toBe(400);
+    const oversizeBody = await json<ErrorBody>(oversize);
+    expect(oversizeBody.error.message).toContain('15 MB');
+  });
+
+  it('attaches an uploaded file to a stay and rejects another user file', async () => {
+    const owner = await createTripWithViennaStop(app, 'Ticket Trip');
+    const other = await makeUser(app);
+    const uploaded = await uploadFile(
+      owner.cookie,
+      new Uint8Array([137, 80, 78, 71]),
+      'booking.png',
+      'image/png',
+    );
+    const record = await json<IdRow>(uploaded);
+    const placeRes = await authCall(app, owner.cookie, 'POST', '/api/v1/places', {
+      name: 'Ticket Stay Place',
+      kind: 'stay',
+      city: 'Vienna',
+    });
+    const place = await json<IdRow>(placeRes);
+    const stayRes = await authCall(
+      app,
+      owner.cookie,
+      'POST',
+      `/api/v1/trips/${owner.tripId}/stops/${owner.stopId}/stays`,
+      {
+        placeId: place.id,
+        checkInDate: '2027-05-01',
+        checkOutDate: '2027-05-03',
+        ticketFileId: record.id,
+      },
+    );
+    expect(stayRes.status).toBe(201);
+    const stay = await json<IdRow & { ticketFileId: string | null }>(stayRes);
+    expect(stay.ticketFileId).toBe(record.id);
+
+    const otherUpload = await uploadFile(
+      other.cookie,
+      new Uint8Array([137, 80, 78, 71]),
+      'other.png',
+      'image/png',
+    );
+    const otherRecord = await json<IdRow>(otherUpload);
+    const rejected = await authCall(
+      app,
+      owner.cookie,
+      'PATCH',
+      `/api/v1/trips/${owner.tripId}/stops/${owner.stopId}/stays/${stay.id}`,
+      { ticketFileId: otherRecord.id, version: 1 },
+    );
+    expect(rejected.status).toBe(400);
   });
 });
 
