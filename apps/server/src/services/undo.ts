@@ -10,6 +10,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 import { appendChangeLog, runUndoChangeSet, softDeleteRow } from './changeSet.js';
 import type { ChangeSetTx, ServiceContext } from './context.js';
 import { ValidationError } from './errors.js';
@@ -38,7 +39,7 @@ function isProtectedColumn(key: string): boolean {
 }
 
 function columnAssignments(table: OwnedTable, before: Record<string, unknown>): SQL[] {
-  const columns: Record<string, { name: string }> = getTableColumns(table);
+  const columns: Record<string, PgColumn> = getTableColumns(table);
   const assignments: SQL[] = [];
   for (const key of Object.keys(columns)) {
     if (isProtectedColumn(key) || !(key in before)) {
@@ -48,7 +49,7 @@ function columnAssignments(table: OwnedTable, before: Record<string, unknown>): 
     if (column === undefined) {
       continue;
     }
-    assignments.push(sql`${sql.identifier(column.name)} = ${before[key]}`);
+    assignments.push(sql`${sql.identifier(column.name)} = ${sql.param(before[key], column)}`);
   }
   const now = nowInstant();
   assignments.push(sql`${sql.identifier('updated_at')} = ${now}`);
