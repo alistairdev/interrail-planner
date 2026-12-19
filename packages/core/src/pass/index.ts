@@ -80,11 +80,13 @@ function groupTravelDays(ordered: DatedSegment[]): TravelDay[] {
 }
 
 function validityWindow(validity: PassInput['validity'], startDate: LocalDate): ValidityWindow {
-  const start = startDate;
-  // Assumes a pass is valid until the day before the same date next month. Not yet checked
-  // against the current Interrail conditions.
-  const end = addDays(addMonths(startDate, VALIDITY_MONTHS[validity]), -1);
-  return { start, end };
+  // Assumes a pass is valid until the day before the same date next month, or the last day of
+  // that month when it has no such date. Not yet checked against current Interrail conditions.
+  const sameDateNextMonth = addMonths(startDate, VALIDITY_MONTHS[validity]);
+  const clamped =
+    Temporal.PlainDate.from(sameDateNextMonth).day !== Temporal.PlainDate.from(startDate).day;
+  const end = clamped ? sameDateNextMonth : addDays(sameDateNextMonth, -1);
+  return { start: startDate, end };
 }
 
 function outsideWindowWarnings(travelDays: TravelDay[], window: ValidityWindow): PassWarning[] {

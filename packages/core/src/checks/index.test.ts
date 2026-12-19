@@ -350,6 +350,27 @@ describe('runChecks', () => {
     expect(result.message).toContain(asLocalTime('22:00'));
   });
 
+  it('reports late_arrival after midnight but not from 05:00', () => {
+    const arrivingAt = (instant: string) =>
+      replaceSegments('leg-belgrade-sofia', [
+        segment(
+          'seg-belgrade-sofia',
+          0,
+          zoned(asInstant('2027-05-08T07:00:00Z'), asTimeZoneId('Europe/Belgrade')),
+          zoned(asInstant(instant), asTimeZoneId('Europe/Sofia')),
+        ),
+      ]);
+
+    const afterMidnight = findResult(
+      runChecks(arrivingAt('2027-05-08T21:30:00Z'), TODAY),
+      'late_arrival',
+    );
+    const early = allOfCode(runChecks(arrivingAt('2027-05-09T02:00:00Z'), TODAY), 'late_arrival');
+
+    expect(afterMidnight.message).toContain('00:30');
+    expect(early).toEqual([]);
+  });
+
   it('skips late_arrival when the last segment has no arrival time', () => {
     const snapshot = replaceSegments('leg-belgrade-sofia', [
       segment(
@@ -453,6 +474,9 @@ describe('runChecks', () => {
       { notes: 'Closed Friday and Saturdays', expected: [5, 6] },
       { notes: 'Closed for renovation', expected: [] },
       { notes: 'Open Tuesday', expected: [] },
+      { notes: 'Closed Mondays; open Tuesday to Sunday', expected: [1] },
+      { notes: 'Closed Monday, open Tuesday to Sunday', expected: [1] },
+      { notes: 'Open Tuesday to Sunday, closed Mondays', expected: [1] },
     ];
 
     for (const { notes, expected } of cases) {

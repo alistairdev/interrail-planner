@@ -29,6 +29,8 @@ export interface CheckResult {
 }
 
 export const LATE_ARRIVAL_HOUR = 22;
+// Arrivals before this hour count as the previous night's late arrival.
+export const EARLY_MORNING_END_HOUR = 5;
 
 const SEVERITY_ORDER: Readonly<Record<CheckSeverity, number>> = {
   error: 0,
@@ -219,13 +221,19 @@ function checkStays(snapshot: PlanSnapshot): CheckResult[] {
   return [...errors, ...warnings];
 }
 
+function isLateArrival(localTime: string): boolean {
+  const lateFrom = `${String(LATE_ARRIVAL_HOUR)}:00`;
+  const earlyUntil = `${String(EARLY_MORNING_END_HOUR).padStart(2, '0')}:00`;
+  return localTime >= lateFrom || localTime < earlyUntil;
+}
+
 function lateArrivalResults(stop: StopInput, leg: LegInput): CheckResult[] {
   const last = sortSegments(leg.segments).at(-1);
   if (last === undefined || last.arrives === null) {
     return [];
   }
   const localTime = localTimeOf(last.arrives);
-  if (localTime < `${String(LATE_ARRIVAL_HOUR)}:00`) {
+  if (!isLateArrival(localTime)) {
     return [];
   }
   return [
@@ -285,12 +293,14 @@ export function parseClosedWeekdays(notes: string | null): Set<number> {
   if (notes === null) {
     return weekdays;
   }
-  for (const sentence of notes.split(/[.!?]+/)) {
-    const closedMatch = /\bclosed\b/i.exec(sentence);
+  // A clause ends at sentence punctuation, a semicolon or the word "open", so the days in
+  // "Closed Mondays; open Tuesday to Sunday" stay with the right clause.
+  for (const clause of notes.split(/[.!?;]+|\bopen\b/i)) {
+    const closedMatch = /\bclosed\b/i.exec(clause);
     if (closedMatch === null) {
       continue;
     }
-    const tail = sentence.slice(closedMatch.index);
+    const tail = clause.slice(closedMatch.index);
     for (const match of tail.matchAll(WEEKDAY_PATTERN)) {
       const token = match[0].toLowerCase().replace(/s$/, '');
       weekdays.add(WEEKDAY_NAMES.indexOf(token) + 1);

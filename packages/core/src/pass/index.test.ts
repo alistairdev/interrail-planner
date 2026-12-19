@@ -396,20 +396,22 @@ describe('calculatePassUsage', () => {
     expect(usage.window).toBeNull();
   });
 
-  it('window ends one month after the start minus one day', () => {
-    const may = calculatePassUsage(passInput({ startDate: asLocalDate('2027-05-10') }), []);
-    const january = calculatePassUsage(passInput({ startDate: asLocalDate('2027-01-31') }), []);
+  it('window ends the day before the same date next month', () => {
+    const windowFor = (start: string) =>
+      calculatePassUsage(passInput({ startDate: asLocalDate(start) }), []).window?.end;
 
-    expect(may.window).toEqual({
-      start: asLocalDate('2027-05-10'),
-      end: asLocalDate('2027-06-09'),
-    });
-    expect(january.window).toEqual({
-      start: asLocalDate('2027-01-31'),
-      end: asLocalDate('2027-02-27'),
-    });
-    expect(may.warnings).toEqual([]);
-    expect(january.warnings).toEqual([]);
+    expect(windowFor('2027-05-10')).toBe('2027-06-09');
+    expect(windowFor('2027-01-28')).toBe('2027-02-27');
+  });
+
+  it('window ends on the last day of a shorter month', () => {
+    const windowFor = (start: string) =>
+      calculatePassUsage(passInput({ startDate: asLocalDate(start) }), []).window?.end;
+
+    expect(windowFor('2027-01-29')).toBe('2027-02-28');
+    expect(windowFor('2027-01-30')).toBe('2027-02-28');
+    expect(windowFor('2027-01-31')).toBe('2027-02-28');
+    expect(windowFor('2028-01-31')).toBe('2028-02-29');
   });
 
   it('segments on one date are listed in departure order', () => {
