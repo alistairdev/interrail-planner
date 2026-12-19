@@ -1,5 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import {
+  ACTUAL_TYPES,
   COST_CATEGORIES,
   COST_RATE_SOURCES,
   COST_STATUSES,
@@ -25,9 +26,12 @@ import { UUIDV7_PATTERN } from '../services/ids.js';
 import {
   countrySchema,
   createCostSchema,
+  createDaySpendSchema,
   createLegSchema,
   createPassSchema,
   createPlaceSchema,
+  createPlaceVisitedSchema,
+  createSegmentTakenSchema,
   mergePlaceSchema,
   createPlanItemSchema,
   createReservationSchema,
@@ -66,6 +70,7 @@ export const stayParams = stopParams.extend({ stayId: idField });
 export const planItemParams = stopParams.extend({ planItemId: idField });
 export const costParams = tripParams.extend({ costId: idField });
 export const fileParams = z.object({ fileId: idField });
+export const actualParams = tripParams.extend({ actualId: idField });
 export const costIdParams = z.object({ costId: idField });
 export const placeParams = z.object({ placeId: idField });
 export const mergePlaceParams = z.object({ keepId: idField });
@@ -92,6 +97,9 @@ export const createStayBody = stayInputObject.omit({ stopId: true });
 export const updateStayBody = stayUpdateObject.extend({ version: versionField });
 export const createPlanItemBody = createPlanItemSchema.omit({ stopId: true });
 export const updatePlanItemBody = updatePlanItemSchema.extend({ version: versionField });
+export const createSegmentTakenBody = createSegmentTakenSchema;
+export const createPlaceVisitedBody = createPlaceVisitedSchema;
+export const createDaySpendBody = createDaySpendSchema;
 export const createCostBody = createCostSchema.omit({ tripId: true });
 export const updateCostBody = updateCostSchema.extend({ version: versionField });
 export const costActualBody = z.object({
@@ -338,6 +346,28 @@ const fileSchema = z.object({
 type FileOutput = z.output<typeof fileSchema>;
 export const fileResponse: z.ZodType<FileOutput> = fileSchema;
 
+const actualSchema = z.object({
+  ...auditFields,
+  tripId: idField,
+  type: z.enum(ACTUAL_TYPES),
+  linkedId: idField.nullable(),
+  happenedAt: instantSchema,
+  happenedAtTz: timeZoneSchema,
+  actualArrivalAt: instantSchema.nullable(),
+  actualArrivalAtTz: timeZoneSchema.nullable(),
+  rating: safeIntSchema.nullable(),
+  note: z.string().nullable(),
+  photoFileId: idField.nullable(),
+  differentOperator: z.string().nullable(),
+  differentServiceName: z.string().nullable(),
+  differentDepartsAt: instantSchema.nullable(),
+  differentDepartsTz: timeZoneSchema.nullable(),
+  differentArrivesAt: instantSchema.nullable(),
+  differentArrivesTz: timeZoneSchema.nullable(),
+});
+type ActualOutput = z.output<typeof actualSchema>;
+export const actualResponse: z.ZodType<ActualOutput> = actualSchema;
+
 const checkSeveritySchema = z.enum(['error', 'warning', 'info']);
 
 const checkResultSchema = z.object({
@@ -411,6 +441,7 @@ const fullTripSchema = z.object({
   stays: z.array(stayWithPlaceSchema),
   planItems: z.array(planItemSchema.extend({ place: placeSchema })),
   costs: z.array(costSchema),
+  actuals: z.array(actualSchema),
   checks: z.array(checkResultSchema),
   budget: budgetSchema,
   passUsage: passUsageSchema.nullable(),

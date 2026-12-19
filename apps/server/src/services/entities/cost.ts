@@ -68,14 +68,14 @@ async function assertStopInTrip(
   await assertStopBelongsToTrip(ctx, tripId, stopId);
 }
 
-interface CostRateRequest {
+export interface CostRateRequest {
   currency: string;
   rate: number | undefined;
   rateDate: LocalDate | undefined;
   rateSource: 'manual' | 'frankfurter' | undefined;
 }
 
-async function resolveCostRate(
+export async function resolveCostRate(
   ctx: ServiceContext,
   request: CostRateRequest,
 ): Promise<ResolvedRate> {
@@ -100,7 +100,7 @@ async function resolveCostRate(
   return found;
 }
 
-function pricedFields(amount: Money, resolved: ResolvedRate) {
+export function pricedFields(amount: Money, resolved: ResolvedRate) {
   const priced = priceCost({
     amount,
     rate: resolved.rate,

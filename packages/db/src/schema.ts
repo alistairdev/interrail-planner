@@ -495,6 +495,12 @@ export const actual = pgTable(
     rating: integer('rating'),
     note: text('note'),
     photoFileId: optionalId('photo_file_id', file.id),
+    differentOperator: text('different_operator'),
+    differentServiceName: text('different_service_name'),
+    differentDepartsAt: timestamptz('different_departs_at'),
+    differentDepartsTz: text('different_departs_tz'),
+    differentArrivesAt: timestamptz('different_arrives_at'),
+    differentArrivesTz: text('different_arrives_tz'),
   },
   (t) => [
     index('actual_owner_id_idx').on(t.ownerId),
@@ -508,6 +514,14 @@ export const actual = pgTable(
     check(
       'actual_arrival_pair_check',
       sql`(${t.actualArrivalAt} is null) = (${t.actualArrivalAtTz} is null)`,
+    ),
+    check(
+      'actual_different_departs_pair_check',
+      sql`(${t.differentDepartsAt} is null) = (${t.differentDepartsTz} is null)`,
+    ),
+    check(
+      'actual_different_arrives_pair_check',
+      sql`(${t.differentArrivesAt} is null) = (${t.differentArrivesTz} is null)`,
     ),
   ],
 );

@@ -15,3 +15,4 @@ export * from './entities/file.js';
 export * from './entities/stay.js';
 export * from './entities/planItem.js';
 export * from './entities/cost.js';
+export * from './entities/actual.js';

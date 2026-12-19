@@ -292,3 +292,42 @@ export const manualRateSchema = z.object({
   rate: rateNumber,
   date: requiredLocalDate,
 });
+
+const zonedInstantSchema = z.object({
+  at: instantSchema,
+  timeZone: timeZoneSchema,
+});
+
+const differentTrainSchema = z.object({
+  operator: nullableText,
+  serviceName: nullableText,
+  departs: zonedInstantSchema,
+  arrives: zonedInstantSchema,
+});
+
+export const createSegmentTakenSchema = z.object({
+  segmentId: z.string().regex(UUIDV7_PATTERN, 'Invalid id'),
+  happenedAt: zonedInstantSchema.optional(),
+  actualArrival: zonedInstantSchema.optional(),
+  differentTrain: differentTrainSchema.optional(),
+  note: nullableText,
+});
+
+export const createPlaceVisitedSchema = z.object({
+  placeId: z.string().regex(UUIDV7_PATTERN, 'Invalid id'),
+  happenedAt: zonedInstantSchema.optional(),
+  rating: z.number().int().min(1).max(5).nullable().optional(),
+  note: nullableText,
+  photoFileId: nullableId,
+});
+
+export const createDaySpendSchema = z.object({
+  date: localDateSchema,
+  stopId: z.string().regex(UUIDV7_PATTERN, 'Invalid id'),
+  amount: moneySchema,
+  category: z.enum(COST_CATEGORIES).optional(),
+  note: nullableText,
+  rate: rateNumber.optional(),
+  rateDate: requiredLocalDate.optional(),
+  rateSource: z.enum(['manual', 'frankfurter']).optional(),
+});

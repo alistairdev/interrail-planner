@@ -23,15 +23,30 @@ export async function assertStopInTrip(
   return row;
 }
 
+async function assertOwnedFile(
+  ctx: ServiceContext,
+  fileId: string | null | undefined,
+  label: string,
+): Promise<void> {
+  if (fileId === undefined || fileId === null) {
+    return;
+  }
+  const row = await findOwned(ctx, file, fileId);
+  if (row === null) {
+    throw new ValidationError(`Invalid ${label}`);
+  }
+}
+
 export async function assertTicketFile(
   ctx: ServiceContext,
   ticketFileId: string | null | undefined,
 ): Promise<void> {
-  if (ticketFileId === undefined || ticketFileId === null) {
-    return;
-  }
-  const row = await findOwned(ctx, file, ticketFileId);
-  if (row === null) {
-    throw new ValidationError('Invalid ticket file');
-  }
+  await assertOwnedFile(ctx, ticketFileId, 'ticket file');
+}
+
+export async function assertPhotoFile(
+  ctx: ServiceContext,
+  photoFileId: string | null | undefined,
+): Promise<void> {
+  await assertOwnedFile(ctx, photoFileId, 'photo file');
 }

@@ -20,6 +20,7 @@ import {
   type StopInput,
 } from '@interrail/core';
 import {
+  actual,
   cost,
   leg,
   pass,
@@ -31,7 +32,7 @@ import {
   stop,
   trip,
 } from '@interrail/db';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Clock } from '../clock.js';
 import { normalizeInstant } from '../instant.js';
@@ -49,6 +50,7 @@ type ReservationRow = typeof reservation.$inferSelect;
 type StayRow = typeof stay.$inferSelect;
 type PlanItemRow = typeof planItem.$inferSelect;
 type CostRow = typeof cost.$inferSelect;
+type ActualRow = typeof actual.$inferSelect;
 
 interface TripData {
   trip: TripRow;
@@ -60,6 +62,7 @@ interface TripData {
   stays: StayRow[];
   planItems: PlanItemRow[];
   costs: CostRow[];
+  actuals: ActualRow[];
   places: Map<string, PlaceRow>;
 }
 
@@ -73,6 +76,7 @@ export interface FullTripResponse {
   stays: (StayRow & { place: PlaceRow })[];
   planItems: (PlanItemRow & { place: PlaceRow })[];
   costs: CostRow[];
+  actuals: ActualRow[];
   checks: CheckResult[];
   budget: BudgetResult;
   passUsage: PassUsage | null;
@@ -178,6 +182,11 @@ async function loadTripData(ctx: ServiceContext, tripId: string): Promise<TripDa
     .select()
     .from(cost)
     .where(and(eq(cost.ownerId, ownerId), eq(cost.tripId, tripId), isNull(cost.deletedAt)));
+  const actualRows = await db
+    .select()
+    .from(actual)
+    .where(and(eq(actual.ownerId, ownerId), eq(actual.tripId, tripId), isNull(actual.deletedAt)))
+    .orderBy(asc(actual.happenedAt), asc(actual.id));
   const placeIds = [
     ...new Set([...stayRows.map((row) => row.placeId), ...planItemRows.map((row) => row.placeId)]),
   ];
@@ -198,6 +207,7 @@ async function loadTripData(ctx: ServiceContext, tripId: string): Promise<TripDa
     stays: stayRows,
     planItems: planItemRows,
     costs: costRows,
+    actuals: actualRows,
     places: new Map(placeRows.map((row) => [row.id, row])),
   };
 }
@@ -392,6 +402,7 @@ export async function loadFullTrip(
     stays,
     planItems,
     costs: data.costs,
+    actuals: data.actuals,
     checks,
     budget,
     passUsage,

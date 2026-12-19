@@ -1075,6 +1075,12 @@ describe('API CRUD, locking, versions and ownership', () => {
       ['/api/v1/trips/{tripId}/costs/{costId}', 'patch'],
       ['/api/v1/trips/{tripId}/costs/{costId}', 'delete'],
       ['/api/v1/costs/{costId}/actual', 'patch'],
+      ['/api/v1/trips/{tripId}/actuals', 'get'],
+      ['/api/v1/trips/{tripId}/actuals/{actualId}', 'get'],
+      ['/api/v1/trips/{tripId}/actuals/{actualId}', 'delete'],
+      ['/api/v1/trips/{tripId}/actuals/segment-taken', 'post'],
+      ['/api/v1/trips/{tripId}/actuals/place-visited', 'post'],
+      ['/api/v1/trips/{tripId}/actuals/day-spend', 'post'],
       ['/api/v1/files', 'post'],
       ['/api/v1/files/{fileId}', 'get'],
       ['/api/v1/fx/rates', 'get'],
@@ -1540,6 +1546,391 @@ describe('FX rates API and costs without a supplied rate', () => {
       rate: '29.0',
       source: 'frankfurter',
     });
+  });
+});
+
+describe('actuals routes', () => {
+  async function setupActualTrip() {
+    const user = await makeUser(app);
+    const tripRes = await authCall(app, user.cookie, 'POST', '/api/v1/trips', {
+      name: 'Actuals Trip',
+      startDate: '2027-05-01',
+      budgetTotalMinor: 100000,
+    });
+    const trip = await json<IdRow>(tripRes);
+    const vienna = await addStop(app, user.cookie, trip.id, 0, 2);
+    const budapestRes = await authCall(app, user.cookie, 'POST', `/api/v1/trips/${trip.id}/stops`, {
+      position: 1,
+      city: 'Budapest',
+      country: 'HU',
+      lat: 47.5,
+      lon: 19.04,
+      timeZone: 'Europe/Budapest',
+      nights: 1,
+    });
+    const budapest = await json<IdRow>(budapestRes);
+    const legRes = await authCall(app, user.cookie, 'POST', `/api/v1/trips/${trip.id}/legs`, {
+      fromStopId: vienna.id,
+      toStopId: budapest.id,
+      mode: 'train',
+      payment: 'pass',
+      status: 'confirmed',
+    });
+    const leg = await json<IdRow>(legRes);
+    const segRes = await authCall(
+      app,
+      user.cookie,
+      'POST',
+      `/api/v1/trips/${trip.id}/legs/${leg.id}/segments`,
+      { ...STANDARD_SEGMENT, operator: 'Test Rail', serviceName: 'TR 100' },
+    );
+    const segment = await json<IdRow>(segRes);
+    const placeRes = await authCall(app, user.cookie, 'POST', '/api/v1/places', {
+      name: 'Test Museum Vienna',
+      kind: 'attraction',
+      city: 'Vienna',
+      country: 'AT',
+      status: 'saved',
+    });
+    const place = await json<IdRow>(placeRes);
+    return {
+      ...user,
+      app,
+      tripId: trip.id,
+      viennaId: vienna.id,
+      budapestId: budapest.id,
+      legId: leg.id,
+      segmentId: segment.id,
+      placeId: place.id,
+    };
+  }
+
+  async function setEurRate(ctx: Awaited<ReturnType<typeof setupActualTrip>>): Promise<void> {
+    const rateRes = await authCall(ctx.app, ctx.cookie, 'POST', '/api/v1/fx/manual', {
+      currency: 'EUR',
+      rate: 1.25,
+      date: '2027-05-02',
+    });
+    expect(rateRes.status).toBe(201);
+  }
+
+  function postDaySpend(
+    ctx: Awaited<ReturnType<typeof setupActualTrip>>,
+    body: Record<string, unknown>,
+  ): Promise<Response> {
+    return authCall(
+      ctx.app,
+      ctx.cookie,
+      'POST',
+      `/api/v1/trips/${ctx.tripId}/actuals/day-spend`,
+      body,
+    );
+  }
+
+  it('records a taken segment without changing the planned segment row', async () => {
+    const ctx = await setupActualTrip();
+    const beforeRes = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'GET',
+      `/api/v1/trips/${ctx.tripId}/legs/${ctx.legId}/segments/${ctx.segmentId}`,
+    );
+    const before = await json<Record<string, unknown>>(beforeRes);
+
+    const res = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'POST',
+      `/api/v1/trips/${ctx.tripId}/actuals/segment-taken`,
+      {
+        segmentId: ctx.segmentId,
+        actualArrival: { at: '2027-05-03T10:55:00Z', timeZone: 'Europe/Budapest' },
+      },
+    );
+    expect(res.status).toBe(201);
+    const created = await json<
+      IdRow & {
+        type: string;
+        linkedId: string;
+        happenedAt: string;
+        actualArrivalAt: string;
+        actualArrivalAtTz: string;
+      }
+    >(res);
+    expect(created.type).toBe('segment_taken');
+    expect(created.linkedId).toBe(ctx.segmentId);
+    expect(created.happenedAt).toBe('2027-05-03T08:00:00Z');
+    expect(created.actualArrivalAt).toBe('2027-05-03T10:55:00Z');
+    expect(created.actualArrivalAtTz).toBe('Europe/Budapest');
+
+    const afterRes = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'GET',
+      `/api/v1/trips/${ctx.tripId}/legs/${ctx.legId}/segments/${ctx.segmentId}`,
+    );
+    const after = await json<Record<string, unknown>>(afterRes);
+    expect(after).toEqual(before);
+
+    const listRes = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'GET',
+      `/api/v1/trips/${ctx.tripId}/actuals`,
+    );
+    expect(listRes.status).toBe(200);
+    expect(await json<IdRow[]>(listRes)).toHaveLength(1);
+    const getRes = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'GET',
+      `/api/v1/trips/${ctx.tripId}/actuals/${created.id}`,
+    );
+    expect(getRes.status).toBe(200);
+
+    const fullRes = await authCall(ctx.app, ctx.cookie, 'GET', `/api/v1/trips/${ctx.tripId}/full`);
+    const full = await json<{ actuals: { id: string }[] }>(fullRes);
+    expect(full.actuals.map((row) => row.id)).toEqual([created.id]);
+  });
+
+  it('stores a different train on the actual, not the plan', async () => {
+    const ctx = await setupActualTrip();
+    const res = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'POST',
+      `/api/v1/trips/${ctx.tripId}/actuals/segment-taken`,
+      {
+        segmentId: ctx.segmentId,
+        differentTrain: {
+          operator: 'Other Rail',
+          serviceName: 'OR 9',
+          departs: { at: '2027-05-03T09:00:00Z', timeZone: 'Europe/Vienna' },
+          arrives: { at: '2027-05-03T11:30:00Z', timeZone: 'Europe/Budapest' },
+        },
+        actualArrival: { at: '2027-05-03T11:40:00Z', timeZone: 'Europe/Budapest' },
+      },
+    );
+    expect(res.status).toBe(201);
+    const created = await json<{
+      differentOperator: string;
+      differentServiceName: string;
+      differentDepartsAt: string;
+      differentDepartsTz: string;
+      differentArrivesAt: string;
+      differentArrivesTz: string;
+    }>(res);
+    expect(created).toMatchObject({
+      differentOperator: 'Other Rail',
+      differentServiceName: 'OR 9',
+      differentDepartsAt: '2027-05-03T09:00:00Z',
+      differentDepartsTz: 'Europe/Vienna',
+      differentArrivesAt: '2027-05-03T11:30:00Z',
+      differentArrivesTz: 'Europe/Budapest',
+    });
+    const segRes = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'GET',
+      `/api/v1/trips/${ctx.tripId}/legs/${ctx.legId}/segments/${ctx.segmentId}`,
+    );
+    const segment = await json<{ operator: string; serviceName: string; version: number }>(segRes);
+    expect(segment.operator).toBe('Test Rail');
+    expect(segment.serviceName).toBe('TR 100');
+    expect(segment.version).toBe(1);
+  });
+
+  it('records a visited place with optional details and validates input', async () => {
+    const ctx = await setupActualTrip();
+    const res = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'POST',
+      `/api/v1/trips/${ctx.tripId}/actuals/place-visited`,
+      {
+        placeId: ctx.placeId,
+        happenedAt: { at: '2027-05-02T12:00:00Z', timeZone: 'Europe/Vienna' },
+        rating: 4,
+        note: 'Good museum',
+      },
+    );
+    expect(res.status).toBe(201);
+    const created = await json<{
+      type: string;
+      linkedId: string;
+      rating: number;
+      note: string;
+      happenedAtTz: string;
+    }>(res);
+    expect(created).toMatchObject({
+      type: 'place_visited',
+      linkedId: ctx.placeId,
+      rating: 4,
+      note: 'Good museum',
+      happenedAtTz: 'Europe/Vienna',
+    });
+
+    const badRating = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'POST',
+      `/api/v1/trips/${ctx.tripId}/actuals/place-visited`,
+      {
+        placeId: ctx.placeId,
+        rating: 6,
+      },
+    );
+    expect(badRating.status).toBe(400);
+
+    const badPlace = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'POST',
+      `/api/v1/trips/${ctx.tripId}/actuals/place-visited`,
+      {
+        placeId: uuidv7(),
+      },
+    );
+    expect(badPlace.status).toBe(400);
+  });
+
+  it('creates a spent cost for a day spend, counts it in the budget, and undo reverses both', async () => {
+    const ctx = await setupActualTrip();
+    await setEurRate(ctx);
+
+    const res = await postDaySpend(ctx, {
+      date: '2027-05-03',
+      stopId: ctx.viennaId,
+      amount: { amountMinor: 2500, currency: 'EUR' },
+      note: 'Lunch and tickets',
+    });
+    expect(res.status).toBe(201);
+    const created = await json<IdRow & { type: string; linkedId: string; happenedAtTz: string }>(
+      res,
+    );
+    expect(created.type).toBe('day_spend');
+    expect(created.happenedAtTz).toBe('Europe/Budapest');
+
+    const costRes = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'GET',
+      `/api/v1/trips/${ctx.tripId}/costs/${created.linkedId}`,
+    );
+    expect(costRes.status).toBe(200);
+    const cost = await json<{
+      id: string;
+      stopId: string;
+      category: string;
+      status: string;
+      amountMinor: number;
+      currency: string;
+      gbpMinor: number;
+      linkedType: string;
+      linkedId: string;
+    }>(costRes);
+    expect(cost).toMatchObject({
+      id: created.linkedId,
+      stopId: ctx.viennaId,
+      category: 'other',
+      status: 'spent',
+      amountMinor: 2500,
+      currency: 'EUR',
+      gbpMinor: 2000,
+      linkedType: 'actual',
+      linkedId: created.id,
+    });
+
+    const fullRes = await authCall(ctx.app, ctx.cookie, 'GET', `/api/v1/trips/${ctx.tripId}/full`);
+    const full = await json<{
+      budget: { totals: { spent: number }; stops: { stopId: string; spent: number }[] };
+      actuals: IdRow[];
+    }>(fullRes);
+    expect(full.budget.totals.spent).toBe(2000);
+    expect(full.budget.stops.find((row) => row.stopId === ctx.viennaId)?.spent).toBe(2000);
+    expect(full.actuals.some((row) => row.id === created.id)).toBe(true);
+
+    const undoRes = await authCall(ctx.app, ctx.cookie, 'POST', '/api/v1/undo');
+    expect(undoRes.status).toBe(200);
+    const afterRes = await authCall(ctx.app, ctx.cookie, 'GET', `/api/v1/trips/${ctx.tripId}/full`);
+    const after = await json<{
+      budget: { totals: { spent: number } };
+      actuals: IdRow[];
+      costs: IdRow[];
+    }>(afterRes);
+    expect(after.budget.totals.spent).toBe(0);
+    expect(after.actuals).toEqual([]);
+    expect(after.costs).toEqual([]);
+  });
+
+  it('records a custom category on day spend and deletes an actual', async () => {
+    const ctx = await setupActualTrip();
+    await setEurRate(ctx);
+    const res = await postDaySpend(ctx, {
+      date: '2027-05-03',
+      stopId: ctx.viennaId,
+      amount: { amountMinor: 1000, currency: 'EUR' },
+      category: 'food',
+    });
+    const created = await json<IdRow & { linkedId: string }>(res);
+    const costRes = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'GET',
+      `/api/v1/trips/${ctx.tripId}/costs/${created.linkedId}`,
+    );
+    expect(await json<{ category: string }>(costRes)).toMatchObject({ category: 'food' });
+
+    const delRes = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'DELETE',
+      `/api/v1/trips/${ctx.tripId}/actuals/${created.id}`,
+    );
+    expect(delRes.status).toBe(200);
+    const costAfter = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'GET',
+      `/api/v1/trips/${ctx.tripId}/costs/${created.linkedId}`,
+    );
+    expect(costAfter.status).toBe(404);
+  });
+
+  it('hides actuals from other users', async () => {
+    const ctx = await setupActualTrip();
+    const res = await authCall(
+      ctx.app,
+      ctx.cookie,
+      'POST',
+      `/api/v1/trips/${ctx.tripId}/actuals/place-visited`,
+      {
+        placeId: ctx.placeId,
+      },
+    );
+    const created = await json<IdRow>(res);
+    const other = await makeUser(ctx.app);
+    const listRes = await authCall(
+      ctx.app,
+      other.cookie,
+      'GET',
+      `/api/v1/trips/${ctx.tripId}/actuals`,
+    );
+    expect(listRes.status).toBe(404);
+    const getRes = await authCall(
+      ctx.app,
+      other.cookie,
+      'GET',
+      `/api/v1/trips/${ctx.tripId}/actuals/${created.id}`,
+    );
+    expect(getRes.status).toBe(404);
+    const delRes = await authCall(
+      ctx.app,
+      other.cookie,
+      'DELETE',
+      `/api/v1/trips/${ctx.tripId}/actuals/${created.id}`,
+    );
+    expect(delRes.status).toBe(404);
   });
 });
 

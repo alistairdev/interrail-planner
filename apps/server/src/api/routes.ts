@@ -6,17 +6,22 @@ import { dryRunLockedChange, isTrue } from './locked.js';
 import type { ApiDeps, AppEnv } from './context.js';
 import { requireAuth, requireSession } from './middleware.js';
 import {
+  actualParams,
+  actualResponse,
   costActualBody,
   costIdParams,
   costParams,
   createCostBody,
+  createDaySpendBody,
   createLegBody,
   createManualRateBody,
   createPassBody,
   createPlaceBody,
+  createPlaceVisitedBody,
   createPlanItemBody,
   createReservationBody,
   createSegmentBody,
+  createSegmentTakenBody,
   createStayBody,
   createStopBody,
   createTokenBody,
@@ -98,16 +103,20 @@ import type { ServiceContext } from '../services/context.js';
 import {
   assertCanAccessTrip,
   createCost,
+  createDaySpend,
   createFile,
   createLeg,
   createPass,
   createPlace,
+  createPlaceVisited,
   createPlanItem,
   createReservation,
   createSegment,
+  createSegmentTaken,
   createStay,
   createStop,
   createTrip,
+  deleteActual,
   deleteCost,
   deleteLeg,
   deletePass,
@@ -118,6 +127,7 @@ import {
   deleteStay,
   deleteStop,
   deleteTrip,
+  getActual,
   getCost,
   getFile,
   getLeg,
@@ -128,6 +138,7 @@ import {
   getStay,
   getStop,
   getTrip,
+  listActuals,
   listCosts,
   listLegs,
   listPasses,
@@ -241,6 +252,15 @@ async function requireCostInTrip(ctx: ServiceContext, tripId: string, costId: st
   const row = await getCost(ctx, costId);
   if (row.tripId !== tripId) {
     throw new NotFoundError('cost');
+  }
+  return row;
+}
+
+async function requireActualInTrip(ctx: ServiceContext, tripId: string, actualId: string) {
+  await assertCanAccessTrip(ctx, tripId);
+  const row = await getActual(ctx, actualId);
+  if (row.tripId !== tripId) {
+    throw new NotFoundError('actual');
   }
   return row;
 }
@@ -950,6 +970,69 @@ const costActualRoute = createRoute({
     body: { content: { 'application/json': { schema: costActualBody } }, required: true },
   },
   responses: { 200: okResponse(costResponse), ...errorResponses },
+});
+
+const listActualsRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/trips/{tripId}/actuals',
+  tags: ['actuals'],
+  middleware: [requireAuth],
+  request: { params: tripParams },
+  responses: { 200: okResponse(z.array(actualResponse)), ...errorResponses },
+});
+
+const getActualRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/trips/{tripId}/actuals/{actualId}',
+  tags: ['actuals'],
+  middleware: [requireAuth],
+  request: { params: actualParams },
+  responses: { 200: okResponse(actualResponse), ...errorResponses },
+});
+
+const createSegmentTakenRoute = createRoute({
+  method: 'post',
+  path: '/api/v1/trips/{tripId}/actuals/segment-taken',
+  tags: ['actuals'],
+  middleware: [requireAuth],
+  request: {
+    params: tripParams,
+    body: { content: { 'application/json': { schema: createSegmentTakenBody } }, required: true },
+  },
+  responses: { 201: createdResponse(actualResponse), ...errorResponses },
+});
+
+const createPlaceVisitedRoute = createRoute({
+  method: 'post',
+  path: '/api/v1/trips/{tripId}/actuals/place-visited',
+  tags: ['actuals'],
+  middleware: [requireAuth],
+  request: {
+    params: tripParams,
+    body: { content: { 'application/json': { schema: createPlaceVisitedBody } }, required: true },
+  },
+  responses: { 201: createdResponse(actualResponse), ...errorResponses },
+});
+
+const createDaySpendRoute = createRoute({
+  method: 'post',
+  path: '/api/v1/trips/{tripId}/actuals/day-spend',
+  tags: ['actuals'],
+  middleware: [requireAuth],
+  request: {
+    params: tripParams,
+    body: { content: { 'application/json': { schema: createDaySpendBody } }, required: true },
+  },
+  responses: { 201: createdResponse(actualResponse), ...errorResponses },
+});
+
+const deleteActualRoute = createRoute({
+  method: 'delete',
+  path: '/api/v1/trips/{tripId}/actuals/{actualId}',
+  tags: ['actuals'],
+  middleware: [requireAuth],
+  request: { params: actualParams },
+  responses: { 200: okResponse(actualResponse), ...errorResponses },
 });
 
 const getFxRatesRoute = createRoute({
@@ -1711,6 +1794,63 @@ export function createApiApp(deps: ApiDeps) {
           costResponse,
           await setCostActual(c.var.serviceContext, costId, body.gbpMinor),
         ),
+        200,
+      );
+    })
+    .openapi(listActualsRoute, async (c) =>
+      c.json(
+        responseBody(
+          z.array(actualResponse),
+          await listActuals(c.var.serviceContext, c.req.valid('param').tripId),
+        ),
+        200,
+      ),
+    )
+    .openapi(getActualRoute, async (c) => {
+      const { tripId, actualId } = c.req.valid('param');
+      return c.json(
+        responseBody(
+          actualResponse,
+          await requireActualInTrip(c.var.serviceContext, tripId, actualId),
+        ),
+        200,
+      );
+    })
+    .openapi(createSegmentTakenRoute, async (c) => {
+      const { tripId } = c.req.valid('param');
+      return c.json(
+        responseBody(
+          actualResponse,
+          await createSegmentTaken(c.var.serviceContext, tripId, c.req.valid('json')),
+        ),
+        201,
+      );
+    })
+    .openapi(createPlaceVisitedRoute, async (c) => {
+      const { tripId } = c.req.valid('param');
+      return c.json(
+        responseBody(
+          actualResponse,
+          await createPlaceVisited(c.var.serviceContext, tripId, c.req.valid('json')),
+        ),
+        201,
+      );
+    })
+    .openapi(createDaySpendRoute, async (c) => {
+      const { tripId } = c.req.valid('param');
+      return c.json(
+        responseBody(
+          actualResponse,
+          await createDaySpend(c.var.serviceContext, tripId, c.req.valid('json')),
+        ),
+        201,
+      );
+    })
+    .openapi(deleteActualRoute, async (c) => {
+      const { tripId, actualId } = c.req.valid('param');
+      await requireActualInTrip(c.var.serviceContext, tripId, actualId);
+      return c.json(
+        responseBody(actualResponse, await deleteActual(c.var.serviceContext, actualId)),
         200,
       );
     })
