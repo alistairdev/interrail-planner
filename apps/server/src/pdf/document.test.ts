@@ -1,3 +1,4 @@
+import { asInstant, asLocalDate, asLocalTime, asTimeZoneId } from '@interrail/core';
 import { describe, expect, it } from 'vitest';
 import { buildTripDocument, type TripDocumentInput } from './document.js';
 import { pdfTestFixture } from './testFixture.js';
@@ -6,21 +7,25 @@ describe('buildTripDocument', () => {
   it('builds the cover, pass days and day range from the fixture', () => {
     const document = buildTripDocument(pdfTestFixture);
     expect(document.title).toBe('Fixture Trip');
-    expect(document.startDate).toBe('2027-05-01');
-    expect(document.endDate).toBe('2027-05-11');
+    expect(document.startDate).toBe(asLocalDate('2027-05-01'));
+    expect(document.endDate).toBe(asLocalDate('2027-05-11'));
     expect(document.pass).toEqual({
-      startDate: '2027-05-01',
+      startDate: asLocalDate('2027-05-01'),
       daysUsed: 3,
       daysAllowed: 7,
-      validityStart: '2027-05-01',
-      validityEnd: '2027-05-31',
+      validityStart: asLocalDate('2027-05-01'),
+      validityEnd: asLocalDate('2027-05-31'),
       estimatedDays: 0,
     });
-    expect(document.passDays).toEqual(['2027-05-03', '2027-05-05', '2027-05-08']);
+    expect(document.passDays).toEqual([
+      asLocalDate('2027-05-03'),
+      asLocalDate('2027-05-05'),
+      asLocalDate('2027-05-08'),
+    ]);
     expect(document.days).toHaveLength(11);
   });
 
-  it('includes every segment with local times, zones, operator, service and reservation', () => {
+  it('includes every segment with local times and details', () => {
     const document = buildTripDocument(pdfTestFixture);
     const segments = document.days.flatMap((day) => day.segments);
     expect(segments.map((segment) => segment.id)).toEqual([
@@ -34,8 +39,16 @@ describe('buildTripDocument', () => {
       toStation: 'Budapest-Keleti',
       operator: 'Test Rail',
       serviceName: 'TR 100',
-      departure: { date: '2027-05-03', time: '10:00', zone: 'Europe/Vienna' },
-      arrival: { date: '2027-05-03', time: '12:30', zone: 'Europe/Budapest' },
+      departure: {
+        date: asLocalDate('2027-05-03'),
+        time: asLocalTime('10:00'),
+        zone: asTimeZoneId('Europe/Vienna'),
+      },
+      arrival: {
+        date: asLocalDate('2027-05-03'),
+        time: asLocalTime('12:30'),
+        zone: asTimeZoneId('Europe/Budapest'),
+      },
     });
     expect(first?.reservations[0]).toMatchObject({
       coach: '12',
@@ -45,34 +58,34 @@ describe('buildTripDocument', () => {
     });
     const sofia = segments[2];
     expect(sofia?.departure).toEqual({
-      date: '2027-05-08',
-      time: '09:00',
-      zone: 'Europe/Belgrade',
+      date: asLocalDate('2027-05-08'),
+      time: asLocalTime('09:00'),
+      zone: asTimeZoneId('Europe/Belgrade'),
     });
     expect(sofia?.arrival).toEqual({
-      date: '2027-05-08',
-      time: '15:00',
-      zone: 'Europe/Sofia',
+      date: asLocalDate('2027-05-08'),
+      time: asLocalTime('15:00'),
+      zone: asTimeZoneId('Europe/Sofia'),
     });
   });
 
   it('puts the night train on its departure day, not its arrival day', () => {
     const document = buildTripDocument(pdfTestFixture);
-    const departureDay = document.days.find((day) => day.date === '2027-05-05');
-    const arrivalDay = document.days.find((day) => day.date === '2027-05-06');
+    const departureDay = document.days.find((day) => day.date === asLocalDate('2027-05-05'));
+    const arrivalDay = document.days.find((day) => day.date === asLocalDate('2027-05-06'));
     expect(departureDay?.segments.map((segment) => segment.id)).toEqual(['seg-night']);
     expect(arrivalDay?.segments).toEqual([]);
     const night = departureDay?.segments[0];
     expect(night?.isNight).toBe(true);
     expect(night?.departure).toEqual({
-      date: '2027-05-05',
-      time: '23:00',
-      zone: 'Europe/Budapest',
+      date: asLocalDate('2027-05-05'),
+      time: asLocalTime('23:00'),
+      zone: asTimeZoneId('Europe/Budapest'),
     });
     expect(night?.arrival).toEqual({
-      date: '2027-05-06',
-      time: '07:30',
-      zone: 'Europe/Belgrade',
+      date: asLocalDate('2027-05-06'),
+      time: asLocalTime('07:30'),
+      zone: asTimeZoneId('Europe/Belgrade'),
     });
     expect(night?.reservations[0]?.reference).toBe('NIGHT99');
   });
@@ -83,28 +96,28 @@ describe('buildTripDocument', () => {
       document.days.flatMap((day) => day.stays.map((stay) => stay.reference)),
     );
     expect(references).toEqual(new Set(['HOTEL1', 'HOTEL2', 'HOTEL3', 'HOTEL4']));
-    const firstNight = document.days.find((day) => day.date === '2027-05-01');
+    const firstNight = document.days.find((day) => day.date === asLocalDate('2027-05-01'));
     expect(firstNight?.stays[0]).toMatchObject({
       name: 'Apartment Vienna',
       address: 'Mariahilfer Strasse 1, 1060 Vienna',
-      checkInTime: '15:00',
+      checkInTime: asLocalTime('15:00'),
       reference: 'HOTEL1',
     });
-    const middleNight = document.days.find((day) => day.date === '2027-05-04');
+    const middleNight = document.days.find((day) => day.date === asLocalDate('2027-05-04'));
     expect(middleNight?.stays.map((stay) => stay.reference)).toEqual(['HOTEL2']);
-    const lastNight = document.days.find((day) => day.date === '2027-05-10');
+    const lastNight = document.days.find((day) => day.date === asLocalDate('2027-05-10'));
     expect(lastNight?.stays.map((stay) => stay.reference)).toEqual(['HOTEL4']);
   });
 
-  it('places plan items on their dates and attaches undated items to the stop arrival day', () => {
+  it('places plan items on dates and attaches undated ones', () => {
     const document = buildTripDocument(pdfTestFixture);
-    const cafeDay = document.days.find((day) => day.date === '2027-05-02');
+    const cafeDay = document.days.find((day) => day.date === asLocalDate('2027-05-02'));
     expect(cafeDay?.planItems[0]).toMatchObject({
       name: 'Cafe Central',
-      time: '10:30',
+      time: asLocalTime('10:30'),
       scheduled: true,
     });
-    const fortressDay = document.days.find((day) => day.date === '2027-05-06');
+    const fortressDay = document.days.find((day) => day.date === asLocalDate('2027-05-06'));
     expect(fortressDay?.planItems.map((item) => item.name)).toEqual(['Belgrade Fortress']);
     expect(fortressDay?.planItems[0]?.scheduled).toBe(false);
   });
@@ -116,8 +129,8 @@ describe('buildTripDocument', () => {
       'res-sofia-late',
     ]);
     expect(document.stillToBook.map((booking) => booking.bookByDate)).toEqual([
-      '2027-04-20',
-      '2027-05-01',
+      asLocalDate('2027-04-20'),
+      asLocalDate('2027-05-01'),
     ]);
   });
 });
@@ -147,7 +160,7 @@ describe('buildTripDocument edge cases', () => {
 
   it('falls back when the pass has no start date or usage', () => {
     const document = buildTripDocument({
-      trip: { name: 'Pass Trip', startDate: '2027-06-01' },
+      trip: { name: 'Pass Trip', startDate: asLocalDate('2027-06-01') },
       pass: { startDate: null, travelDays: 5 },
       passUsage: null,
       stops: [],
@@ -164,21 +177,21 @@ describe('buildTripDocument edge cases', () => {
       estimatedDays: 0,
     });
     expect(document.passDays).toEqual([]);
-    expect(document.days.map((day) => day.date)).toEqual(['2027-06-01']);
+    expect(document.days.map((day) => day.date)).toEqual([asLocalDate('2027-06-01')]);
   });
 
   it('handles untimed segments, missing stay details and sorting by name and id', () => {
     const document = buildTripDocument({
-      trip: { name: 'Edge Trip', startDate: '2027-06-01' },
-      pass: { startDate: '2027-06-01', travelDays: 3 },
+      trip: { name: 'Edge Trip', startDate: asLocalDate('2027-06-01') },
+      pass: { startDate: asLocalDate('2027-06-01'), travelDays: 3 },
       passUsage: null,
       stops: [
         {
           id: 'stop-a',
           position: 0,
           city: 'A',
-          arrivalDate: '2027-06-01',
-          departureDate: '2027-06-02',
+          arrivalDate: asLocalDate('2027-06-01'),
+          departureDate: asLocalDate('2027-06-02'),
         },
       ],
       legs: [
@@ -231,7 +244,7 @@ describe('buildTripDocument edge cases', () => {
                   id: 'res-dated',
                   required: 'yes',
                   booked: false,
-                  bookByDate: '2027-05-01',
+                  bookByDate: asLocalDate('2027-05-01'),
                   reference: null,
                   coach: null,
                   seat: null,
@@ -245,9 +258,9 @@ describe('buildTripDocument edge cases', () => {
               serviceName: 'Svc',
               fromStation: 'A',
               toStation: 'B',
-              departsAt: '2027-06-02T08:00:00Z',
+              departsAt: asInstant('2027-06-02T08:00:00Z'),
               departsTz: null,
-              arrivesAt: '2027-06-02T09:00:00Z',
+              arrivesAt: asInstant('2027-06-02T09:00:00Z'),
               arrivesTz: null,
               usesPass: true,
               isNight: false,
@@ -259,8 +272,8 @@ describe('buildTripDocument edge cases', () => {
       stays: [
         {
           id: 'stay-rejected',
-          checkInDate: '2027-06-01',
-          checkOutDate: '2027-06-02',
+          checkInDate: asLocalDate('2027-06-01'),
+          checkOutDate: asLocalDate('2027-06-02'),
           checkInTime: null,
           reference: 'NO',
           status: 'rejected',
@@ -268,8 +281,8 @@ describe('buildTripDocument edge cases', () => {
         },
         {
           id: 'stay-b',
-          checkInDate: '2027-06-01',
-          checkOutDate: '2027-06-03',
+          checkInDate: asLocalDate('2027-06-01'),
+          checkOutDate: asLocalDate('2027-06-03'),
           checkInTime: null,
           reference: null,
           status: 'considering',
@@ -277,8 +290,8 @@ describe('buildTripDocument edge cases', () => {
         },
         {
           id: 'stay-a2',
-          checkInDate: '2027-06-01',
-          checkOutDate: '2027-06-03',
+          checkInDate: asLocalDate('2027-06-01'),
+          checkOutDate: asLocalDate('2027-06-03'),
           checkInTime: null,
           reference: 'A2',
           status: 'booked',
@@ -286,8 +299,8 @@ describe('buildTripDocument edge cases', () => {
         },
         {
           id: 'stay-a1',
-          checkInDate: '2027-06-01',
-          checkOutDate: '2027-06-03',
+          checkInDate: asLocalDate('2027-06-01'),
+          checkOutDate: asLocalDate('2027-06-03'),
           checkInTime: null,
           reference: 'A1',
           status: 'booked',
@@ -307,7 +320,7 @@ describe('buildTripDocument edge cases', () => {
         {
           id: 'item-no-time',
           stopId: 'stop-a',
-          date: '2027-06-01',
+          date: asLocalDate('2027-06-01'),
           slot: 'morning',
           fixedTime: null,
           booked: false,
@@ -316,9 +329,9 @@ describe('buildTripDocument edge cases', () => {
         {
           id: 'item-timed',
           stopId: 'stop-a',
-          date: '2027-06-01',
+          date: asLocalDate('2027-06-01'),
           slot: 'morning',
-          fixedTime: '09:00',
+          fixedTime: asLocalTime('09:00'),
           booked: false,
           place: { name: 'Beta', kind: 'food', openingNotes: null },
         },
@@ -326,10 +339,10 @@ describe('buildTripDocument edge cases', () => {
     });
 
     expect(document.unscheduledPlanItems.map((item) => item.name)).toEqual(['Unplaced']);
-    const firstDay = document.days.find((day) => day.date === '2027-06-01');
+    const firstDay = document.days.find((day) => day.date === asLocalDate('2027-06-01'));
     expect(firstDay?.stays.map((stay) => stay.reference)).toEqual(['A1', 'A2', null]);
     expect(firstDay?.planItems.map((item) => item.name)).toEqual(['Beta', 'Zeta']);
-    const untimedDay = document.days.find((day) => day.date === '2027-06-02');
+    const untimedDay = document.days.find((day) => day.date === asLocalDate('2027-06-02'));
     expect(untimedDay?.segments.map((segment) => segment.id)).toEqual(['seg-unzoned', 'seg-later']);
     const untimed = untimedDay?.segments[1];
     expect(untimed?.departure).toEqual({ date: null, time: null, zone: null });

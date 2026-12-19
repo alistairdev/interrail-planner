@@ -1,4 +1,5 @@
 import {
+  asTimeZoneId,
   calculatePassUsage,
   computeStopDates,
   localDateOf,
@@ -6,6 +7,7 @@ import {
   runChecks,
   sortStops,
   type CheckResult,
+  type LocalDate,
   type PassUsage,
   type PlanSnapshot,
   type StopDates,
@@ -40,9 +42,9 @@ export interface StayCancelInfo {
   freeCancelUntilTz: string | null;
 }
 
-export function todayForSnapshot(snapshot: PlanSnapshot, clock: Clock): string {
+export function todayForSnapshot(snapshot: PlanSnapshot, clock: Clock): LocalDate {
   const firstStop = sortStops(snapshot.stops)[0];
-  const timeZone = firstStop?.timeZone ?? 'Europe/London';
+  const timeZone = firstStop?.timeZone ?? asTimeZoneId('Europe/London');
   return localDateOf({ at: clock.now(), timeZone });
 }
 
@@ -83,7 +85,7 @@ function lostFreeCancellation(
   }
   return {
     stayId: stay.id,
-    freeCancelUntil: { at: deadline, timeZone: stay.freeCancelUntilTz },
+    freeCancelUntil: { at: deadline, timeZone: asTimeZoneId(stay.freeCancelUntilTz) },
   };
 }
 

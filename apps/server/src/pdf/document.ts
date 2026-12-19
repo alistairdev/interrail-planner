@@ -1,4 +1,11 @@
-import { addDays, compareDates, localDateOf, localTimeOf, type LocalDate } from '@interrail/core';
+import {
+  addDays,
+  asTimeZoneId,
+  compareDates,
+  localDateOf,
+  localTimeOf,
+  type LocalDate,
+} from '@interrail/core';
 import { normalizeInstant } from '../instant.js';
 
 export interface TripDocumentInput {
@@ -174,7 +181,7 @@ function zonedFields(at: string | null, timeZone: string | null): ZonedFields {
   if (at === null || timeZone === null) {
     return { date: null, time: null, zone: null };
   }
-  const zoned = { at: normalizeInstant(at), timeZone };
+  const zoned = { at: normalizeInstant(at), timeZone: asTimeZoneId(timeZone) };
   return {
     date: localDateOf(zoned),
     time: localTimeOf(zoned),

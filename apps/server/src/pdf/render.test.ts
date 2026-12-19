@@ -1,3 +1,4 @@
+import { asInstant, asLocalDate } from '@interrail/core';
 import { describe, expect, it } from 'vitest';
 import { attachmentDisposition, tripPdfFilename } from './filename.js';
 import { renderTripPdf } from './render.js';
@@ -5,7 +6,7 @@ import { pdfTestFixture } from './testFixture.js';
 
 describe('renderTripPdf', () => {
   it('renders the fixture trip as a PDF', async () => {
-    const bytes = await renderTripPdf(pdfTestFixture, '2027-05-02T10:00:00Z');
+    const bytes = await renderTripPdf(pdfTestFixture, asInstant('2027-05-02T10:00:00Z'));
     expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
     expect(bytes.length).toBeGreaterThan(1000);
   });
@@ -37,7 +38,7 @@ describe('renderTripPdf', () => {
           },
         ],
       },
-      '2027-05-02T10:00:00Z',
+      asInstant('2027-05-02T10:00:00Z'),
     );
     expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
   });
@@ -45,7 +46,7 @@ describe('renderTripPdf', () => {
   it('renders segments and stays with missing optional details', async () => {
     const bytes = await renderTripPdf(
       {
-        trip: { name: 'Loose Ends Trip', startDate: '2027-05-01' },
+        trip: { name: 'Loose Ends Trip', startDate: asLocalDate('2027-05-01') },
         pass: null,
         passUsage: null,
         stops: [
@@ -53,8 +54,8 @@ describe('renderTripPdf', () => {
             id: 'stop-1',
             position: 0,
             city: 'Vienna',
-            arrivalDate: '2027-05-01',
-            departureDate: '2027-05-02',
+            arrivalDate: asLocalDate('2027-05-01'),
+            departureDate: asLocalDate('2027-05-02'),
           },
         ],
         legs: [
@@ -93,8 +94,8 @@ describe('renderTripPdf', () => {
         stays: [
           {
             id: 'stay-1',
-            checkInDate: '2027-05-01',
-            checkOutDate: '2027-05-02',
+            checkInDate: asLocalDate('2027-05-01'),
+            checkOutDate: asLocalDate('2027-05-02'),
             checkInTime: null,
             reference: null,
             status: 'considering',
@@ -103,7 +104,7 @@ describe('renderTripPdf', () => {
         ],
         planItems: [],
       },
-      '2027-05-02T10:00:00Z',
+      asInstant('2027-05-02T10:00:00Z'),
     );
     expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
   });

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { addDays, type LocalDate } from '@interrail/core';
+import { addDays, asLocalDate, type LocalDate } from '@interrail/core';
 import {
   closeDb,
   createDb,
@@ -114,7 +114,8 @@ async function seedPdfDetails(db: Database, ownerId: string): Promise<void> {
   }
 
   const stopArrivals = new Map<string, LocalDate>();
-  let arrival: LocalDate | null = tripRow.startDate;
+  let arrival: LocalDate | null =
+    tripRow.startDate === null ? null : asLocalDate(tripRow.startDate);
   for (const stopRow of orderedStops) {
     const placeId = stayPlaceIds.get(stopRow.city);
     if (arrival === null || placeId === undefined) {

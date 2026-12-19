@@ -1,3 +1,4 @@
+import { asInstant, asLocalDate, asTimeZoneId } from '@interrail/core';
 import { changeLog, nowInstant, type Database } from '@interrail/db';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -66,7 +67,7 @@ function requireRow<T>(row: T | undefined): T {
 async function makeTrip(ctx: ServiceContext, name = 'Test Trip'): Promise<string> {
   const row = await createTrip(ctx, {
     name,
-    startDate: '2027-05-01',
+    startDate: asLocalDate('2027-05-01'),
     budgetTotalMinor: 100_000,
   });
   return row.id;
@@ -80,7 +81,7 @@ function stopInput(tripId: string, overrides: Record<string, unknown> = {}) {
     country: 'AT',
     lat: 48.2,
     lon: 16.37,
-    timeZone: 'Europe/Vienna',
+    timeZone: asTimeZoneId('Europe/Vienna'),
     nights: 1,
     ...overrides,
   };
@@ -111,10 +112,10 @@ function segmentInput(legId: string, position: number) {
     position,
     fromStation: 'Wien Hbf',
     toStation: 'Budapest-Keleti',
-    departsAt: '2027-05-03T08:00:00Z',
-    departsTz: 'Europe/Vienna',
-    arrivesAt: '2027-05-03T10:30:00Z',
-    arrivesTz: 'Europe/Budapest',
+    departsAt: asInstant('2027-05-03T08:00:00Z'),
+    departsTz: asTimeZoneId('Europe/Vienna'),
+    arrivesAt: asInstant('2027-05-03T10:30:00Z'),
+    arrivesTz: asTimeZoneId('Europe/Budapest'),
     usesPass: true,
     isNight: false,
   };
@@ -152,7 +153,7 @@ describe('entity services and undo', () => {
       position: 1,
       city: 'Budapest',
       country: 'HU',
-      timeZone: 'Europe/Budapest',
+      timeZone: asTimeZoneId('Europe/Budapest'),
     });
     const createdLeg = await makeLeg(ctx, tripId, fromStop.id, toStop.id);
     const segmentOne = await createSegment(ctx, segmentInput(createdLeg.id, 0));
@@ -160,10 +161,10 @@ describe('entity services and undo', () => {
       ...segmentInput(createdLeg.id, 1),
       fromStation: 'Budapest-Keleti',
       toStation: 'Beograd Centar',
-      departsAt: '2027-05-03T11:00:00Z',
-      departsTz: 'Europe/Budapest',
-      arrivesAt: '2027-05-03T15:00:00Z',
-      arrivesTz: 'Europe/Belgrade',
+      departsAt: asInstant('2027-05-03T11:00:00Z'),
+      departsTz: asTimeZoneId('Europe/Budapest'),
+      arrivesAt: asInstant('2027-05-03T15:00:00Z'),
+      arrivesTz: asTimeZoneId('Europe/Belgrade'),
     });
 
     const editedLeg = await updateLeg(ctx, createdLeg.id, {

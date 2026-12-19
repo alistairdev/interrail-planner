@@ -3,6 +3,7 @@ import { cost } from '@interrail/db';
 type Cost = typeof cost.$inferSelect;
 
 import {
+  asLocalDate,
   isLocalDate,
   priceCost,
   withActualGbp,
@@ -179,13 +180,13 @@ export async function updateCost(ctx: ServiceContext, id: string, input: unknown
       parsed.rate !== undefined
         ? validateRateInput({
             rate: parsed.rate,
-            rateDate: parsed.rateDate ?? existing.rateDate,
+            rateDate: parsed.rateDate ?? asLocalDate(existing.rateDate),
             rateSource,
           })
         : await resolveCostRate(ctx, {
             currency: amount.currency,
             rate: undefined,
-            rateDate: parsed.rateDate ?? existing.rateDate,
+            rateDate: parsed.rateDate ?? asLocalDate(existing.rateDate),
             rateSource: undefined,
           });
     Object.assign(patch, pricedFields(amount, resolved));
@@ -205,7 +206,7 @@ export async function setCostActual(
     currency: existing.currency,
     gbpMinor: existing.gbpMinor,
     rate: parseStoredRate(existing.rate),
-    rateDate: existing.rateDate,
+    rateDate: asLocalDate(existing.rateDate),
     rateSource: parseRateSource(existing.rateSource),
   };
   let updated: CostAmounts;

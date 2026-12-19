@@ -38,6 +38,7 @@ import {
   currencySchema,
   instantSchema,
   localDateSchema,
+  localTimeSchema,
   safeIntSchema,
   replaceSegmentsSchema,
   segmentInputObject,
@@ -296,7 +297,7 @@ const staySchema = z.object({
   placeId: idField,
   checkInDate: localDateSchema,
   checkOutDate: localDateSchema,
-  checkInTime: z.string().nullable(),
+  checkInTime: localTimeSchema.nullable(),
   freeCancelUntil: instantSchema.nullable(),
   freeCancelUntilTz: timeZoneSchema.nullable(),
   reference: z.string().nullable(),
@@ -312,7 +313,7 @@ const planItemSchema = z.object({
   placeId: idField,
   date: localDateSchema.nullable(),
   slot: z.enum(PLAN_ITEM_SLOTS),
-  fixedTime: z.string().nullable(),
+  fixedTime: localTimeSchema.nullable(),
   booked: z.boolean(),
 });
 type PlanItemOutput = z.output<typeof planItemSchema>;
@@ -573,6 +574,7 @@ export const routingJourneysQuery = z.object({
   to: z.string().min(1),
   departAfter: instantSchema,
   maxResults: z.coerce.number().int().min(1).max(20).optional(),
+  trainsOnly: z.enum(['true', 'false']).optional(),
 });
 
 export function jsonResponse<TSchema extends z.ZodType>(description: string, schema: TSchema) {

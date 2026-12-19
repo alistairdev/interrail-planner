@@ -123,6 +123,24 @@ async function getCurrentRow<TTable extends OwnedTable>(
   return current;
 }
 
+async function updateAndFetch<TTable extends OwnedTable>(
+  tx: ChangeSetTx,
+  table: TTable,
+  rowId: string,
+  values: Record<string, unknown>,
+  includeDeleted: boolean,
+): Promise<RowOf<TTable>> {
+  await tx.db
+    .update(table)
+    .set(values)
+    .where(and(eq(table.id, rowId), eq(table.ownerId, tx.ownerId), isNull(table.deletedAt)));
+  const updated = await selectOwnedRow(tx.db, table, tx.ownerId, rowId, includeDeleted);
+  if (updated === null) {
+    throw new NotFoundError(getTableName(table));
+  }
+  return updated;
+}
+
 export async function updateRow<TTable extends OwnedTable>(
   tx: ChangeSetTx,
   table: TTable,
@@ -137,14 +155,7 @@ export async function updateRow<TTable extends OwnedTable>(
     updatedAt: now,
     version: sql`${table.version} + 1`,
   };
-  await tx.db
-    .update(table)
-    .set(values)
-    .where(and(eq(table.id, rowId), eq(table.ownerId, tx.ownerId), isNull(table.deletedAt)));
-  const updated = await selectOwnedRow(tx.db, table, tx.ownerId, rowId);
-  if (updated === null) {
-    throw new NotFoundError(getTableName(table));
-  }
+  const updated = await updateAndFetch(tx, table, rowId, values, false);
   await appendChangeLog(tx, table, rowId, current, updated);
   return updated;
 }
@@ -157,19 +168,12 @@ export async function softDeleteRow<TTable extends OwnedTable>(
   const rowId = assertUuidV7(id);
   const current = await getCurrentRow(tx, table, rowId);
   const now = nowInstant();
-  await tx.db.execute(
-    sql`update ${sql.identifier(getTableName(table))} set ${sql.identifier(
-      'deleted_at',
-    )} = ${now}, ${sql.identifier('updated_at')} = ${now}, ${sql.identifier(
-      'version',
-    )} = version + 1 where ${sql.identifier('id')} = ${rowId} and ${sql.identifier(
-      'owner_id',
-    )} = ${tx.ownerId} and ${sql.identifier('deleted_at')} is null`,
-  );
-  const deleted = await selectOwnedRow(tx.db, table, tx.ownerId, rowId, true);
-  if (deleted === null) {
-    throw new NotFoundError(getTableName(table));
-  }
+  const values = {
+    deletedAt: now,
+    updatedAt: now,
+    version: sql`${table.version} + 1`,
+  };
+  const deleted = await updateAndFetch(tx, table, rowId, values, true);
   await appendChangeLog(tx, table, rowId, current, deleted);
   return deleted;
 }

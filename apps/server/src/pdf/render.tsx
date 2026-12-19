@@ -1,4 +1,4 @@
-import { localDateOf, localTimeOf, type LocalDate } from '@interrail/core';
+import { asTimeZoneId, localDateOf, localTimeOf, type LocalDate } from '@interrail/core';
 import { Document, Page, StyleSheet, Text, View, renderToBuffer } from '@react-pdf/renderer';
 import { normalizeInstant } from '../instant.js';
 import { buildTripDocument, type TripDocument, type TripDocumentInput } from './document.js';
@@ -100,7 +100,7 @@ function formatReservation(
 }
 
 function formatGeneratedAt(at: string): string {
-  const zoned = { at: normalizeInstant(at), timeZone: 'UTC' };
+  const zoned = { at: normalizeInstant(at), timeZone: asTimeZoneId('UTC') };
   return `${localDateOf(zoned)} ${localTimeOf(zoned)} UTC`;
 }
 

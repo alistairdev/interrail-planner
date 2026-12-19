@@ -1,4 +1,4 @@
-import { isLocalDate, type LocalDate } from '@interrail/core';
+import { asLocalDate, isLocalDate, type LocalDate } from '@interrail/core';
 import { fxRates, type Database } from '@interrail/db';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -11,7 +11,11 @@ export const FX_USER_AGENT = 'interrail-planner/0.0.0';
 export type FxFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 const responseItemSchema = z.object({
-  date: z.string().refine(isLocalDate, 'Invalid date').optional(),
+  date: z
+    .string()
+    .refine(isLocalDate, 'Invalid date')
+    .transform((value) => asLocalDate(value))
+    .optional(),
   base: z.literal('GBP'),
   quote: z.string().regex(/^[A-Z]{3}$/, 'Invalid currency'),
   rate: z.number().refine((value) => Number.isFinite(value) && value > 0, 'Invalid rate'),

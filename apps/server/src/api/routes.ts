@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { normalizeTimestamps } from '../instant.js';
+import { asTimeZoneId } from '@interrail/core';
 import type { Station } from '@interrail/routing';
 import { dryRunLockedChange, isTrue } from './locked.js';
 import type { ApiDeps, AppEnv } from './context.js';
@@ -86,6 +87,7 @@ import {
   updateTripBody,
 } from './schemas.js';
 import type { StayCancelInfo } from '../plan/lockEffects.js';
+import type { Clock } from '../clock.js';
 import { newId } from '../services/ids.js';
 import { loadFullTrip } from '../plan/snapshot.js';
 import { attachmentDisposition, inlineDisposition, tripPdfFilename } from '../pdf/filename.js';
@@ -283,7 +285,7 @@ interface LockableCall<T> {
 
 async function runLockable<T>(
   c: {
-    var: { serviceContext: ServiceContext; deps: { clock: { now(): string } } };
+    var: { serviceContext: ServiceContext; deps: { clock: Clock } };
     req: { valid: (target: 'query') => { confirm?: string | undefined } };
   },
   call: LockableCall<T>,
@@ -293,7 +295,7 @@ async function runLockable<T>(
 
 async function maybeLocked<T>(
   ctx: ServiceContext,
-  clock: { now(): string },
+  clock: Clock,
   confirm: string | undefined,
   call: LockableCall<T>,
 ): Promise<T> {
@@ -1081,7 +1083,7 @@ const routingJourneysRoute = createRoute({
 });
 
 function stationFromId(id: string): Station {
-  return { id, name: id, lat: 0, lon: 0, timeZone: 'UTC' };
+  return { id, name: id, lat: 0, lon: 0, timeZone: asTimeZoneId('UTC') };
 }
 
 export function createApiApp(deps: ApiDeps) {
@@ -1897,19 +1899,13 @@ export function createApiApp(deps: ApiDeps) {
         throw new RoutingOffError();
       }
       const query = c.req.valid('query');
-      const journeyQuery =
-        query.maxResults === undefined
-          ? {
-              from: stationFromId(query.from),
-              to: stationFromId(query.to),
-              departAfter: query.departAfter,
-            }
-          : {
-              from: stationFromId(query.from),
-              to: stationFromId(query.to),
-              departAfter: query.departAfter,
-              maxResults: query.maxResults,
-            };
+      const journeyQuery = {
+        from: stationFromId(query.from),
+        to: stationFromId(query.to),
+        departAfter: query.departAfter,
+        trainsOnly: query.trainsOnly !== 'false',
+        ...(query.maxResults === undefined ? {} : { maxResults: query.maxResults }),
+      };
       const options = await routingProvider.searchJourneys(journeyQuery);
       return c.json(responseBody(z.array(journeyOptionResponse), options), 200);
     });

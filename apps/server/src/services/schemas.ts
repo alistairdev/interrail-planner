@@ -1,4 +1,13 @@
-import { isInstantString, isLocalDate, isTimeZoneId } from '@interrail/core';
+import {
+  asInstant,
+  asLocalDate,
+  asLocalTime,
+  asTimeZoneId,
+  isInstant,
+  isLocalDate,
+  isLocalTime,
+  isTimeZoneId,
+} from '@interrail/core';
 import {
   COST_CATEGORIES,
   COST_STATUSES,
@@ -24,9 +33,22 @@ import { UUIDV7_PATTERN } from './ids.js';
 
 const optionalId = z.string().regex(UUIDV7_PATTERN, 'Invalid id').optional();
 const nullableStringSchema = z.string().nullable();
-export const localDateSchema = z.string().refine(isLocalDate, 'Invalid local date');
-export const instantSchema = z.string().refine(isInstantString, 'Invalid instant');
-export const timeZoneSchema = z.string().refine(isTimeZoneId, 'Invalid time zone');
+export const localDateSchema = z
+  .string()
+  .refine(isLocalDate, 'Invalid local date')
+  .transform((value) => asLocalDate(value));
+export const localTimeSchema = z
+  .string()
+  .refine(isLocalTime, 'Invalid local time')
+  .transform((value) => asLocalTime(value));
+export const instantSchema = z
+  .string()
+  .refine(isInstant, 'Invalid instant')
+  .transform((value) => asInstant(value));
+export const timeZoneSchema = z
+  .string()
+  .refine(isTimeZoneId, 'Invalid time zone')
+  .transform((value) => asTimeZoneId(value));
 export const currencySchema = z.string().regex(/^[A-Z]{3}$/, 'Invalid currency');
 export const countrySchema = z.string().regex(/^[A-Z]{2}$/, 'Invalid country');
 export const safeIntSchema = z.number().int().refine(Number.isSafeInteger, 'Invalid integer');
@@ -140,7 +162,7 @@ const stopFields = {
   country: countryField,
   lat: coordinateLat,
   lon: coordinateLon,
-  timeZone: z.string().refine(isTimeZoneId, 'Invalid time zone').optional(),
+  timeZone: timeZoneSchema.optional(),
   nights: safeInt.min(0),
   fixedArrivalDate: nullableLocalDate,
   fixedDepartureDate: nullableLocalDate,
@@ -235,7 +257,7 @@ const stayFields = {
   placeId: z.string().regex(UUIDV7_PATTERN, 'Invalid id'),
   checkInDate: requiredLocalDate,
   checkOutDate: requiredLocalDate,
-  checkInTime: nullableText,
+  checkInTime: localTimeSchema.nullable().optional(),
   freeCancelUntil: nullableInstant,
   freeCancelUntilTz: nullableTimeZone,
   reference: nullableText,
@@ -259,7 +281,7 @@ const planItemFields = {
   placeId: z.string().regex(UUIDV7_PATTERN, 'Invalid id'),
   date: nullableLocalDate,
   slot: z.enum(PLAN_ITEM_SLOTS).optional(),
-  fixedTime: nullableText,
+  fixedTime: localTimeSchema.nullable().optional(),
   booked: z.boolean().optional(),
 };
 

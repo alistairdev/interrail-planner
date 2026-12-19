@@ -1,4 +1,4 @@
-import { CURRENCY_MINOR_DIGITS, daysBetween, type LocalDate } from '@interrail/core';
+import { CURRENCY_MINOR_DIGITS, asLocalDate, daysBetween, type LocalDate } from '@interrail/core';
 import { fxRates, type Database } from '@interrail/db';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Clock } from '../clock.js';
@@ -24,14 +24,14 @@ interface FxRatesResponse {
 }
 
 function toFxRateRow(row: {
-  date: LocalDate;
+  date: string;
   base: string;
   currency: string;
   rate: string;
   source: string;
 }): FxRateRow {
   return {
-    date: row.date,
+    date: asLocalDate(row.date),
     base: row.base,
     currency: row.currency,
     rate: row.rate,
@@ -55,7 +55,8 @@ async function newestFrankfurterDate(db: Database): Promise<LocalDate | null> {
     .where(and(eq(fxRates.base, BASE_CURRENCY), eq(fxRates.source, 'frankfurter')))
     .orderBy(desc(fxRates.date))
     .limit(1);
-  return rows[0]?.date ?? null;
+  const date = rows[0]?.date;
+  return date === undefined ? null : asLocalDate(date);
 }
 
 export async function getFxRates(db: Database, clock: Clock): Promise<FxRatesResponse> {

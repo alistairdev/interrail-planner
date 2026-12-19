@@ -1,4 +1,4 @@
-import { isLocalDate, type LocalDate } from '@interrail/core';
+import { asLocalDate, isLocalDate, type LocalDate } from '@interrail/core';
 import { fxRates, type Database } from '@interrail/db';
 import { and, desc, eq, lte } from 'drizzle-orm';
 import { ValidationError } from '../services/errors.js';
@@ -63,7 +63,7 @@ async function findLatestRate(
     return null;
   }
   return {
-    date: row.date,
+    date: asLocalDate(row.date),
     rate: row.rate,
     source: parseRateSource(row.source),
   };

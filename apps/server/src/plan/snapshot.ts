@@ -1,4 +1,6 @@
 import {
+  asLocalDate,
+  asTimeZoneId,
   calculatePassUsage,
   computeBudget,
   computeStopDates,
@@ -67,14 +69,20 @@ interface TripData {
 }
 
 export interface FullTripResponse {
-  trip: TripRow;
-  pass: PassRow | null;
+  trip: TripRow & { startDate: LocalDate | null };
+  pass: (PassRow & { startDate: LocalDate | null }) | null;
   stops: (StopRow & { arrivalDate: LocalDate | null; departureDate: LocalDate | null })[];
   legs: (LegRow & {
-    segments: (SegmentRow & { reservations: ReservationRow[] })[];
+    segments: (SegmentRow & {
+      reservations: (ReservationRow & { bookByDate: LocalDate | null })[];
+    })[];
   })[];
-  stays: (StayRow & { place: PlaceRow })[];
-  planItems: (PlanItemRow & { place: PlaceRow })[];
+  stays: (StayRow & {
+    place: PlaceRow;
+    checkInDate: LocalDate;
+    checkOutDate: LocalDate;
+  })[];
+  planItems: (PlanItemRow & { place: PlaceRow; date: LocalDate | null })[];
   costs: CostRow[];
   actuals: ActualRow[];
   checks: CheckResult[];
@@ -101,6 +109,10 @@ function parseWith<TSchema extends z.ZodType>(
     throw new Error(`Invalid ${label}: ${String(value)}`);
   }
   return result.data;
+}
+
+function nullableLocalDate(value: string | null): LocalDate | null {
+  return value === null ? null : asLocalDate(value);
 }
 
 async function loadTripData(ctx: ServiceContext, tripId: string): Promise<TripData> {
@@ -215,11 +227,11 @@ async function loadTripData(ctx: ServiceContext, tripId: string): Promise<TripDa
 function toSegmentInput(row: SegmentRow): SegmentInput {
   const departs =
     row.departsAt !== null && row.departsTz !== null
-      ? { at: normalizeInstant(row.departsAt), timeZone: row.departsTz }
+      ? { at: normalizeInstant(row.departsAt), timeZone: asTimeZoneId(row.departsTz) }
       : null;
   const arrives =
     row.arrivesAt !== null && row.arrivesTz !== null
-      ? { at: normalizeInstant(row.arrivesAt), timeZone: row.arrivesTz }
+      ? { at: normalizeInstant(row.arrivesAt), timeZone: asTimeZoneId(row.arrivesTz) }
       : null;
   return {
     id: row.id,
@@ -238,7 +250,7 @@ function toPassInput(row: PassRow): PassInput {
   return {
     travelDays: row.travelDays,
     validity: 'P1M',
-    startDate: row.startDate,
+    startDate: nullableLocalDate(row.startDate),
   };
 }
 
@@ -247,10 +259,10 @@ function buildPlanSnapshot(data: TripData): PlanSnapshot {
     id: row.id,
     position: row.position,
     city: row.city,
-    timeZone: row.timeZone,
+    timeZone: asTimeZoneId(row.timeZone),
     nights: row.nights,
-    fixedArrivalDate: row.fixedArrivalDate,
-    fixedDepartureDate: row.fixedDepartureDate,
+    fixedArrivalDate: nullableLocalDate(row.fixedArrivalDate),
+    fixedDepartureDate: nullableLocalDate(row.fixedDepartureDate),
     budgetOverrideMinor: row.budgetOverride,
   }));
   const segmentsByLeg = new Map<string, SegmentInput[]>();
@@ -269,11 +281,14 @@ function buildPlanSnapshot(data: TripData): PlanSnapshot {
     id: row.id,
     stopId: row.stopId,
     status: parseWith(STAY_STATUS, row.status, 'stay status'),
-    checkInDate: row.checkInDate,
-    checkOutDate: row.checkOutDate,
+    checkInDate: asLocalDate(row.checkInDate),
+    checkOutDate: asLocalDate(row.checkOutDate),
     freeCancelUntil:
       row.freeCancelUntil !== null && row.freeCancelUntilTz !== null
-        ? { at: normalizeInstant(row.freeCancelUntil), timeZone: row.freeCancelUntilTz }
+        ? {
+            at: normalizeInstant(row.freeCancelUntil),
+            timeZone: asTimeZoneId(row.freeCancelUntilTz),
+          }
         : null,
   }));
   const planItems: PlanItemInput[] = data.planItems.map((row) => {
@@ -284,7 +299,7 @@ function buildPlanSnapshot(data: TripData): PlanSnapshot {
     return {
       id: row.id,
       stopId: row.stopId,
-      date: row.date,
+      date: nullableLocalDate(row.date),
       name: placeRow.name,
       kind: parseWith(PLACE_KINDS, placeRow.kind, 'place kind'),
       openingNotes: placeRow.openingNotes,
@@ -302,7 +317,7 @@ function buildPlanSnapshot(data: TripData): PlanSnapshot {
     segmentId: row.segmentId,
     required: parseWith(RESERVATION_REQUIRED, row.required, 'reservation required'),
     booked: row.booked,
-    bookByDate: row.bookByDate,
+    bookByDate: nullableLocalDate(row.bookByDate),
   }));
   const costs: CostInput[] = data.costs.map((row) => ({
     id: row.id,
@@ -315,7 +330,7 @@ function buildPlanSnapshot(data: TripData): PlanSnapshot {
   return {
     trip: {
       id: data.trip.id,
-      startDate: data.trip.startDate,
+      startDate: nullableLocalDate(data.trip.startDate),
       budgetTotalMinor: data.trip.budgetTotalMinor,
     },
     pass: data.pass === null ? null : toPassInput(data.pass),
@@ -377,7 +392,10 @@ export async function loadFullTrip(
       .sort((a, b) => a.position - b.position)
       .map((segmentRow) => ({
         ...segmentRow,
-        reservations: reservationsBySegment.get(segmentRow.id) ?? [],
+        reservations: (reservationsBySegment.get(segmentRow.id) ?? []).map((reservationRow) => ({
+          ...reservationRow,
+          bookByDate: nullableLocalDate(reservationRow.bookByDate),
+        })),
       })),
   }));
   const stays = data.stays.map((row) => {
@@ -385,18 +403,26 @@ export async function loadFullTrip(
     if (placeRow === undefined) {
       throw new Error(`Missing place for stay ${row.id}`);
     }
-    return { ...row, place: placeRow };
+    return {
+      ...row,
+      place: placeRow,
+      checkInDate: asLocalDate(row.checkInDate),
+      checkOutDate: asLocalDate(row.checkOutDate),
+    };
   });
   const planItems = data.planItems.map((row) => {
     const placeRow = data.places.get(row.placeId);
     if (placeRow === undefined) {
       throw new Error(`Missing place for plan item ${row.id}`);
     }
-    return { ...row, place: placeRow };
+    return { ...row, place: placeRow, date: nullableLocalDate(row.date) };
   });
   return {
-    trip: data.trip,
-    pass: data.pass,
+    trip: { ...data.trip, startDate: nullableLocalDate(data.trip.startDate) },
+    pass:
+      data.pass === null
+        ? null
+        : { ...data.pass, startDate: nullableLocalDate(data.pass.startDate) },
     stops,
     legs,
     stays,

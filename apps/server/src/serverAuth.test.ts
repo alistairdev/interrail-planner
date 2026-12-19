@@ -1,3 +1,4 @@
+import { asInstant, asLocalDate } from '@interrail/core';
 import { createDb, planItem, reservation, runMigrations, stay, trip, user } from '@interrail/db';
 import { describe, expect, it } from 'vitest';
 import { createAuth } from './auth/createAuth.js';
@@ -14,10 +15,14 @@ const AUTH_CONFIG: SetupAuthConfig = {
 
 describe('instant normalization', () => {
   it('normalizes postgres timestamps to UTC ISO strings', () => {
-    expect(normalizeInstant('2026-12-19 12:30:55.071+00')).toBe('2026-12-19T12:30:55.071Z');
-    expect(normalizeInstant('2027-05-02 10:00:00+02')).toBe('2027-05-02T08:00:00Z');
-    expect(normalizeInstant('2027-05-02 00:30:00+02:30')).toBe('2027-05-01T22:00:00Z');
-    expect(normalizeInstant('2027-05-02T10:00:00Z')).toBe('2027-05-02T10:00:00Z');
+    expect(normalizeInstant('2026-12-19 12:30:55.071+00')).toBe(
+      asInstant('2026-12-19T12:30:55.071Z'),
+    );
+    expect(normalizeInstant('2027-05-02 10:00:00+02')).toBe(asInstant('2027-05-02T08:00:00Z'));
+    expect(normalizeInstant('2027-05-02 00:30:00+02:30')).toBe(asInstant('2027-05-01T22:00:00Z'));
+    expect(normalizeInstant(asInstant('2027-05-02T10:00:00Z'))).toBe(
+      asInstant('2027-05-02T10:00:00Z'),
+    );
     expect(() => normalizeInstant('nonsense')).toThrow('Invalid timestamp');
   });
 
@@ -25,12 +30,12 @@ describe('instant normalization', () => {
     const value = normalizeTimestamps({
       at: '2027-05-01 10:00:00+00',
       list: ['2027-05-02 11:00:00+00', 4, null],
-      date: '2027-05-01',
+      date: asLocalDate('2027-05-01'),
     });
     expect(value).toEqual({
-      at: '2027-05-01T10:00:00Z',
-      list: ['2027-05-02T11:00:00Z', 4, null],
-      date: '2027-05-01',
+      at: asInstant('2027-05-01T10:00:00Z'),
+      list: [asInstant('2027-05-02T11:00:00Z'), 4, null],
+      date: asLocalDate('2027-05-01'),
     });
   });
 });

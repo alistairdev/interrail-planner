@@ -1,3 +1,4 @@
+import { asInstant, asLocalDate, asTimeZoneId, type Instant } from '@interrail/core';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -16,16 +17,16 @@ const PASSWORD = 'correct horse battery staple';
 const AUTH_SECRET = 'test-secret-that-is-at-least-32-chars';
 
 interface MutableClock {
-  now(): string;
+  now(): Instant;
   set(value: string): void;
 }
 
 function makeClock(initial: string): MutableClock {
-  let current = initial;
+  let current = asInstant(initial);
   return {
     now: () => current,
     set: (value: string) => {
-      current = value;
+      current = asInstant(value);
     },
   };
 }
@@ -57,7 +58,7 @@ async function setupTestApp(): Promise<{
 }> {
   const db = createDb('pglite://memory');
   await runMigrations(db);
-  const clock = makeClock('2027-05-02T10:00:00Z');
+  const clock = makeClock(asInstant('2027-05-02T10:00:00Z'));
   const root = await mkdtemp(path.join(tmpdir(), 'interrail-api-files-'));
   const app = makeApp(db, clock, 'test', new LocalFileStore(root));
   return { db, clock, app };
@@ -67,10 +68,10 @@ const STANDARD_SEGMENT = {
   position: 0,
   fromStation: 'Wien Hbf',
   toStation: 'Budapest-Keleti',
-  departsAt: '2027-05-03T08:00:00Z',
-  departsTz: 'Europe/Vienna',
-  arrivesAt: '2027-05-03T10:30:00Z',
-  arrivesTz: 'Europe/Budapest',
+  departsAt: asInstant('2027-05-03T08:00:00Z'),
+  departsTz: asTimeZoneId('Europe/Vienna'),
+  arrivesAt: asInstant('2027-05-03T10:30:00Z'),
+  arrivesTz: asTimeZoneId('Europe/Budapest'),
   usesPass: true,
 };
 
@@ -201,7 +202,7 @@ async function addStop(
     country: 'HU',
     lat: 47.5,
     lon: 19.04,
-    timeZone: 'Europe/Budapest',
+    timeZone: asTimeZoneId('Europe/Budapest'),
     nights,
   });
   return json<IdRow>(res);
@@ -214,7 +215,7 @@ async function createTripWithViennaStop(
   const user = await makeUser(app);
   const tripRes = await authCall(app, user.cookie, 'POST', '/api/v1/trips', {
     name: tripName,
-    startDate: '2027-05-01',
+    startDate: asLocalDate('2027-05-01'),
     budgetTotalMinor: 100000,
   });
   const trip = await json<IdRow>(tripRes);
@@ -224,7 +225,7 @@ async function createTripWithViennaStop(
     country: 'AT',
     lat: 48.2,
     lon: 16.37,
-    timeZone: 'Europe/Vienna',
+    timeZone: asTimeZoneId('Europe/Vienna'),
     nights: 2,
   });
   const stop = await json<IdRow>(stopRes);
@@ -334,7 +335,7 @@ describe('authentication and sessions', () => {
     expect(withOrigin.status).toBe(201);
   });
 
-  it('supports bearer and x-api-key auth, records token actor and refuses key management', async () => {
+  it('supports bearer and x-api-key auth and records the token actor', async () => {
     const { cookie, userId } = await makeUser(app);
     const tokenRes = await authCall(app, cookie, 'POST', '/api/v1/tokens', {
       name: 'claude',
@@ -425,7 +426,7 @@ describe('API CRUD, locking, versions and ownership', () => {
     return createTripWithViennaStop(app, 'API Trip');
   }
 
-  it('handles trips, pass, places, stops, legs, segments, reservations, stays, plan items, costs and undo', async () => {
+  it('handles CRUD and undo across trip entities', async () => {
     const { cookie, tripId, stopId } = await setupTrip();
 
     const invalidBody = await authCall(app, cookie, 'POST', '/api/v1/trips', { name: '' });
@@ -543,7 +544,7 @@ describe('API CRUD, locking, versions and ownership', () => {
     );
     expect(segmentRes.status).toBe(201);
     const segment = await json<IdRow & { departsAt: string }>(segmentRes);
-    expect(segment.departsAt).toBe('2027-05-03T08:00:00Z');
+    expect(segment.departsAt).toBe(asInstant('2027-05-03T08:00:00Z'));
     const segmentList = await authCall(
       app,
       cookie,
@@ -572,7 +573,7 @@ describe('API CRUD, locking, versions and ownership', () => {
       cookie,
       'POST',
       `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}/reservations`,
-      { required: 'yes', booked: false, bookByDate: '2027-04-20' },
+      { required: 'yes', booked: false, bookByDate: asLocalDate('2027-04-20') },
     );
     expect(reservationRes.status).toBe(201);
     const reservation = await json<IdRow>(reservationRes);
@@ -606,11 +607,11 @@ describe('API CRUD, locking, versions and ownership', () => {
       `/api/v1/trips/${tripId}/stops/${stopId}/stays`,
       {
         placeId: place.id,
-        checkInDate: '2027-05-01',
-        checkOutDate: '2027-05-03',
+        checkInDate: asLocalDate('2027-05-01'),
+        checkOutDate: asLocalDate('2027-05-03'),
         status: 'considering',
-        freeCancelUntil: '2027-06-01T12:00:00Z',
-        freeCancelUntilTz: 'Europe/Vienna',
+        freeCancelUntil: asInstant('2027-06-01T12:00:00Z'),
+        freeCancelUntilTz: asTimeZoneId('Europe/Vienna'),
       },
     );
     expect(stayRes.status).toBe(201);
@@ -643,7 +644,7 @@ describe('API CRUD, locking, versions and ownership', () => {
       cookie,
       'POST',
       `/api/v1/trips/${tripId}/stops/${stopId}/plan-items`,
-      { placeId: place.id, date: '2027-05-02', slot: 'morning' },
+      { placeId: place.id, date: asLocalDate('2027-05-02'), slot: 'morning' },
     );
     expect(planItemRes.status).toBe(201);
     const planItem = await json<IdRow>(planItemRes);
@@ -677,7 +678,7 @@ describe('API CRUD, locking, versions and ownership', () => {
       linkedId: planItem.id,
       amount: { amountMinor: 10000, currency: 'EUR' },
       rate: 1.2,
-      rateDate: '2027-05-01',
+      rateDate: asLocalDate('2027-05-01'),
       rateSource: 'manual',
       status: 'planned',
     });
@@ -732,8 +733,8 @@ describe('API CRUD, locking, versions and ownership', () => {
       passUsage: { daysUsed: number };
       costs: unknown[];
     }>(fullRes);
-    expect(full.today).toBe('2027-05-02');
-    expect(full.stops[0]?.arrivalDate).toBe('2027-05-01');
+    expect(full.today).toBe(asLocalDate('2027-05-02'));
+    expect(full.stops[0]?.arrivalDate).toBe(asLocalDate('2027-05-01'));
     expect(full.legs[0]?.segments[0]?.reservations).toHaveLength(1);
     expect(full.planItems[0]?.place.name).toBe('Museum Updated');
     expect(Array.isArray(full.checks)).toBe(true);
@@ -826,7 +827,7 @@ describe('API CRUD, locking, versions and ownership', () => {
     const { cookie, tripId, stopId } = await setupTrip();
     const passSetup = await authCall(app, cookie, 'POST', `/api/v1/trips/${tripId}/pass`, {});
     expect(passSetup.status).toBe(201);
-    clock.set('2027-07-01T10:00:00Z');
+    clock.set(asInstant('2027-07-01T10:00:00Z'));
     const placeRes = await authCall(app, cookie, 'POST', '/api/v1/places', {
       name: 'Locked Stay Place',
       kind: 'stay',
@@ -840,12 +841,12 @@ describe('API CRUD, locking, versions and ownership', () => {
       `/api/v1/trips/${tripId}/stops/${stopId}/stays`,
       {
         placeId: place.id,
-        checkInDate: '2027-05-01',
-        checkOutDate: '2027-05-03',
+        checkInDate: asLocalDate('2027-05-01'),
+        checkOutDate: asLocalDate('2027-05-03'),
         status: 'booked',
         reference: 'ORIGINAL',
-        freeCancelUntil: '2027-06-01T12:00:00Z',
-        freeCancelUntilTz: 'Europe/Vienna',
+        freeCancelUntil: asInstant('2027-06-01T12:00:00Z'),
+        freeCancelUntilTz: asTimeZoneId('Europe/Vienna'),
       },
     );
     const stay = await json<IdRow>(stayRes);
@@ -899,7 +900,7 @@ describe('API CRUD, locking, versions and ownership', () => {
       cookie,
       'POST',
       `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}/reservations`,
-      { required: 'yes', booked: true, bookByDate: '2027-04-20' },
+      { required: 'yes', booked: true, bookByDate: asLocalDate('2027-04-20') },
     );
     const reservation = await json<IdRow>(resRes);
     const resPath = `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}/reservations/${reservation.id}`;
@@ -923,7 +924,7 @@ describe('API CRUD, locking, versions and ownership', () => {
     expect(legCheck.status).toBe(200);
     const legConfirm = await authCall(app, cookie, 'DELETE', `${legPath}?confirm=true`);
     expect(legConfirm.status).toBe(200);
-    clock.set('2027-05-02T10:00:00Z');
+    clock.set(asInstant('2027-05-02T10:00:00Z'));
   });
 
   it('returns 404 for another user on every verb and does not leak records', async () => {
@@ -956,7 +957,7 @@ describe('API CRUD, locking, versions and ownership', () => {
         country: 'AT',
         lat: 48,
         lon: 16,
-        timeZone: 'Europe/Vienna',
+        timeZone: asTimeZoneId('Europe/Vienna'),
         nights: 1,
       }),
       authCall(app, foreign, 'GET', `/api/v1/trips/${owner.tripId}/stops/${owner.stopId}`),
@@ -1129,7 +1130,7 @@ describe('places planned flag and merge', () => {
       cookie,
       'POST',
       `/api/v1/trips/${tripId}/stops/${stopId}/plan-items`,
-      { placeId: withPlanItem.id, date: '2027-05-02', slot: 'morning' },
+      { placeId: withPlanItem.id, date: asLocalDate('2027-05-02'), slot: 'morning' },
     );
     expect(planItemRes.status).toBe(201);
     const planItem = await json<IdRow>(planItemRes);
@@ -1140,8 +1141,8 @@ describe('places planned flag and merge', () => {
       `/api/v1/trips/${tripId}/stops/${stopId}/stays`,
       {
         placeId: withStay.id,
-        checkInDate: '2027-05-01',
-        checkOutDate: '2027-05-03',
+        checkInDate: asLocalDate('2027-05-01'),
+        checkOutDate: asLocalDate('2027-05-03'),
         status: 'considering',
       },
     );
@@ -1195,14 +1196,14 @@ describe('places planned flag and merge', () => {
         { url: 'https://example.test/b', label: 'B' },
       ],
     });
-    expect(merged.timeZone).toBe('Europe/Vienna');
+    expect(merged.timeZone).toBe(asTimeZoneId('Europe/Vienna'));
 
     const planItemRes = await authCall(
       app,
       cookie,
       'POST',
       `/api/v1/trips/${tripId}/stops/${stopId}/plan-items`,
-      { placeId: merged.id, date: '2027-05-02', slot: 'morning' },
+      { placeId: merged.id, date: asLocalDate('2027-05-02'), slot: 'morning' },
     );
     const planItem = await json<IdRow>(planItemRes);
     const stayRes = await authCall(
@@ -1212,8 +1213,8 @@ describe('places planned flag and merge', () => {
       `/api/v1/trips/${tripId}/stops/${stopId}/stays`,
       {
         placeId: merged.id,
-        checkInDate: '2027-05-01',
-        checkOutDate: '2027-05-03',
+        checkInDate: asLocalDate('2027-05-01'),
+        checkOutDate: asLocalDate('2027-05-03'),
         status: 'considering',
       },
     );
@@ -1256,7 +1257,7 @@ describe('places planned flag and merge', () => {
     expect(mergedKeep.priceCurrency).toBe('EUR');
     expect(mergedKeep.meals).toEqual(['lunch']);
     expect(mergedKeep.bookingNeeded).toBe(true);
-    expect(mergedKeep.timeZone).toBe('Europe/Vienna');
+    expect(mergedKeep.timeZone).toBe(asTimeZoneId('Europe/Vienna'));
     expect(mergedKeep.links.map((link) => link.url).sort()).toEqual([
       'https://example.test/a',
       'https://example.test/b',
@@ -1412,8 +1413,8 @@ describe('file uploads and downloads', () => {
       `/api/v1/trips/${owner.tripId}/stops/${owner.stopId}/stays`,
       {
         placeId: place.id,
-        checkInDate: '2027-05-01',
-        checkOutDate: '2027-05-03',
+        checkInDate: asLocalDate('2027-05-01'),
+        checkOutDate: asLocalDate('2027-05-03'),
         ticketFileId: record.id,
       },
     );
@@ -1459,7 +1460,7 @@ describe('FX rates API and costs without a supplied rate', () => {
     const manual = await authCall(app, cookie, 'POST', '/api/v1/fx/manual', {
       currency: 'RSD',
       rate: 140.72,
-      date: '2027-05-01',
+      date: asLocalDate('2027-05-01'),
     });
     expect(manual.status).toBe(201);
     const manualBody = await json<{ source: string; rate: string }>(manual);
@@ -1475,7 +1476,7 @@ describe('FX rates API and costs without a supplied rate', () => {
       rate: string;
     }>(created);
     expect(cost.rateSource).toBe('manual');
-    expect(cost.rateDate).toBe('2027-05-01');
+    expect(cost.rateDate).toBe(asLocalDate('2027-05-01'));
     expect(cost.rate).toBe('140.72');
     expect(cost.gbpMinor).toBe(7);
   });
@@ -1483,10 +1484,10 @@ describe('FX rates API and costs without a supplied rate', () => {
   it('rejects invalid manual rates and overwrites a fetched row as manual', async () => {
     const { cookie } = await makeUser(app);
     const rejected = [
-      { currency: 'GBP', rate: 1, date: '2027-05-01' },
-      { currency: 'EUR', rate: 0, date: '2027-05-01' },
-      { currency: 'EUR', rate: -1.2, date: '2027-05-01' },
-      { currency: 'USD', rate: 1.2, date: '2027-05-01' },
+      { currency: 'GBP', rate: 1, date: asLocalDate('2027-05-01') },
+      { currency: 'EUR', rate: 0, date: asLocalDate('2027-05-01') },
+      { currency: 'EUR', rate: -1.2, date: asLocalDate('2027-05-01') },
+      { currency: 'USD', rate: 1.2, date: asLocalDate('2027-05-01') },
       { currency: 'EUR', rate: 1.2, date: '2027-02-30' },
     ];
     for (const body of rejected) {
@@ -1495,7 +1496,7 @@ describe('FX rates API and costs without a supplied rate', () => {
     }
 
     await db.insert(fxRates).values({
-      date: '2027-05-01',
+      date: asLocalDate('2027-05-01'),
       base: 'GBP',
       currency: 'CHF',
       rate: '1.0',
@@ -1504,7 +1505,7 @@ describe('FX rates API and costs without a supplied rate', () => {
     const overwrite = await authCall(app, cookie, 'POST', '/api/v1/fx/manual', {
       currency: 'CHF',
       rate: 1.234,
-      date: '2027-05-01',
+      date: asLocalDate('2027-05-01'),
     });
     expect(overwrite.status).toBe(201);
     const rows = await db.select().from(fxRates).where(eq(fxRates.currency, 'CHF'));
@@ -1513,18 +1514,18 @@ describe('FX rates API and costs without a supplied rate', () => {
   });
 
   it('returns the latest rate per currency and marks stale frankfurter rates', async () => {
-    clock.set('2027-05-02T10:00:00Z');
+    clock.set(asInstant('2027-05-02T10:00:00Z'));
     const { cookie } = await makeUser(app);
     await db.insert(fxRates).values([
       {
-        date: '2027-04-20',
+        date: asLocalDate('2027-04-20'),
         base: 'GBP',
         currency: 'CZK',
         rate: '28.0',
         source: 'frankfurter',
       },
       {
-        date: '2027-04-27',
+        date: asLocalDate('2027-04-27'),
         base: 'GBP',
         currency: 'CZK',
         rate: '29.0',
@@ -1540,7 +1541,7 @@ describe('FX rates API and costs without a supplied rate', () => {
     expect(body.stale).toBe(true);
     const czk = body.rates.find((row) => row.currency === 'CZK');
     expect(czk).toEqual({
-      date: '2027-04-27',
+      date: asLocalDate('2027-04-27'),
       base: 'GBP',
       currency: 'CZK',
       rate: '29.0',
@@ -1554,7 +1555,7 @@ describe('actuals routes', () => {
     const user = await makeUser(app);
     const tripRes = await authCall(app, user.cookie, 'POST', '/api/v1/trips', {
       name: 'Actuals Trip',
-      startDate: '2027-05-01',
+      startDate: asLocalDate('2027-05-01'),
       budgetTotalMinor: 100000,
     });
     const trip = await json<IdRow>(tripRes);
@@ -1565,7 +1566,7 @@ describe('actuals routes', () => {
       country: 'HU',
       lat: 47.5,
       lon: 19.04,
-      timeZone: 'Europe/Budapest',
+      timeZone: asTimeZoneId('Europe/Budapest'),
       nights: 1,
     });
     const budapest = await json<IdRow>(budapestRes);
@@ -1609,7 +1610,7 @@ describe('actuals routes', () => {
     const rateRes = await authCall(ctx.app, ctx.cookie, 'POST', '/api/v1/fx/manual', {
       currency: 'EUR',
       rate: 1.25,
-      date: '2027-05-02',
+      date: asLocalDate('2027-05-02'),
     });
     expect(rateRes.status).toBe(201);
   }
@@ -1644,7 +1645,10 @@ describe('actuals routes', () => {
       `/api/v1/trips/${ctx.tripId}/actuals/segment-taken`,
       {
         segmentId: ctx.segmentId,
-        actualArrival: { at: '2027-05-03T10:55:00Z', timeZone: 'Europe/Budapest' },
+        actualArrival: {
+          at: asInstant('2027-05-03T10:55:00Z'),
+          timeZone: asTimeZoneId('Europe/Budapest'),
+        },
       },
     );
     expect(res.status).toBe(201);
@@ -1659,9 +1663,9 @@ describe('actuals routes', () => {
     >(res);
     expect(created.type).toBe('segment_taken');
     expect(created.linkedId).toBe(ctx.segmentId);
-    expect(created.happenedAt).toBe('2027-05-03T08:00:00Z');
-    expect(created.actualArrivalAt).toBe('2027-05-03T10:55:00Z');
-    expect(created.actualArrivalAtTz).toBe('Europe/Budapest');
+    expect(created.happenedAt).toBe(asInstant('2027-05-03T08:00:00Z'));
+    expect(created.actualArrivalAt).toBe(asInstant('2027-05-03T10:55:00Z'));
+    expect(created.actualArrivalAtTz).toBe(asTimeZoneId('Europe/Budapest'));
 
     const afterRes = await authCall(
       ctx.app,
@@ -1705,10 +1709,19 @@ describe('actuals routes', () => {
         differentTrain: {
           operator: 'Other Rail',
           serviceName: 'OR 9',
-          departs: { at: '2027-05-03T09:00:00Z', timeZone: 'Europe/Vienna' },
-          arrives: { at: '2027-05-03T11:30:00Z', timeZone: 'Europe/Budapest' },
+          departs: {
+            at: asInstant('2027-05-03T09:00:00Z'),
+            timeZone: asTimeZoneId('Europe/Vienna'),
+          },
+          arrives: {
+            at: asInstant('2027-05-03T11:30:00Z'),
+            timeZone: asTimeZoneId('Europe/Budapest'),
+          },
         },
-        actualArrival: { at: '2027-05-03T11:40:00Z', timeZone: 'Europe/Budapest' },
+        actualArrival: {
+          at: asInstant('2027-05-03T11:40:00Z'),
+          timeZone: asTimeZoneId('Europe/Budapest'),
+        },
       },
     );
     expect(res.status).toBe(201);
@@ -1723,10 +1736,10 @@ describe('actuals routes', () => {
     expect(created).toMatchObject({
       differentOperator: 'Other Rail',
       differentServiceName: 'OR 9',
-      differentDepartsAt: '2027-05-03T09:00:00Z',
-      differentDepartsTz: 'Europe/Vienna',
-      differentArrivesAt: '2027-05-03T11:30:00Z',
-      differentArrivesTz: 'Europe/Budapest',
+      differentDepartsAt: asInstant('2027-05-03T09:00:00Z'),
+      differentDepartsTz: asTimeZoneId('Europe/Vienna'),
+      differentArrivesAt: asInstant('2027-05-03T11:30:00Z'),
+      differentArrivesTz: asTimeZoneId('Europe/Budapest'),
     });
     const segRes = await authCall(
       ctx.app,
@@ -1749,7 +1762,10 @@ describe('actuals routes', () => {
       `/api/v1/trips/${ctx.tripId}/actuals/place-visited`,
       {
         placeId: ctx.placeId,
-        happenedAt: { at: '2027-05-02T12:00:00Z', timeZone: 'Europe/Vienna' },
+        happenedAt: {
+          at: asInstant('2027-05-02T12:00:00Z'),
+          timeZone: asTimeZoneId('Europe/Vienna'),
+        },
         rating: 4,
         note: 'Good museum',
       },
@@ -1767,7 +1783,7 @@ describe('actuals routes', () => {
       linkedId: ctx.placeId,
       rating: 4,
       note: 'Good museum',
-      happenedAtTz: 'Europe/Vienna',
+      happenedAtTz: asTimeZoneId('Europe/Vienna'),
     });
 
     const badRating = await authCall(
@@ -1794,12 +1810,12 @@ describe('actuals routes', () => {
     expect(badPlace.status).toBe(400);
   });
 
-  it('creates a spent cost for a day spend, counts it in the budget, and undo reverses both', async () => {
+  it('records day spend as a spent cost and undoes both', async () => {
     const ctx = await setupActualTrip();
     await setEurRate(ctx);
 
     const res = await postDaySpend(ctx, {
-      date: '2027-05-03',
+      date: asLocalDate('2027-05-03'),
       stopId: ctx.viennaId,
       amount: { amountMinor: 2500, currency: 'EUR' },
       note: 'Lunch and tickets',
@@ -1809,7 +1825,7 @@ describe('actuals routes', () => {
       res,
     );
     expect(created.type).toBe('day_spend');
-    expect(created.happenedAtTz).toBe('Europe/Budapest');
+    expect(created.happenedAtTz).toBe(asTimeZoneId('Europe/Budapest'));
 
     const costRes = await authCall(
       ctx.app,
@@ -1867,7 +1883,7 @@ describe('actuals routes', () => {
     const ctx = await setupActualTrip();
     await setEurRate(ctx);
     const res = await postDaySpend(ctx, {
-      date: '2027-05-03',
+      date: asLocalDate('2027-05-03'),
       stopId: ctx.viennaId,
       amount: { amountMinor: 1000, currency: 'EUR' },
       category: 'food',
@@ -1947,7 +1963,7 @@ describe('full trip on the seeded fixture', () => {
       body: { email: 'test@example.com', password: PASSWORD, name: 'Test User' },
     });
     await seedTestData(db, seededUser.user.id);
-    const fixedClock = makeClock('2027-05-02T10:00:00Z');
+    const fixedClock = makeClock(asInstant('2027-05-02T10:00:00Z'));
     app = makeApp(db, fixedClock);
     const result = await login(app, 'test@example.com');
     expect(result.res.status).toBe(200);
@@ -1974,11 +1990,11 @@ describe('full trip on the seeded fixture', () => {
       passUsage: { daysUsed: number; travelDays: { date: string }[] };
       pass: { travelDays: number } | null;
     }>(fullRes);
-    expect(full.today).toBe('2027-05-02');
+    expect(full.today).toBe(asLocalDate('2027-05-02'));
     expect(full.pass?.travelDays).toBe(7);
     expect(full.stops).toHaveLength(4);
-    expect(full.stops[0]?.arrivalDate).toBe('2027-05-01');
-    expect(full.stops[0]?.departureDate).toBe('2027-05-03');
+    expect(full.stops[0]?.arrivalDate).toBe(asLocalDate('2027-05-01'));
+    expect(full.stops[0]?.departureDate).toBe(asLocalDate('2027-05-03'));
     expect(full.legs).toHaveLength(3);
     expect(full.legs[0]?.segments).toHaveLength(1);
     expect(full.stays).toEqual([]);
@@ -1986,9 +2002,9 @@ describe('full trip on the seeded fixture', () => {
     expect(full.costs).toEqual([]);
     expect(full.passUsage.daysUsed).toBe(3);
     expect(full.passUsage.travelDays.map((day) => day.date)).toEqual([
-      '2027-05-03',
-      '2027-05-04',
-      '2027-05-06',
+      asLocalDate('2027-05-03'),
+      asLocalDate('2027-05-04'),
+      asLocalDate('2027-05-06'),
     ]);
     expect(full.budget.totals.pool).toBe(150000);
     expect(full.budget.stops).toHaveLength(4);
@@ -2057,7 +2073,7 @@ describe('routing routes', () => {
       name: 'Budapest-Keleti',
       lat: 47.50042,
       lon: 19.084618,
-      timeZone: 'Europe/Budapest',
+      timeZone: asTimeZoneId('Europe/Budapest'),
     };
     const fromStation = {
       ...station,
@@ -2080,8 +2096,14 @@ describe('routing routes', () => {
           serviceName: 'TR 1',
           from: fromStation,
           to: toStation,
-          departs: { at: '2027-05-18T05:10:00Z', timeZone: 'Europe/Budapest' },
-          arrives: { at: '2027-05-18T07:10:00Z', timeZone: 'Europe/Budapest' },
+          departs: {
+            at: asInstant('2027-05-18T05:10:00Z'),
+            timeZone: asTimeZoneId('Europe/Budapest'),
+          },
+          arrives: {
+            at: asInstant('2027-05-18T07:10:00Z'),
+            timeZone: asTimeZoneId('Europe/Budapest'),
+          },
           geometry: { encoded: 'abc', precision: 6 },
         },
       ],
@@ -2128,7 +2150,7 @@ describe('routing routes', () => {
       routingApp,
       cookie,
       'GET',
-      `/api/v1/routing/journeys?from=from-station&to=to-station&departAfter=${encodeURIComponent('2027-05-18T05:00:00Z')}`,
+      `/api/v1/routing/journeys?from=from-station&to=to-station&departAfter=${encodeURIComponent(asInstant('2027-05-18T05:00:00Z'))}`,
     );
     expect(limitRes.status).toBe(429);
     expect(await json<ErrorBody>(limitRes)).toMatchObject({
@@ -2139,16 +2161,46 @@ describe('routing routes', () => {
       routingApp,
       cookie,
       'GET',
-      `/api/v1/routing/journeys?from=from-station&to=to-station&departAfter=${encodeURIComponent('2027-05-18T05:00:00Z')}&maxResults=3`,
+      `/api/v1/routing/journeys?from=from-station&to=to-station&departAfter=${encodeURIComponent(asInstant('2027-05-18T05:00:00Z'))}&maxResults=3`,
     );
+    const fromPlace = {
+      id: 'from-station',
+      name: 'from-station',
+      lat: 0,
+      lon: 0,
+      timeZone: asTimeZoneId('UTC'),
+    };
+    const toPlace = {
+      id: 'to-station',
+      name: 'to-station',
+      lat: 0,
+      lon: 0,
+      timeZone: asTimeZoneId('UTC'),
+    };
+    const departAfter = asInstant('2027-05-18T05:00:00Z');
     expect(journeysRes.status).toBe(200);
     expect(searchJourneys).toHaveBeenLastCalledWith({
-      from: { id: 'from-station', name: 'from-station', lat: 0, lon: 0, timeZone: 'UTC' },
-      to: { id: 'to-station', name: 'to-station', lat: 0, lon: 0, timeZone: 'UTC' },
-      departAfter: '2027-05-18T05:00:00Z',
+      from: fromPlace,
+      to: toPlace,
+      departAfter,
       maxResults: 3,
+      trainsOnly: true,
     });
     expect(await json<unknown[]>(journeysRes)).toEqual([option]);
+
+    const allModesRes = await authCall(
+      routingApp,
+      cookie,
+      'GET',
+      `/api/v1/routing/journeys?from=from-station&to=to-station&departAfter=${encodeURIComponent(departAfter)}&trainsOnly=false`,
+    );
+    expect(allModesRes.status).toBe(200);
+    expect(searchJourneys).toHaveBeenLastCalledWith({
+      from: fromPlace,
+      to: toPlace,
+      departAfter,
+      trainsOnly: false,
+    });
   });
 });
 
@@ -2156,7 +2208,7 @@ describe('replace leg segments', () => {
   async function makeLegWithOriginal(cookie: string, emailSuffix: string) {
     const tripRes = await authCall(app, cookie, 'POST', '/api/v1/trips', {
       name: `Replace ${emailSuffix}`,
-      startDate: '2027-05-01',
+      startDate: asLocalDate('2027-05-01'),
       budgetTotalMinor: 100000,
     });
     const trip = await json<IdRow>(tripRes);
@@ -2167,7 +2219,7 @@ describe('replace leg segments', () => {
         country: 'AT',
         lat: 48.2,
         lon: 16.37,
-        timeZone: 'Europe/Vienna',
+        timeZone: asTimeZoneId('Europe/Vienna'),
         nights: 1,
       }),
     );
@@ -2178,7 +2230,7 @@ describe('replace leg segments', () => {
         country: 'HU',
         lat: 47.5,
         lon: 19.04,
-        timeZone: 'Europe/Budapest',
+        timeZone: asTimeZoneId('Europe/Budapest'),
         nights: 1,
       }),
     );

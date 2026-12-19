@@ -1,15 +1,5 @@
 import { changeLog, nowInstant } from '@interrail/db';
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  getTableColumns,
-  getTableName,
-  isNull,
-  sql,
-  type SQL,
-} from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { appendChangeLog, runUndoChangeSet, softDeleteRow } from './changeSet.js';
 import type { ChangeSetTx, ServiceContext } from './context.js';
@@ -38,42 +28,43 @@ function isProtectedColumn(key: string): boolean {
   );
 }
 
-function columnAssignments(table: OwnedTable, before: Record<string, unknown>): SQL[] {
+function columnPatch(
+  table: OwnedTable,
+  before: Record<string, unknown>,
+  clearDeleted: boolean,
+): Record<string, unknown> {
   const columns: Record<string, PgColumn> = getTableColumns(table);
-  const assignments: SQL[] = [];
+  const patch: Record<string, unknown> = {};
   for (const key of Object.keys(columns)) {
     if (isProtectedColumn(key) || !(key in before)) {
       continue;
     }
-    const column = columns[key];
-    if (column === undefined) {
-      continue;
+    if (columns[key] !== undefined) {
+      patch[key] = before[key];
     }
-    assignments.push(sql`${sql.identifier(column.name)} = ${sql.param(before[key], column)}`);
   }
   const now = nowInstant();
-  assignments.push(sql`${sql.identifier('updated_at')} = ${now}`);
-  assignments.push(sql`${sql.identifier('version')} = version + 1`);
-  return assignments;
+  patch.updatedAt = now;
+  patch.version = sql`${table.version} + 1`;
+  if (clearDeleted) {
+    patch.deletedAt = null;
+  }
+  return patch;
 }
 
-async function writeRawUpdate(
+async function writeUndoUpdate(
   tx: ChangeSetTx,
   table: OwnedTable,
   id: string,
   before: Record<string, unknown>,
   clearDeleted: boolean,
 ): Promise<void> {
-  const assignments = columnAssignments(table, before);
-  if (clearDeleted) {
-    assignments.push(sql`${sql.identifier('deleted_at')} = null`);
-  }
-  await tx.db.execute(
-    sql`update ${sql.identifier(getTableName(table))} set ${sql.join(
-      assignments,
-      sql`, `,
-    )} where ${sql.identifier('id')} = ${id} and ${sql.identifier('owner_id')} = ${tx.ownerId}`,
-  );
+  const patch = columnPatch(table, before, clearDeleted);
+  // Undo restores arbitrary snapshot columns, so the patch is built at runtime.
+  await tx.db
+    .update(table)
+    .set(patch)
+    .where(and(eq(table.id, id), eq(table.ownerId, tx.ownerId)));
 }
 
 async function reverseEntry(tx: ChangeSetTx, entry: ChangeLogRow): Promise<void> {
@@ -90,7 +81,7 @@ async function reverseEntry(tx: ChangeSetTx, entry: ChangeLogRow): Promise<void>
     throw new ValidationError('Cannot undo: row is missing');
   }
   const wasDeleted = typeof entry.afterJson.deletedAt === 'string';
-  await writeRawUpdate(tx, table, entry.entityId, entry.beforeJson, wasDeleted);
+  await writeUndoUpdate(tx, table, entry.entityId, entry.beforeJson, wasDeleted);
   const updated = await selectOwnedRow(tx.db, table, tx.ownerId, entry.entityId, true);
   if (updated === null) {
     throw new Error('Row missing after undo update');

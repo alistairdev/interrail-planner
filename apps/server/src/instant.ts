@@ -1,4 +1,4 @@
-import type { InstantString } from '@interrail/core';
+import { asInstant, type Instant } from '@interrail/core';
 
 const PG_TIMESTAMP_PATTERN =
   /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(\.\d+)?(?:([+-])(\d{2})(?::?(\d{2}))?)?$/;
@@ -43,9 +43,9 @@ function isIsoInstant(value: string): boolean {
   return ISO_INSTANT_PATTERN.test(value);
 }
 
-export function normalizeInstant(value: string): InstantString {
+export function normalizeInstant(value: string): Instant {
   if (isIsoInstant(value)) {
-    return value;
+    return asInstant(value);
   }
   const match = PG_TIMESTAMP_PATTERN.exec(value);
   if (match === null) {
@@ -70,9 +70,11 @@ export function normalizeInstant(value: string): InstantString {
   const utcHour = Math.floor(minuteOfDay / 60);
   const utcMinute = minuteOfDay % 60;
   const civil = civilFromDays(utcDays);
-  return `${pad(civil.year, 4)}-${pad(civil.month)}-${pad(civil.day)}T${pad(utcHour)}:${pad(
-    utcMinute,
-  )}:${pad(second)}${fraction}Z`;
+  return asInstant(
+    `${pad(civil.year, 4)}-${pad(civil.month)}-${pad(civil.day)}T${pad(utcHour)}:${pad(
+      utcMinute,
+    )}:${pad(second)}${fraction}Z`,
+  );
 }
 
 function isDateLike(value: unknown): value is { toISOString(): string } {

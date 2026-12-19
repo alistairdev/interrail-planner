@@ -1,4 +1,9 @@
-import { zonedInstantFromLocal, type ZonedInstant } from '@interrail/core';
+import {
+  asLocalTime,
+  asTimeZoneId,
+  zonedInstantFromLocal,
+  type ZonedInstant,
+} from '@interrail/core';
 import { actual, cost, leg, segment } from '@interrail/db';
 
 type Actual = typeof actual.$inferSelect;
@@ -48,7 +53,7 @@ function plannedDeparture(row: typeof segment.$inferSelect): ZonedInstant | null
   if (row.departsAt === null || row.departsTz === null) {
     return null;
   }
-  return { at: normalizeInstant(row.departsAt), timeZone: row.departsTz };
+  return { at: normalizeInstant(row.departsAt), timeZone: asTimeZoneId(row.departsTz) };
 }
 
 export async function createSegmentTaken(
@@ -67,7 +72,7 @@ export async function createSegmentTaken(
     parsed.differentTrain?.departs ??
     plannedDeparture(segmentRow) ?? {
       at: normalizeInstant(ctx.clock.now()),
-      timeZone: 'UTC',
+      timeZone: asTimeZoneId('UTC'),
     };
   const values: InsertRow<typeof actual> = {
     ...baseActual(tripId, 'segment_taken', parsed.segmentId),
@@ -97,7 +102,7 @@ export async function createPlaceVisited(
   await assertPhotoFile(ctx, parsed.photoFileId);
   const happenedAt = parsed.happenedAt ?? {
     at: normalizeInstant(ctx.clock.now()),
-    timeZone: placeRow.timeZone ?? 'UTC',
+    timeZone: placeRow.timeZone === null ? asTimeZoneId('UTC') : asTimeZoneId(placeRow.timeZone),
   };
   const values: InsertRow<typeof actual> = {
     ...baseActual(tripId, 'place_visited', parsed.placeId),
@@ -118,7 +123,11 @@ export async function createDaySpend(
   const parsed = parseInput(createDaySpendSchema, input);
   await assertCanAccessTrip(ctx, tripId);
   const stopRow = await assertStopInTrip(ctx, tripId, parsed.stopId);
-  const happenedAt = zonedInstantFromLocal(parsed.date, '12:00', stopRow.timeZone);
+  const happenedAt = zonedInstantFromLocal(
+    parsed.date,
+    asLocalTime('12:00'),
+    asTimeZoneId(stopRow.timeZone),
+  );
   const resolved = await resolveCostRate(ctx, {
     currency: parsed.amount.currency,
     rate: parsed.rate,

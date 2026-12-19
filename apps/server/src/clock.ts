@@ -1,8 +1,8 @@
-import type { InstantString } from '@interrail/core';
+import { asInstant, type Instant } from '@interrail/core';
 import { nowInstant } from '@interrail/db';
 
 export interface Clock {
-  now(): InstantString;
+  now(): Instant;
 }
 
-export const systemClock: Clock = { now: nowInstant };
+export const systemClock: Clock = { now: () => asInstant(nowInstant()) };

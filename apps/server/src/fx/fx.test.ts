@@ -1,3 +1,4 @@
+import { asInstant, asLocalDate, type Instant, type LocalDate } from '@interrail/core';
 import { createDb, fxRates, runMigrations, type Database } from '@interrail/db';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,11 +13,11 @@ import {
 } from './index.js';
 
 interface MutableClock {
-  now(): string;
+  now(): Instant;
 }
 
 function fixedClock(instant: string): MutableClock {
-  return { now: () => instant };
+  return { now: () => asInstant(instant) };
 }
 
 async function makeDb(): Promise<Database> {
@@ -32,12 +33,14 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function rateItem(quote: string, rate: number, date = '2027-05-01') {
+function rateItem(quote: string, rate: number, date = asLocalDate('2027-05-01')) {
   return { date, base: 'GBP', quote, rate };
 }
 
 function okFetch() {
-  return vi.fn<FxFetch>().mockResolvedValue(jsonResponse([rateItem('EUR', 1.2, '2027-05-01')]));
+  return vi
+    .fn<FxFetch>()
+    .mockResolvedValue(jsonResponse([rateItem('EUR', 1.2, asLocalDate('2027-05-01'))]));
 }
 
 async function insertRate(
@@ -48,9 +51,9 @@ async function insertRate(
 }
 
 describe('fetchLatestRates', () => {
-  it('stores returned rates and upserts without duplicating on a second same-day fetch', async () => {
+  it('stores rates and upserts a second same-day fetch', async () => {
     const db = await makeDb();
-    const clock = fixedClock('2027-05-01T10:00:00Z');
+    const clock = fixedClock(asInstant('2027-05-01T10:00:00Z'));
     const fetchFn = vi
       .fn<FxFetch>()
       .mockResolvedValue(jsonResponse([rateItem('EUR', 1.2), rateItem('RSD', 140.72)]));
@@ -64,7 +67,7 @@ describe('fetchLatestRates', () => {
     const first = await db.select().from(fxRates);
     expect(first).toHaveLength(2);
     expect(first.find((row) => row.currency === 'EUR')).toMatchObject({
-      date: '2027-05-01',
+      date: asLocalDate('2027-05-01'),
       base: 'GBP',
       rate: '1.2',
       source: 'frankfurter',
@@ -79,11 +82,11 @@ describe('fetchLatestRates', () => {
     expect(second.find((row) => row.currency === 'EUR')?.rate).toBe('1.3');
   });
 
-  it('stores nothing on network, status, JSON or shape failures and keeps the old rate', async () => {
+  it('keeps the old rate on network, status, JSON and shape failures', async () => {
     const db = await makeDb();
-    const clock = fixedClock('2027-05-02T10:00:00Z');
+    const clock = fixedClock(asInstant('2027-05-02T10:00:00Z'));
     await insertRate(db, {
-      date: '2027-05-01',
+      date: asLocalDate('2027-05-01'),
       currency: 'EUR',
       rate: '1.2',
       source: 'frankfurter',
@@ -113,9 +116,9 @@ describe('fetchLatestRates', () => {
       const rows = await db.select().from(fxRates);
       expect(rows).toHaveLength(1);
       expect(rows[0]?.rate).toBe('1.2');
-      expect(await resolveRate(db, 'EUR', '2027-05-02')).toEqual({
+      expect(await resolveRate(db, 'EUR', asLocalDate('2027-05-02'))).toEqual({
         rate: 1.2,
-        rateDate: '2027-05-01',
+        rateDate: asLocalDate('2027-05-01'),
         rateSource: 'frankfurter',
       });
     }
@@ -123,9 +126,9 @@ describe('fetchLatestRates', () => {
 
   it('never overwrites a manual row', async () => {
     const db = await makeDb();
-    const clock = fixedClock('2027-05-01T10:00:00Z');
+    const clock = fixedClock(asInstant('2027-05-01T10:00:00Z'));
     await insertRate(db, {
-      date: '2027-05-01',
+      date: asLocalDate('2027-05-01'),
       currency: 'EUR',
       rate: '1.1111',
       source: 'manual',
@@ -148,57 +151,59 @@ describe('fetchLatestRates', () => {
 describe('resolveRate', () => {
   it('returns 1 for GBP and null when nothing is stored', async () => {
     const db = await makeDb();
-    expect(await resolveRate(db, 'GBP', '2027-05-02')).toEqual({
+    expect(await resolveRate(db, 'GBP', asLocalDate('2027-05-02'))).toEqual({
       rate: 1,
-      rateDate: '2027-05-02',
+      rateDate: asLocalDate('2027-05-02'),
       rateSource: 'frankfurter',
     });
-    expect(await resolveRate(db, 'RSD', '2027-05-02')).toBeNull();
+    expect(await resolveRate(db, 'RSD', asLocalDate('2027-05-02'))).toBeNull();
   });
 
   it('uses the most recent row on or before the date and derives BAM from EUR', async () => {
     const db = await makeDb();
     await insertRate(db, {
-      date: '2027-04-30',
+      date: asLocalDate('2027-04-30'),
       currency: 'EUR',
       rate: '1.1',
       source: 'frankfurter',
     });
     await insertRate(db, {
-      date: '2027-05-01',
+      date: asLocalDate('2027-05-01'),
       currency: 'EUR',
       rate: '1.2',
       source: 'manual',
     });
     await insertRate(db, {
-      date: '2027-05-05',
+      date: asLocalDate('2027-05-05'),
       currency: 'EUR',
       rate: '1.5',
       source: 'frankfurter',
     });
 
-    expect(await resolveRate(db, 'BAM', '2027-05-02')).toEqual({
+    expect(await resolveRate(db, 'BAM', asLocalDate('2027-05-02'))).toEqual({
       rate: 1.2 * BAM_PER_EUR,
-      rateDate: '2027-05-01',
+      rateDate: asLocalDate('2027-05-01'),
       rateSource: 'frankfurter',
     });
 
     await insertRate(db, {
-      date: '2027-05-01',
+      date: asLocalDate('2027-05-01'),
       currency: 'BAM',
       rate: '2.34',
       source: 'manual',
     });
-    expect(await resolveRate(db, 'BAM', '2027-05-02')).toEqual({
+    expect(await resolveRate(db, 'BAM', asLocalDate('2027-05-02'))).toEqual({
       rate: 2.34,
-      rateDate: '2027-05-01',
+      rateDate: asLocalDate('2027-05-01'),
       rateSource: 'manual',
     });
   });
 
   it('rejects an invalid date', async () => {
     const db = await makeDb();
-    await expect(resolveRate(db, 'EUR', 'not-a-date')).rejects.toThrow(/Invalid rate date/);
+    await expect(resolveRate(db, 'EUR', 'not-a-date' as LocalDate)).rejects.toThrow(
+      /Invalid rate date/,
+    );
   });
 });
 
@@ -208,7 +213,7 @@ describe('startFxJob', () => {
     const fetchFn = vi.fn<FxFetch>();
     const handle = await startFxJob({
       db,
-      clock: fixedClock('2027-05-01T10:00:00Z'),
+      clock: fixedClock(asInstant('2027-05-01T10:00:00Z')),
       fetchFn,
       fxFetch: 'off',
     });
@@ -219,7 +224,7 @@ describe('startFxJob', () => {
 
   it('fetches at startup only when today has no frankfurter row', async () => {
     const db = await makeDb();
-    const clock = fixedClock('2027-05-01T10:00:00Z');
+    const clock = fixedClock(asInstant('2027-05-01T10:00:00Z'));
     const fetchFn = okFetch();
     const log = vi.fn<(message: string) => void>();
 
@@ -240,7 +245,7 @@ describe('startFxJob', () => {
 
     const handle = await startFxJob({
       db,
-      clock: fixedClock('2027-05-01T10:00:00Z'),
+      clock: fixedClock(asInstant('2027-05-01T10:00:00Z')),
       fetchFn,
       log,
     });
@@ -250,7 +255,7 @@ describe('startFxJob', () => {
 
   it('runs every 24 hours on an unref timer', async () => {
     const db = await makeDb();
-    const clock = fixedClock('2027-05-01T10:00:00Z');
+    const clock = fixedClock(asInstant('2027-05-01T10:00:00Z'));
     const fetchFn = okFetch();
     vi.useFakeTimers();
     try {
@@ -272,7 +277,7 @@ describe('startFxJob', () => {
   it('reads the stored frankfurter row for the London date', async () => {
     const db = await makeDb();
     await insertRate(db, {
-      date: '2027-05-02',
+      date: asLocalDate('2027-05-02'),
       currency: 'EUR',
       rate: '1.2',
       source: 'frankfurter',
@@ -280,12 +285,19 @@ describe('startFxJob', () => {
     const fetchFn = vi.fn<FxFetch>();
     const handle = await startFxJob({
       db,
-      clock: fixedClock('2027-05-01T23:30:00Z'),
+      clock: fixedClock(asInstant('2027-05-01T23:30:00Z')),
       fetchFn,
       log: () => undefined,
     });
     expect(fetchFn).not.toHaveBeenCalled();
     handle.stop();
-    expect((await db.select().from(fxRates).where(eq(fxRates.date, '2027-05-02'))).length).toBe(1);
+    expect(
+      (
+        await db
+          .select()
+          .from(fxRates)
+          .where(eq(fxRates.date, asLocalDate('2027-05-02')))
+      ).length,
+    ).toBe(1);
   });
 });
