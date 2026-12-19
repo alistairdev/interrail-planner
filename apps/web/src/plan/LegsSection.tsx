@@ -575,7 +575,6 @@ function LegCard({
       {pickedOption !== null && (
         <LookupDraftForm
           key={pickedOption.id}
-          tripId={tripId}
           leg={leg}
           option={pickedOption}
           runAction={runAction}

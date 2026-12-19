@@ -120,6 +120,7 @@ describe('ApiDataSource', () => {
     await source.deleteLeg(TRIP_ID, LEG_ID);
     await source.deleteLeg(TRIP_ID, LEG_ID, true);
     await source.createSegment(TRIP_ID, LEG_ID, segment);
+    await source.replaceSegments(LEG_ID, [{ fromStation: 'A', toStation: 'B' }]);
     await source.updateSegment(TRIP_ID, LEG_ID, SEGMENT_ID, { operator: 'Rail', version: 1 });
     await source.deleteSegment(TRIP_ID, LEG_ID, SEGMENT_ID);
     await source.createReservation(TRIP_ID, LEG_ID, SEGMENT_ID, reservation);
@@ -145,11 +146,12 @@ describe('ApiDataSource', () => {
     await source.createPlanItem(TRIP_ID, STOP_ID, planItem);
     await source.deletePlanItem(TRIP_ID, STOP_ID, PLAN_ITEM_ID);
 
-    expect(fetchMock).toHaveBeenCalledTimes(37);
+    expect(fetchMock).toHaveBeenCalledTimes(38);
     const urls = calledUrls(fetchMock);
     expect(urls.some((url) => url.includes('/export.pdf'))).toBe(false);
     expect(urls.some((url) => url.includes('confirm=true'))).toBe(true);
     expect(urls.some((url) => url.endsWith('/api/v1/trips'))).toBe(true);
+    expect(urls.some((url) => url.endsWith(`/api/v1/legs/${LEG_ID}/segments`))).toBe(true);
   });
 
   it('throws ApiError with side effects when the API returns a locked conflict', async () => {
@@ -189,7 +191,7 @@ describe('ApiDataSource routing', () => {
     const source = new ApiDataSource();
 
     await source.getRoutingStatus();
-    await source.searchStations('Budapest');
+    await source.searchStations('Budapest', { lat: 47.5, lon: 19.04 });
     await source.searchJourneys({
       from: STOP_ID,
       to: LEG_ID,
@@ -199,7 +201,10 @@ describe('ApiDataSource routing', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     const urls = calledUrls(fetchMock);
     expect(urls[0]).toContain('/api/v1/routing/status');
-    expect(urls[1]).toContain('/api/v1/routing/stations?q=Budapest');
+    expect(urls[1]).toContain('/api/v1/routing/stations?');
+    expect(urls[1]).toContain('q=Budapest');
+    expect(urls[1]).toContain('nearLat=47.5');
+    expect(urls[1]).toContain('nearLon=19.04');
     expect(urls[2]).toContain('/api/v1/routing/journeys?');
     expect(urls[2]).toContain('from=');
     expect(urls[2]).toContain('departAfter=2027-05-18T05%3A00%3A00Z');

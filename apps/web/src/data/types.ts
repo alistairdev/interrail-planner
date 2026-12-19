@@ -69,6 +69,13 @@ export type ReservationRecord = SegmentRecord['reservations'][number];
 export type StayRecord = FullPlan['stays'][number];
 export type PlanItemRecord = FullPlan['planItems'][number];
 
+export interface NearPoint {
+  lat: number;
+  lon: number;
+}
+
+export type ReplaceSegmentInput = Omit<NewSegmentInput, 'position'>;
+
 export interface SearchJourneysInput {
   from: string;
   to: string;
@@ -233,6 +240,7 @@ export interface DataSource {
   createPlanItem(tripId: string, stopId: string, input: NewPlanItemInput): Promise<PlanItem>;
   deletePlanItem(tripId: string, stopId: string, planItemId: string): Promise<PlanItem>;
   getRoutingStatus(): Promise<RoutingStatus>;
-  searchStations(query: string): Promise<RoutingStation[]>;
+  searchStations(query: string, near?: NearPoint): Promise<RoutingStation[]>;
   searchJourneys(input: SearchJourneysInput): Promise<JourneyOption[]>;
+  replaceSegments(legId: string, segments: ReplaceSegmentInput[]): Promise<Segment[]>;
 }

@@ -32,6 +32,7 @@ import {
   healthSchema,
   journeyOptionResponse,
   jsonResponse,
+  legIdParams,
   legParams,
   legResponse,
   mergePlaceBody,
@@ -42,6 +43,7 @@ import {
   placeResponse,
   placeWithLinksResponse,
   planItemResponse,
+  replaceSegmentsBody,
   reservationResponse,
   routingErrorResponses,
   routingJourneysQuery,
@@ -126,6 +128,7 @@ import {
   listTrips,
   mergePlaces,
   moveStop,
+  replaceSegments,
   setCostActual,
   undoLatest,
   updateCost,
@@ -659,6 +662,19 @@ const updateSegmentRoute = createRoute({
     body: { content: { 'application/json': { schema: updateSegmentBody } }, required: true },
   },
   responses: { 200: okResponse(segmentResponse), ...errorResponses },
+});
+
+const replaceSegmentsRoute = createRoute({
+  method: 'put',
+  path: '/api/v1/legs/{legId}/segments',
+  tags: ['segments'],
+  middleware: [requireAuth],
+  request: {
+    params: legIdParams,
+    query: confirmQuery,
+    body: { content: { 'application/json': { schema: replaceSegmentsBody } }, required: true },
+  },
+  responses: { 200: okResponse(z.array(segmentResponse)), ...errorResponses },
 });
 
 const deleteSegmentRoute = createRoute({
@@ -1324,6 +1340,18 @@ export function createApiApp(deps: ApiDeps) {
         200,
       );
     })
+    .openapi(replaceSegmentsRoute, async (c) => {
+      const { legId } = c.req.valid('param');
+      const body = c.req.valid('json');
+      const current = await getLeg(c.var.serviceContext, legId);
+      const updated = await runLockable(c, {
+        locked: current.status === 'booked',
+        tripId: current.tripId,
+        stay: null,
+        mutate: (ctx) => replaceSegments(ctx, legId, body),
+      });
+      return c.json(responseBody(z.array(segmentResponse), updated), 200);
+    })
     .openapi(deleteSegmentRoute, async (c) => {
       const { tripId, legId, segmentId } = c.req.valid('param');
       await requireSegmentInLeg(c.var.serviceContext, tripId, legId, segmentId);
@@ -1631,7 +1659,12 @@ export function createApiApp(deps: ApiDeps) {
       if (routingProvider === null) {
         throw new RoutingOffError();
       }
-      const stations = await routingProvider.searchStations(c.req.valid('query').q);
+      const query = c.req.valid('query');
+      const near =
+        query.nearLat === undefined || query.nearLon === undefined
+          ? undefined
+          : { lat: query.nearLat, lon: query.nearLon };
+      const stations = await routingProvider.searchStations(query.q, near);
       return c.json(responseBody(z.array(stationResponse), stations), 200);
     })
     .openapi(routingJourneysRoute, async (c) => {

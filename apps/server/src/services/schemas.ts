@@ -187,6 +187,20 @@ const segmentFields = {
 };
 
 export const segmentInputObject = z.object({ id: optionalId, ...segmentFields });
+export const replaceSegmentsSchema = z.object({
+  segments: z.array(
+    segmentInputObject
+      .omit({ id: true, legId: true, position: true })
+      .refine(
+        (value) => pairIsSet(value.departsAt, value.departsTz),
+        'Departure instant and time zone must be set together',
+      )
+      .refine(
+        (value) => pairIsSet(value.arrivesAt, value.arrivesTz),
+        'Arrival instant and time zone must be set together',
+      ),
+  ),
+});
 export const createSegmentSchema = segmentInputObject
   .refine(
     (value) => pairIsSet(value.departsAt, value.departsTz),

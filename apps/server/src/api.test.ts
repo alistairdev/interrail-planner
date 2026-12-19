@@ -1602,10 +1602,10 @@ describe('routing routes', () => {
       routingApp,
       cookie,
       'GET',
-      '/api/v1/routing/stations?q=Budapest',
+      '/api/v1/routing/stations?q=Budapest&nearLat=47.5&nearLon=19.04',
     );
     expect(stationsRes.status).toBe(200);
-    expect(searchStations).toHaveBeenCalledWith('Budapest');
+    expect(searchStations).toHaveBeenCalledWith('Budapest', { lat: 47.5, lon: 19.04 });
     expect(await json<unknown[]>(stationsRes)).toEqual([station]);
 
     const limitRes = await authCall(
@@ -1633,5 +1633,122 @@ describe('routing routes', () => {
       maxResults: 3,
     });
     expect(await json<unknown[]>(journeysRes)).toEqual([option]);
+  });
+});
+
+describe('replace leg segments', () => {
+  async function makeLegWithOriginal(cookie: string, emailSuffix: string) {
+    const tripRes = await authCall(app, cookie, 'POST', '/api/v1/trips', {
+      name: `Replace ${emailSuffix}`,
+      startDate: '2027-05-01',
+      budgetTotalMinor: 100000,
+    });
+    const trip = await json<IdRow>(tripRes);
+    const stopA = await json<IdRow>(
+      await authCall(app, cookie, 'POST', `/api/v1/trips/${trip.id}/stops`, {
+        position: 0,
+        city: 'Vienna',
+        country: 'AT',
+        lat: 48.2,
+        lon: 16.37,
+        timeZone: 'Europe/Vienna',
+        nights: 1,
+      }),
+    );
+    const stopB = await json<IdRow>(
+      await authCall(app, cookie, 'POST', `/api/v1/trips/${trip.id}/stops`, {
+        position: 1,
+        city: 'Budapest',
+        country: 'HU',
+        lat: 47.5,
+        lon: 19.04,
+        timeZone: 'Europe/Budapest',
+        nights: 1,
+      }),
+    );
+    const leg = await json<IdRow & { version: number }>(
+      await authCall(app, cookie, 'POST', `/api/v1/trips/${trip.id}/legs`, {
+        fromStopId: stopA.id,
+        toStopId: stopB.id,
+      }),
+    );
+    await authCall(app, cookie, 'POST', `/api/v1/trips/${trip.id}/legs/${leg.id}/segments`, {
+      position: 0,
+      fromStation: 'Original A',
+      toStation: 'Original B',
+      usesPass: true,
+    });
+    return { tripId: trip.id, legId: leg.id, legVersion: leg.version };
+  }
+
+  const replacementSegments = [
+    {
+      fromStation: 'New A',
+      toStation: 'New B',
+      operator: 'Test Rail',
+      usesPass: true,
+      source: 'lookup',
+    },
+    {
+      fromStation: 'New B',
+      toStation: 'New C',
+      usesPass: false,
+      source: 'lookup',
+    },
+  ];
+
+  it('replaces all segments in one change set and one undo restores the originals', async () => {
+    const { cookie } = await makeUser(app);
+    const { tripId, legId } = await makeLegWithOriginal(cookie, 'undo');
+
+    const replaceRes = await authCall(app, cookie, 'PUT', `/api/v1/legs/${legId}/segments`, {
+      segments: replacementSegments,
+    });
+    expect(replaceRes.status).toBe(200);
+    const replaced =
+      await json<{ position: number; fromStation: string; source: string }[]>(replaceRes);
+    expect(replaced.map((row) => [row.position, row.fromStation, row.source])).toEqual([
+      [0, 'New A', 'lookup'],
+      [1, 'New B', 'lookup'],
+    ]);
+
+    const afterReplace = await json<{ fromStation: string }[]>(
+      await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/legs/${legId}/segments`),
+    );
+    expect(afterReplace.map((row) => row.fromStation)).toEqual(['New A', 'New B']);
+
+    const undoRes = await authCall(app, cookie, 'POST', '/api/v1/undo');
+    expect(undoRes.status).toBe(200);
+    const restored = await json<{ fromStation: string; toStation: string }[]>(
+      await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/legs/${legId}/segments`),
+    );
+    expect(restored.map((row) => [row.fromStation, row.toStation])).toEqual([
+      ['Original A', 'Original B'],
+    ]);
+  });
+
+  it('requires confirm for a replacement on a booked leg', async () => {
+    const { cookie } = await makeUser(app);
+    const { tripId, legId, legVersion } = await makeLegWithOriginal(cookie, 'locked');
+    const bookRes = await authCall(app, cookie, 'PATCH', `/api/v1/trips/${tripId}/legs/${legId}`, {
+      status: 'booked',
+      version: legVersion,
+    });
+    expect(bookRes.status).toBe(200);
+
+    const blocked = await authCall(app, cookie, 'PUT', `/api/v1/legs/${legId}/segments`, {
+      segments: replacementSegments,
+    });
+    expect(blocked.status).toBe(409);
+    expect(await json<ErrorBody>(blocked)).toMatchObject({ error: { code: 'locked' } });
+
+    const confirmed = await authCall(
+      app,
+      cookie,
+      'PUT',
+      `/api/v1/legs/${legId}/segments?confirm=true`,
+      { segments: replacementSegments },
+    );
+    expect(confirmed.status).toBe(200);
   });
 });

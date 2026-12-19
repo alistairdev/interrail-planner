@@ -435,6 +435,10 @@ class FakeDataSource implements DataSource {
   searchJourneys() {
     return Promise.reject(new Error('not implemented'));
   }
+
+  replaceSegments() {
+    return Promise.reject(new Error('not implemented'));
+  }
 }
 
 function signedInAuth(): FakeAuth {

@@ -32,14 +32,13 @@ function draftsFromOption(option: JourneyOption): LookupDraft[] {
 }
 
 interface LookupDraftFormProps {
-  tripId: string;
   leg: LegRecord;
   option: JourneyOption;
   runAction: RunAction;
   onClose: () => void;
 }
 
-export function LookupDraftForm({ tripId, leg, option, runAction, onClose }: LookupDraftFormProps) {
+export function LookupDraftForm({ leg, option, runAction, onClose }: LookupDraftFormProps) {
   const dataSource = useDataSource();
   const [drafts, setDrafts] = useState<LookupDraft[]>(() => draftsFromOption(option));
   const [formError, setFormError] = useState<string | null>(null);
@@ -65,13 +64,10 @@ export function LookupDraftForm({ tripId, leg, option, runAction, onClose }: Loo
       setFormError(error instanceof Error ? error.message : 'Invalid segment');
       return;
     }
-    const result = await runAction(async () => {
-      for (const existing of leg.segments) {
-        await dataSource.deleteSegment(tripId, leg.id, existing.id);
-      }
-      for (const [index, entry] of payloads.entries()) {
-        await dataSource.createSegment(tripId, leg.id, {
-          position: index,
+    const result = await runAction(() =>
+      dataSource.replaceSegments(
+        leg.id,
+        payloads.map((entry) => ({
           ...entry.payload,
           fromLat: entry.item.fromLat,
           fromLon: entry.item.fromLon,
@@ -79,9 +75,9 @@ export function LookupDraftForm({ tripId, leg, option, runAction, onClose }: Loo
           toLon: entry.item.toLon,
           geometry: entry.item.geometry,
           source: 'lookup',
-        });
-      }
-    });
+        })),
+      ),
+    );
     if (result !== 'error') {
       onClose();
     }

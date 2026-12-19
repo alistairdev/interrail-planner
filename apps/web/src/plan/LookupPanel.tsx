@@ -5,6 +5,7 @@ import type {
   FullPlan,
   JourneyOption,
   LegRecord,
+  NearPoint,
   RoutingStation,
   RoutingStatus,
   StopRecord,
@@ -16,6 +17,7 @@ import { TextField } from './TextField';
 interface StationSearchFieldProps {
   label: string;
   initialText: string;
+  near: NearPoint;
   onSelect: (station: RoutingStation | null) => void;
 }
 
@@ -23,7 +25,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Station search failed';
 }
 
-function StationSearchField({ label, initialText, onSelect }: StationSearchFieldProps) {
+function StationSearchField({ label, initialText, near, onSelect }: StationSearchFieldProps) {
   const dataSource = useDataSource();
   const [text, setText] = useState(initialText);
   const [selectedName, setSelectedName] = useState<string | null>(null);
@@ -35,15 +37,27 @@ function StationSearchField({ label, initialText, onSelect }: StationSearchField
     if (query.length < 2 || (selectedName !== null && query === selectedName)) {
       return;
     }
+    const isInitial = selectedName === null && query === initialText;
     let cancelled = false;
-    const timer = setTimeout(() => {
+    const run = () => {
       dataSource
-        .searchStations(query)
+        .searchStations(query, { lat: near.lat, lon: near.lon })
         .then((stations) => {
-          if (!cancelled) {
-            setResults(stations);
-            setSearchError(null);
+          if (cancelled) {
+            return;
           }
+          if (isInitial) {
+            const best = stations[0];
+            if (best !== undefined) {
+              setSelectedName(best.name);
+              setText(best.name);
+              setResults([]);
+              onSelect(best);
+              return;
+            }
+          }
+          setResults(stations);
+          setSearchError(null);
         })
         .catch((error: unknown) => {
           if (!cancelled) {
@@ -51,12 +65,19 @@ function StationSearchField({ label, initialText, onSelect }: StationSearchField
             setSearchError(errorMessage(error));
           }
         });
-    }, 300);
+    };
+    if (isInitial) {
+      run();
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = setTimeout(run, 300);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [dataSource, onSelect, selectedName, text]);
+  }, [dataSource, initialText, near.lat, near.lon, onSelect, selectedName, text]);
 
   return (
     <div className="station-search-field">
@@ -186,9 +207,15 @@ export function LookupPanel({
         <StationSearchField
           label="From station"
           initialText={fromStop.city}
+          near={{ lat: fromStop.lat, lon: fromStop.lon }}
           onSelect={setFromStation}
         />
-        <StationSearchField label="To station" initialText={toStop.city} onSelect={setToStation} />
+        <StationSearchField
+          label="To station"
+          initialText={toStop.city}
+          near={{ lat: toStop.lat, lon: toStop.lon }}
+          onSelect={setToStation}
+        />
         <TextField
           label="Departure date"
           type="date"

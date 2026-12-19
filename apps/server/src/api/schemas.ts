@@ -35,6 +35,7 @@ import {
   instantSchema,
   localDateSchema,
   safeIntSchema,
+  replaceSegmentsSchema,
   segmentInputObject,
   stayInputObject,
   stayUpdateObject,
@@ -82,6 +83,8 @@ export const createLegBody = createLegSchema.omit({ tripId: true });
 export const updateLegBody = updateLegSchema.extend({ version: versionField });
 export const createSegmentBody = segmentInputObject.omit({ legId: true });
 export const updateSegmentBody = updateSegmentSchema.extend({ version: versionField });
+export const replaceSegmentsBody = replaceSegmentsSchema;
+export const legIdParams = z.object({ legId: idField });
 export const createReservationBody = createReservationSchema.omit({ segmentId: true });
 export const updateReservationBody = updateReservationSchema.extend({ version: versionField });
 export const createStayBody = stayInputObject.omit({ stopId: true });
@@ -511,7 +514,16 @@ const journeyOptionSchema = z.object({
 type JourneyOptionOutput = z.output<typeof journeyOptionSchema>;
 export const journeyOptionResponse: z.ZodType<JourneyOptionOutput> = journeyOptionSchema;
 
-export const routingStationsQuery = z.object({ q: z.string().min(1) });
+export const routingStationsQuery = z
+  .object({
+    q: z.string().min(1),
+    nearLat: z.coerce.number().min(-90).max(90).optional(),
+    nearLon: z.coerce.number().min(-180).max(180).optional(),
+  })
+  .refine(
+    (value) => (value.nearLat === undefined) === (value.nearLon === undefined),
+    'Provide both nearLat and nearLon',
+  );
 export const routingJourneysQuery = z.object({
   from: z.string().min(1),
   to: z.string().min(1),

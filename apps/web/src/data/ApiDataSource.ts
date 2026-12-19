@@ -16,6 +16,8 @@ import type {
   NewStopInput,
   NewTripInput,
   JourneyOption,
+  NearPoint,
+  ReplaceSegmentInput,
   Pass,
   Place,
   PlaceRecord,
@@ -333,8 +335,10 @@ export class ApiDataSource implements DataSource {
     return readJson(apiClient.api.v1.routing.status.$get());
   }
 
-  searchStations(query: string): Promise<RoutingStation[]> {
-    return readJson(apiClient.api.v1.routing.stations.$get({ query: { q: query } }));
+  searchStations(query: string, near?: NearPoint): Promise<RoutingStation[]> {
+    const queryParams =
+      near === undefined ? { q: query } : { q: query, nearLat: near.lat, nearLon: near.lon };
+    return readJson(apiClient.api.v1.routing.stations.$get({ query: queryParams }));
   }
 
   searchJourneys(input: SearchJourneysInput): Promise<JourneyOption[]> {
@@ -345,6 +349,16 @@ export class ApiDataSource implements DataSource {
           to: input.to,
           departAfter: input.departAfter,
         },
+      }),
+    );
+  }
+
+  replaceSegments(legId: string, segments: ReplaceSegmentInput[]): Promise<Segment[]> {
+    return readJson(
+      apiClient.api.v1.legs[':legId'].segments.$put({
+        param: { legId },
+        query: {},
+        json: { segments },
       }),
     );
   }

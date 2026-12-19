@@ -10,6 +10,7 @@ import type {
   FullPlan,
   JourneyOption,
   Leg,
+  NearPoint,
   NewLegInput,
   NewPassInput,
   NewPlanItemInput,
@@ -20,6 +21,7 @@ import type {
   Pass,
   Place,
   PlanItem,
+  ReplaceSegmentInput,
   Reservation,
   RoutingStation,
   RoutingStatus,
@@ -349,6 +351,7 @@ class PlanFakeDataSource implements DataSource {
   }[] = [];
   deleteLegCalls: { tripId: string; legId: string; confirm: boolean }[] = [];
   createSegmentCalls: { tripId: string; legId: string; input: NewSegmentInput }[] = [];
+  replaceSegmentsCalls: { legId: string; segments: ReplaceSegmentInput[] }[] = [];
   updateSegmentCalls: {
     tripId: string;
     legId: string;
@@ -399,7 +402,7 @@ class PlanFakeDataSource implements DataSource {
   };
   stationResults: Record<string, RoutingStation[]> = {};
   journeyOptions: JourneyOption[] = [];
-  searchStationsCalls: string[] = [];
+  searchStationCalls: { query: string; near: NearPoint | undefined }[] = [];
   searchJourneysCalls: SearchJourneysInput[] = [];
 
   listTrips() {
@@ -636,14 +639,19 @@ class PlanFakeDataSource implements DataSource {
     return Promise.resolve(this.routingStatus);
   }
 
-  searchStations(query: string): Promise<RoutingStation[]> {
-    this.searchStationsCalls.push(query);
+  searchStations(query: string, near?: NearPoint): Promise<RoutingStation[]> {
+    this.searchStationCalls.push({ query, near });
     return Promise.resolve(this.stationResults[query] ?? []);
   }
 
   searchJourneys(input: SearchJourneysInput): Promise<JourneyOption[]> {
     this.searchJourneysCalls.push(input);
     return Promise.resolve(this.journeyOptions);
+  }
+
+  replaceSegments(legId: string, segments: ReplaceSegmentInput[]): Promise<Segment[]> {
+    this.replaceSegmentsCalls.push({ legId, segments });
+    return Promise.resolve([]);
   }
 }
 
@@ -1369,15 +1377,18 @@ describe('plan screen train lookup', () => {
     await user.click(await within(leg).findByRole('button', { name: 'Look up' }));
     const panel = within(leg).getByRole('region', { name: 'Look up train' });
 
-    const fromSuggestions = await within(panel).findByRole('list', {
-      name: 'From station suggestions',
+    await waitFor(() => {
+      expect(within(panel).getByLabelText<HTMLInputElement>('From station').value).toBe(
+        'Budapest-Keleti',
+      );
+      expect(within(panel).getByLabelText<HTMLInputElement>('To station').value).toBe(
+        'Beograd Centar',
+      );
     });
-    await user.click(within(fromSuggestions).getByRole('button', { name: /Budapest-Keleti/ }));
-    const toSuggestions = await within(panel).findByRole('list', {
-      name: 'To station suggestions',
-    });
-    await user.click(within(toSuggestions).getByRole('button', { name: /Beograd Centar/ }));
-
+    expect(dataSource.searchStationCalls).toEqual([
+      { query: 'Budapest', near: { lat: 47.5, lon: 19.04 } },
+      { query: 'Belgrade', near: { lat: 44.79, lon: 20.45 } },
+    ]);
     expect(within(panel).getByLabelText<HTMLInputElement>('Departure date').value).toBe(
       '2027-05-06',
     );
@@ -1426,25 +1437,31 @@ describe('plan screen train lookup', () => {
     await user.click(within(draftForm).getByRole('button', { name: 'Save option' }));
 
     await waitFor(() => {
-      expect(dataSource.createSegmentCalls).toHaveLength(1);
+      expect(dataSource.replaceSegmentsCalls).toHaveLength(1);
     });
-    const saved = dataSource.createSegmentCalls[0];
-    expect(saved?.tripId).toBe('trip-1');
-    expect(saved?.legId).toBe('leg-budapest-belgrade');
-    expect(saved?.input).toMatchObject({
-      position: 0,
-      fromStation: 'Budapest-Keleti',
-      toStation: 'Beograd Centar',
-      operator: 'Night Rail',
-      serviceName: 'NR 1',
-      departsAt: '2027-05-06T19:00:00Z',
-      departsTz: 'Europe/Budapest',
-      arrivesAt: '2027-05-07T03:00:00Z',
-      arrivesTz: 'Europe/Belgrade',
-      usesPass: true,
-      isNight: true,
-      geometry: JSON.stringify({ encoded: 'abc', precision: 6 }),
-      source: 'lookup',
+    expect(dataSource.replaceSegmentsCalls[0]).toEqual({
+      legId: 'leg-budapest-belgrade',
+      segments: [
+        {
+          fromStation: 'Budapest-Keleti',
+          toStation: 'Beograd Centar',
+          operator: 'Night Rail',
+          serviceName: 'NR 1',
+          departsAt: '2027-05-06T19:00:00Z',
+          departsTz: 'Europe/Budapest',
+          arrivesAt: '2027-05-07T03:00:00Z',
+          arrivesTz: 'Europe/Belgrade',
+          usesPass: true,
+          isNight: true,
+          fromLat: 47.50042,
+          fromLon: 19.084618,
+          toLat: 44.795,
+          toLon: 20.458,
+          geometry: JSON.stringify({ encoded: 'abc', precision: 6 }),
+          source: 'lookup',
+        },
+      ],
     });
+    expect(dataSource.deleteSegmentCalls).toEqual([]);
   });
 });
