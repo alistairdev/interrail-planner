@@ -10,6 +10,7 @@
     "@hono/zod-openapi": "^1.6.4",
     "@interrail/core": "workspace:*",
     "@interrail/db": "workspace:*",
+    "@interrail/routing": "workspace:*",
     "@react-pdf/renderer": "^4.9.2",
     "better-auth": "1.7.30",
     "drizzle-orm": "^0.45.4",

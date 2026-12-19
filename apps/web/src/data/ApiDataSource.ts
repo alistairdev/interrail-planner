@@ -15,11 +15,14 @@ import type {
   NewStayInput,
   NewStopInput,
   NewTripInput,
+  JourneyOption,
   Pass,
   Place,
   PlaceRecord,
   PlanItem,
   Reservation,
+  RoutingStation,
+  RoutingStatus,
   Segment,
   Stay,
   Stop,
@@ -32,6 +35,7 @@ import type {
   UpdateSegmentInput,
   UpdateStayInput,
   UpdateStopInput,
+  SearchJourneysInput,
 } from './types';
 
 interface ApiResponse<T> {
@@ -321,6 +325,26 @@ export class ApiDataSource implements DataSource {
     return readJson(
       apiClient.api.v1.trips[':tripId'].stops[':stopId']['plan-items'][':planItemId'].$delete({
         param: { tripId, stopId, planItemId },
+      }),
+    );
+  }
+
+  getRoutingStatus(): Promise<RoutingStatus> {
+    return readJson(apiClient.api.v1.routing.status.$get());
+  }
+
+  searchStations(query: string): Promise<RoutingStation[]> {
+    return readJson(apiClient.api.v1.routing.stations.$get({ query: { q: query } }));
+  }
+
+  searchJourneys(input: SearchJourneysInput): Promise<JourneyOption[]> {
+    return readJson(
+      apiClient.api.v1.routing.journeys.$get({
+        query: {
+          from: input.from,
+          to: input.to,
+          departAfter: input.departAfter,
+        },
       }),
     );
   }

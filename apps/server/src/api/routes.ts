@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { normalizeTimestamps } from '../instant.js';
+import type { Station } from '@interrail/routing';
 import { dryRunLockedChange, isTrue } from './locked.js';
 import type { ApiDeps, AppEnv } from './context.js';
 import { requireAuth, requireSession } from './middleware.js';
@@ -29,6 +30,7 @@ import {
   costResponse,
   createdResponse,
   healthSchema,
+  journeyOptionResponse,
   jsonResponse,
   legParams,
   legResponse,
@@ -41,7 +43,12 @@ import {
   placeWithLinksResponse,
   planItemResponse,
   reservationResponse,
+  routingErrorResponses,
+  routingJourneysQuery,
+  routingStatusResponse,
+  routingStationsQuery,
   segmentResponse,
+  stationResponse,
   stayResponse,
   stopResponse,
   tripResponse,
@@ -74,7 +81,7 @@ import { registerPdfFonts } from '../pdf/fonts.js';
 import { renderTripPdf } from '../pdf/render.js';
 import { getFxRates, saveManualRate } from '../fx/index.js';
 import { APIError } from 'better-auth';
-import { NotFoundError, VersionConflictError } from '../services/errors.js';
+import { NotFoundError, RoutingOffError, VersionConflictError } from '../services/errors.js';
 import type { ServiceContext } from '../services/context.js';
 import {
   assertCanAccessTrip,
@@ -903,6 +910,36 @@ const createManualRateRoute = createRoute({
   responses: { 201: createdResponse(fxRateResponse), ...errorResponses },
 });
 
+const routingStatusRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/routing/status',
+  tags: ['routing'],
+  middleware: [requireAuth],
+  responses: { 200: okResponse(routingStatusResponse), ...routingErrorResponses },
+});
+
+const routingStationsRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/routing/stations',
+  tags: ['routing'],
+  middleware: [requireAuth],
+  request: { query: routingStationsQuery },
+  responses: { 200: okResponse(z.array(stationResponse)), ...routingErrorResponses },
+});
+
+const routingJourneysRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/routing/journeys',
+  tags: ['routing'],
+  middleware: [requireAuth],
+  request: { query: routingJourneysQuery },
+  responses: { 200: okResponse(z.array(journeyOptionResponse)), ...routingErrorResponses },
+});
+
+function stationFromId(id: string): Station {
+  return { id, name: id, lat: 0, lon: 0, timeZone: 'UTC' };
+}
+
 export function createApiApp(deps: ApiDeps) {
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
@@ -1579,5 +1616,44 @@ export function createApiApp(deps: ApiDeps) {
         ),
         201,
       ),
-    );
+    )
+    .openapi(routingStatusRoute, (c) =>
+      c.json(
+        responseBody(routingStatusResponse, {
+          enabled: c.var.deps.routingProvider !== null,
+          attribution: c.var.deps.routingAttribution,
+        }),
+        200,
+      ),
+    )
+    .openapi(routingStationsRoute, async (c) => {
+      const routingProvider = c.var.deps.routingProvider;
+      if (routingProvider === null) {
+        throw new RoutingOffError();
+      }
+      const stations = await routingProvider.searchStations(c.req.valid('query').q);
+      return c.json(responseBody(z.array(stationResponse), stations), 200);
+    })
+    .openapi(routingJourneysRoute, async (c) => {
+      const routingProvider = c.var.deps.routingProvider;
+      if (routingProvider === null) {
+        throw new RoutingOffError();
+      }
+      const query = c.req.valid('query');
+      const journeyQuery =
+        query.maxResults === undefined
+          ? {
+              from: stationFromId(query.from),
+              to: stationFromId(query.to),
+              departAfter: query.departAfter,
+            }
+          : {
+              from: stationFromId(query.from),
+              to: stationFromId(query.to),
+              departAfter: query.departAfter,
+              maxResults: query.maxResults,
+            };
+      const options = await routingProvider.searchJourneys(journeyQuery);
+      return c.json(responseBody(z.array(journeyOptionResponse), options), 200);
+    });
 }

@@ -466,6 +466,59 @@ const errorSchema = z.object({
   }),
 });
 
+const routingAttributionSchema = z.object({ text: z.string(), url: z.string() });
+export const routingStatusResponse = z.object({
+  enabled: z.boolean(),
+  attribution: routingAttributionSchema,
+});
+
+const stationSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  lat: z.number(),
+  lon: z.number(),
+  timeZone: timeZoneSchema,
+});
+export const stationResponse = stationSchema;
+
+const zonedInstantSchema = z.object({
+  at: instantSchema,
+  timeZone: timeZoneSchema,
+});
+
+const polylineSchema = z.object({
+  encoded: z.string(),
+  precision: z.number().int().positive(),
+});
+
+const journeySegmentSchema = z.object({
+  mode: z.enum(['train', 'bus', 'flight', 'ferry', 'other']),
+  isTrain: z.boolean(),
+  isNight: z.boolean(),
+  operator: z.string().nullable(),
+  serviceName: z.string().nullable(),
+  from: stationSchema,
+  to: stationSchema,
+  departs: zonedInstantSchema,
+  arrives: zonedInstantSchema,
+  geometry: polylineSchema.nullable(),
+});
+
+const journeyOptionSchema = z.object({
+  id: z.string(),
+  segments: z.array(journeySegmentSchema),
+});
+type JourneyOptionOutput = z.output<typeof journeyOptionSchema>;
+export const journeyOptionResponse: z.ZodType<JourneyOptionOutput> = journeyOptionSchema;
+
+export const routingStationsQuery = z.object({ q: z.string().min(1) });
+export const routingJourneysQuery = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  departAfter: instantSchema,
+  maxResults: z.coerce.number().int().min(1).max(20).optional(),
+});
+
 export function jsonResponse<TSchema extends z.ZodType>(description: string, schema: TSchema) {
   return { description, content: { 'application/json': { schema } } };
 }
@@ -477,6 +530,11 @@ export const errorResponses = {
   404: jsonResponse('Not found', errorSchema),
   409: jsonResponse('Conflict', errorSchema),
   429: jsonResponse('Rate limited', errorSchema),
+};
+
+export const routingErrorResponses = {
+  ...errorResponses,
+  503: jsonResponse('Routing lookup is off', errorSchema),
 };
 
 export function okResponse<TSchema extends z.ZodType>(schema: TSchema) {

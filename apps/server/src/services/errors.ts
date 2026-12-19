@@ -59,3 +59,10 @@ export class LockedError extends Error {
     this.sideEffects = sideEffects;
   }
 }
+
+export class RoutingOffError extends Error {
+  constructor() {
+    super('Routing lookup is disabled');
+    this.name = 'RoutingOffError';
+  }
+}

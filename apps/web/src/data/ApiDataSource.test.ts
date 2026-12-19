@@ -27,12 +27,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+type FetchMock = ReturnType<typeof vi.fn<typeof fetch>>;
+
+function mockFetch(): FetchMock {
+  const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(new Response('{}', { status: 200 })));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+function calledUrls(fetchMock: FetchMock): string[] {
+  return fetchMock.mock.calls.map((call) => {
+    const input: unknown = call[0];
+    if (input instanceof Request) {
+      return input.url;
+    }
+    return String(input);
+  });
+}
+
 describe('ApiDataSource', () => {
   it('calls the public API for every entity route and sends confirm when requested', async () => {
-    const fetchMock = vi.fn<typeof fetch>(() =>
-      Promise.resolve(new Response('{}', { status: 200 })),
-    );
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = mockFetch();
     const source = new ApiDataSource();
 
     const trip: NewTripInput = { name: 'Trip', startDate: null, budgetTotalMinor: 100 };
@@ -131,13 +146,7 @@ describe('ApiDataSource', () => {
     await source.deletePlanItem(TRIP_ID, STOP_ID, PLAN_ITEM_ID);
 
     expect(fetchMock).toHaveBeenCalledTimes(37);
-    const urls = fetchMock.mock.calls.map((call) => {
-      const input: unknown = call[0];
-      if (input instanceof Request) {
-        return input.url;
-      }
-      return String(input);
-    });
+    const urls = calledUrls(fetchMock);
     expect(urls.some((url) => url.includes('/export.pdf'))).toBe(false);
     expect(urls.some((url) => url.includes('confirm=true'))).toBe(true);
     expect(urls.some((url) => url.endsWith('/api/v1/trips'))).toBe(true);
@@ -171,5 +180,28 @@ describe('ApiDataSource', () => {
       sideEffects,
     });
     await expect(source.deleteLeg(TRIP_ID, LEG_ID)).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('ApiDataSource routing', () => {
+  it('calls routing status, station search and journey search endpoints', async () => {
+    const fetchMock = mockFetch();
+    const source = new ApiDataSource();
+
+    await source.getRoutingStatus();
+    await source.searchStations('Budapest');
+    await source.searchJourneys({
+      from: STOP_ID,
+      to: LEG_ID,
+      departAfter: '2027-05-18T05:00:00Z',
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const urls = calledUrls(fetchMock);
+    expect(urls[0]).toContain('/api/v1/routing/status');
+    expect(urls[1]).toContain('/api/v1/routing/stations?q=Budapest');
+    expect(urls[2]).toContain('/api/v1/routing/journeys?');
+    expect(urls[2]).toContain('from=');
+    expect(urls[2]).toContain('departAfter=2027-05-18T05%3A00%3A00Z');
   });
 });

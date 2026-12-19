@@ -1,3 +1,8 @@
+import {
+  DEFAULT_MOTIS_BASE_URL,
+  DEFAULT_ROUTING_DAILY_LIMIT,
+  DEFAULT_ROUTING_PROVIDER,
+} from '@interrail/routing';
 import { describe, expect, it } from 'vitest';
 import { loadEnv } from './env.js';
 
@@ -19,6 +24,10 @@ describe('loadEnv', () => {
       BETTER_AUTH_SECRET: SECRET,
       BETTER_AUTH_URL: 'http://localhost:3000',
       FX_FETCH: 'on',
+      ROUTING_PROVIDER: DEFAULT_ROUTING_PROVIDER,
+      ROUTING_BASE_URL: DEFAULT_MOTIS_BASE_URL,
+      ROUTING_CONTACT: '',
+      ROUTING_DAILY_LIMIT: DEFAULT_ROUTING_DAILY_LIMIT,
     });
   });
 
@@ -33,6 +42,10 @@ describe('loadEnv', () => {
       BETTER_AUTH_SECRET: SECRET,
       BETTER_AUTH_URL: 'http://localhost:3000',
       FX_FETCH: 'on',
+      ROUTING_PROVIDER: DEFAULT_ROUTING_PROVIDER,
+      ROUTING_BASE_URL: DEFAULT_MOTIS_BASE_URL,
+      ROUTING_CONTACT: '',
+      ROUTING_DAILY_LIMIT: DEFAULT_ROUTING_DAILY_LIMIT,
     });
   });
 

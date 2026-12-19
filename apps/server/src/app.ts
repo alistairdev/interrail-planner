@@ -3,6 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serveStatic } from '@hono/node-server/serve-static';
 import type { Database } from '@interrail/db';
+import {
+  RoutingLimitError,
+  routingAttribution,
+  type RoutingAttribution,
+  type RoutingProvider,
+} from '@interrail/routing';
 import { Hono, type Context } from 'hono';
 import { createAuth } from './auth/createAuth.js';
 import { systemClock, type Clock } from './clock.js';
@@ -14,6 +20,7 @@ import {
   LockedError,
   NotFoundError,
   RateNeededError,
+  RoutingOffError,
   UnauthorizedError,
   ValidationError,
   VersionConflictError,
@@ -28,6 +35,8 @@ export interface AppDeps {
   authSecret: string;
   nodeEnv: string;
   clock?: Clock;
+  routingProvider?: RoutingProvider | null;
+  routingAttribution?: RoutingAttribution;
 }
 
 const webDistPath = fileURLToPath(new URL('../../web/dist', import.meta.url));
@@ -45,6 +54,12 @@ function handleError(error: Error, c: Context<AppEnv>) {
   }
   if (error instanceof RateNeededError) {
     return c.json(errorBody('rate_needed', error.message), 400);
+  }
+  if (error instanceof RoutingOffError) {
+    return c.json(errorBody('routing_off', error.message), 503);
+  }
+  if (error instanceof RoutingLimitError) {
+    return c.json(errorBody('routing_limit', error.message), 429);
   }
   if (error instanceof ValidationError) {
     return c.json(errorBody('validation', error.message), 400);
@@ -96,6 +111,8 @@ export function createApp(deps: AppDeps) {
     clock: deps.clock ?? systemClock,
     checkDatabase: deps.checkDatabase,
     auth,
+    routingProvider: deps.routingProvider ?? null,
+    routingAttribution: deps.routingAttribution ?? routingAttribution({}),
   };
   const apiApp = createApiApp(apiDeps);
 

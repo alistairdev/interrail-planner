@@ -1,22 +1,23 @@
-import {
-  localDateOf,
-  localTimeOf,
-  zonedInstantFromLocal,
-  type ZonedInstant,
-} from '@interrail/core';
 import { useState, type SyntheticEvent } from 'react';
 import { useDataSource } from '../data/context';
+import { useRoutingStatus } from '../data/hooks';
 import type {
   FullPlan,
+  JourneyOption,
   LegRecord,
   ReservationRecord,
+  RoutingStatus,
   SegmentRecord,
   StopRecord,
   UpdateSegmentInput,
 } from '../data/types';
 import type { RunAction } from './actions';
 import { FormFooter } from './FormFooter';
-import { formatZonedInstant, textOrNull } from './format';
+import { formatZonedInstant, textOrNull, zonedFromColumns } from './format';
+import { LookupDraftForm } from './LookupDraftForm';
+import { LookupPanel } from './LookupPanel';
+import { SegmentFields } from './SegmentFields';
+import { initialSegmentDraft, parseSegmentDraft } from './segmentForm';
 import { TextField } from './TextField';
 
 interface LegsSectionProps {
@@ -36,13 +37,6 @@ interface SegmentFormProps {
   onClose: () => void;
 }
 
-function zonedFromColumns(at: string | null, timeZone: string | null): ZonedInstant | null {
-  if (at === null || timeZone === null) {
-    return null;
-  }
-  return { at, timeZone };
-}
-
 function SegmentForm({
   tripId,
   leg,
@@ -53,77 +47,23 @@ function SegmentForm({
   onClose,
 }: SegmentFormProps) {
   const dataSource = useDataSource();
-  const initialDeparts =
-    initial === null ? null : zonedFromColumns(initial.departsAt, initial.departsTz);
-  const initialArrives =
-    initial === null ? null : zonedFromColumns(initial.arrivesAt, initial.arrivesTz);
   const departureZone = initial?.departsTz ?? fromZone;
   const arrivalZone = initial?.arrivesTz ?? toZone;
-  const [fromStation, setFromStation] = useState(initial?.fromStation ?? '');
-  const [toStation, setToStation] = useState(initial?.toStation ?? '');
-  const [departsDate, setDepartsDate] = useState(
-    initialDeparts === null ? '' : localDateOf(initialDeparts),
+  const [draft, setDraft] = useState(() =>
+    initialSegmentDraft(initial, leg.mode === 'train' && leg.payment === 'pass'),
   );
-  const [departsTime, setDepartsTime] = useState(
-    initialDeparts === null ? '' : localTimeOf(initialDeparts),
-  );
-  const [arrivesDate, setArrivesDate] = useState(
-    initialArrives === null ? '' : localDateOf(initialArrives),
-  );
-  const [arrivesTime, setArrivesTime] = useState(
-    initialArrives === null ? '' : localTimeOf(initialArrives),
-  );
-  const [operator, setOperator] = useState(initial?.operator ?? '');
-  const [serviceName, setServiceName] = useState(initial?.serviceName ?? '');
-  const [usesPass, setUsesPass] = useState(
-    initial?.usesPass ?? (leg.mode === 'train' && leg.payment === 'pass'),
-  );
-  const [isNight, setIsNight] = useState(initial?.isNight ?? false);
   const [formError, setFormError] = useState<string | null>(null);
-
-  function parseLocal(
-    date: string,
-    time: string,
-    timeZone: string,
-    label: string,
-  ): ZonedInstant | null {
-    if (date === '' && time === '') {
-      return null;
-    }
-    if (date === '' || time === '') {
-      throw new Error(`Enter both ${label} date and time`);
-    }
-    return zonedInstantFromLocal(date, time, timeZone);
-  }
 
   async function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
-    if (fromStation.trim() === '' || toStation.trim() === '') {
-      setFormError('Stations are required');
-      return;
-    }
-    let departs: ZonedInstant | null;
-    let arrives: ZonedInstant | null;
+    let fields;
     try {
-      departs = parseLocal(departsDate, departsTime, departureZone, 'departure');
-      arrives = parseLocal(arrivesDate, arrivesTime, arrivalZone, 'arrival');
+      fields = parseSegmentDraft(draft, departureZone, arrivalZone);
     } catch (error) {
       setFormError(error instanceof Error ? error.message : 'Invalid times');
       return;
     }
-    const fields = {
-      fromStation: fromStation.trim(),
-      toStation: toStation.trim(),
-      operator: textOrNull(operator),
-      serviceName: textOrNull(serviceName),
-      departsAt: departs?.at ?? null,
-      departsTz: departs?.timeZone ?? null,
-      arrivesAt: arrives?.at ?? null,
-      arrivesTz: arrives?.timeZone ?? null,
-      usesPass,
-      isNight,
-    };
     let result;
     if (initial === null) {
       result = await runAction(() =>
@@ -149,86 +89,12 @@ function SegmentForm({
         void handleSubmit(event);
       }}
     >
-      <TextField
-        label="From station"
-        value={fromStation}
-        onChange={(value) => {
-          setFromStation(value);
+      <SegmentFields
+        draft={draft}
+        onChange={(patch) => {
+          setDraft((current) => ({ ...current, ...patch }));
         }}
       />
-      <TextField
-        label="To station"
-        value={toStation}
-        onChange={(value) => {
-          setToStation(value);
-        }}
-      />
-      <TextField
-        label="Departure date"
-        type="date"
-        value={departsDate}
-        onChange={(value) => {
-          setDepartsDate(value);
-        }}
-      />
-      <TextField
-        label="Departure time"
-        type="time"
-        value={departsTime}
-        onChange={(value) => {
-          setDepartsTime(value);
-        }}
-      />
-      <TextField
-        label="Arrival date"
-        type="date"
-        value={arrivesDate}
-        onChange={(value) => {
-          setArrivesDate(value);
-        }}
-      />
-      <TextField
-        label="Arrival time"
-        type="time"
-        value={arrivesTime}
-        onChange={(value) => {
-          setArrivesTime(value);
-        }}
-      />
-      <TextField
-        label="Operator"
-        value={operator}
-        onChange={(value) => {
-          setOperator(value);
-        }}
-      />
-      <TextField
-        label="Service"
-        value={serviceName}
-        onChange={(value) => {
-          setServiceName(value);
-        }}
-      />
-      <label>
-        <input
-          type="checkbox"
-          checked={usesPass}
-          onChange={(event) => {
-            setUsesPass(event.target.checked);
-          }}
-        />
-        Uses pass
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={isNight}
-          onChange={(event) => {
-            setIsNight(event.target.checked);
-          }}
-        />
-        Night train
-      </label>
       <FormFooter submitLabel="Save segment" onCancel={onClose} error={formError} />
     </form>
   );
@@ -523,17 +389,31 @@ interface LegCardProps {
   leg: LegRecord;
   fromStop: StopRecord;
   toStop: StopRecord;
+  plan: FullPlan;
+  routingStatus: RoutingStatus | undefined;
   runAction: RunAction;
   highlightedIds: string[];
 }
 
-function LegCard({ tripId, leg, fromStop, toStop, runAction, highlightedIds }: LegCardProps) {
+function LegCard({
+  tripId,
+  leg,
+  fromStop,
+  toStop,
+  plan,
+  routingStatus,
+  runAction,
+  highlightedIds,
+}: LegCardProps) {
   const dataSource = useDataSource();
   const [mode, setMode] = useState<LegRecord['mode']>(leg.mode);
   const [payment, setPayment] = useState<LegRecord['payment']>(leg.payment);
   const [status, setStatus] = useState<LegRecord['status']>(leg.status);
   const [addingSegment, setAddingSegment] = useState(false);
+  const [lookupOpen, setLookupOpen] = useState(false);
+  const [pickedOption, setPickedOption] = useState<JourneyOption | null>(null);
   const highlighted = highlightedIds.includes(leg.id);
+  const lookupEnabled = routingStatus?.enabled === true;
 
   async function handleSaveLeg(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -639,7 +519,30 @@ function LegCard({ tripId, leg, fromStop, toStop, runAction, highlightedIds }: L
           />
         ))}
       </div>
-      {addingSegment ? (
+      <div className="form-actions">
+        {!addingSegment && (
+          <button
+            type="button"
+            onClick={() => {
+              setAddingSegment(true);
+              setLookupOpen(false);
+            }}
+          >
+            Add segment
+          </button>
+        )}
+        {lookupEnabled && !addingSegment && (
+          <button
+            type="button"
+            onClick={() => {
+              setLookupOpen(!lookupOpen);
+            }}
+          >
+            Look up
+          </button>
+        )}
+      </div>
+      {addingSegment && (
         <SegmentForm
           key="new-segment"
           tripId={tripId}
@@ -652,15 +555,34 @@ function LegCard({ tripId, leg, fromStop, toStop, runAction, highlightedIds }: L
             setAddingSegment(false);
           }}
         />
-      ) : (
-        <button
-          type="button"
-          onClick={() => {
-            setAddingSegment(true);
+      )}
+      {lookupOpen && routingStatus !== undefined && (
+        <LookupPanel
+          leg={leg}
+          plan={plan}
+          fromStop={fromStop}
+          toStop={toStop}
+          attribution={routingStatus.attribution}
+          onPick={(option) => {
+            setLookupOpen(false);
+            setPickedOption(option);
           }}
-        >
-          Add segment
-        </button>
+          onClose={() => {
+            setLookupOpen(false);
+          }}
+        />
+      )}
+      {pickedOption !== null && (
+        <LookupDraftForm
+          key={pickedOption.id}
+          tripId={tripId}
+          leg={leg}
+          option={pickedOption}
+          runAction={runAction}
+          onClose={() => {
+            setPickedOption(null);
+          }}
+        />
       )}
     </section>
   );
@@ -668,6 +590,7 @@ function LegCard({ tripId, leg, fromStop, toStop, runAction, highlightedIds }: L
 
 export function LegsSection({ tripId, plan, runAction, highlightedIds }: LegsSectionProps) {
   const dataSource = useDataSource();
+  const routingStatusQuery = useRoutingStatus();
   const stops = plan.stops;
   const pairs = stops.flatMap((fromStop, index) => {
     const toStop = stops[index + 1];
@@ -711,6 +634,8 @@ export function LegsSection({ tripId, plan, runAction, highlightedIds }: LegsSec
                 leg={leg}
                 fromStop={fromStop}
                 toStop={toStop}
+                plan={plan}
+                routingStatus={routingStatusQuery.data}
                 runAction={runAction}
                 highlightedIds={highlightedIds}
               />

@@ -8,6 +8,7 @@ import { DataSourceProvider } from '../data/context';
 import type {
   DataSource,
   FullPlan,
+  JourneyOption,
   Leg,
   NewLegInput,
   NewPassInput,
@@ -20,6 +21,9 @@ import type {
   Place,
   PlanItem,
   Reservation,
+  RoutingStation,
+  RoutingStatus,
+  SearchJourneysInput,
   Segment,
   Stay,
   Stop,
@@ -389,6 +393,14 @@ class PlanFakeDataSource implements DataSource {
   }[] = [];
   createPlanItemCalls: { tripId: string; stopId: string; input: NewPlanItemInput }[] = [];
   deletePlanItemCalls: { tripId: string; stopId: string; planItemId: string }[] = [];
+  routingStatus: RoutingStatus = {
+    enabled: false,
+    attribution: { text: 'Test timetable data', url: 'https://example.test/sources' },
+  };
+  stationResults: Record<string, RoutingStation[]> = {};
+  journeyOptions: JourneyOption[] = [];
+  searchStationsCalls: string[] = [];
+  searchJourneysCalls: SearchJourneysInput[] = [];
 
   listTrips() {
     return Promise.resolve([this.plan.trip]);
@@ -619,6 +631,20 @@ class PlanFakeDataSource implements DataSource {
       'plan item',
     );
   }
+
+  getRoutingStatus(): Promise<RoutingStatus> {
+    return Promise.resolve(this.routingStatus);
+  }
+
+  searchStations(query: string): Promise<RoutingStation[]> {
+    this.searchStationsCalls.push(query);
+    return Promise.resolve(this.stationResults[query] ?? []);
+  }
+
+  searchJourneys(input: SearchJourneysInput): Promise<JourneyOption[]> {
+    this.searchJourneysCalls.push(input);
+    return Promise.resolve(this.journeyOptions);
+  }
 }
 
 const noResultsSearch: PlaceSearchFn = () => Promise.resolve([]);
@@ -640,6 +666,14 @@ function renderPlan(dataSource: PlanFakeDataSource, placeSearch: PlaceSearchFn =
   );
 }
 
+async function openPlanWithPassCounter() {
+  const user = userEvent.setup();
+  const dataSource = new PlanFakeDataSource();
+  renderPlan(dataSource);
+  const passRegion = await screen.findByRole('region', { name: 'Pass counter' });
+  return { user, dataSource, passRegion };
+}
+
 afterEach(() => {
   cleanup();
   Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
@@ -656,10 +690,7 @@ async function openStayEditor(user: ReturnType<typeof userEvent.setup>) {
 
 describe('plan screen', () => {
   it('shows used, free and estimated pass days from the full plan', async () => {
-    const user = userEvent.setup();
-    const dataSource = new PlanFakeDataSource();
-    renderPlan(dataSource);
-    const passRegion = await screen.findByRole('region', { name: 'Pass counter' });
+    const { user, dataSource, passRegion } = await openPlanWithPassCounter();
     expect(within(passRegion).getByText('3 of 7 used')).toBeTruthy();
     expect(within(passRegion).getByText('Valid 2027-05-01 to 2027-05-31')).toBeTruthy();
     expect(within(passRegion).getAllByRole('button', { name: /^Used travel day/ })).toHaveLength(2);
@@ -864,10 +895,7 @@ describe('plan screen', () => {
   });
 
   it('validates and saves the pass start date and lists estimated days', async () => {
-    const user = userEvent.setup();
-    const dataSource = new PlanFakeDataSource();
-    renderPlan(dataSource);
-    const passRegion = await screen.findByRole('region', { name: 'Pass counter' });
+    const { user, dataSource, passRegion } = await openPlanWithPassCounter();
     await user.click(within(passRegion).getByRole('button', { name: 'Estimated travel day 1' }));
     expect(
       within(passRegion).getByRole('region', { name: 'Pass day segments' }).textContent,
@@ -1254,5 +1282,169 @@ describe('plan screen', () => {
     renderPlan(dataSource);
     await user.click(await screen.findByRole('button', { name: 'Use suggested date' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Update failed');
+  });
+});
+
+describe('plan screen train lookup', () => {
+  function station(id: string, name: string, lat: number, lon: number, timeZone: string) {
+    return { id, name, lat, lon, timeZone };
+  }
+
+  function journeyOption(
+    id: string,
+    overrides: Partial<JourneyOption> & { segments: JourneyOption['segments'] },
+  ): JourneyOption {
+    return { id, ...overrides };
+  }
+
+  it('hides the Look up button when routing is off', async () => {
+    const dataSource = new PlanFakeDataSource();
+    renderPlan(dataSource);
+    const leg = await screen.findByRole('region', { name: 'Leg Budapest to Belgrade' });
+    expect(within(leg).queryByRole('button', { name: 'Look up' })).toBeNull();
+  });
+
+  it('searches stations and journeys, ranks options and saves a looked-up night train', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    dataSource.routingStatus = {
+      enabled: true,
+      attribution: { text: 'Test timetable data', url: 'https://example.test/sources' },
+    };
+    const budapest = station(
+      'hu-keleti',
+      'Budapest-Keleti',
+      47.50042,
+      19.084618,
+      'Europe/Budapest',
+    );
+    const belgrade = station('rs-beograd', 'Beograd Centar', 44.795, 20.458, 'Europe/Belgrade');
+    dataSource.stationResults = {
+      Budapest: [budapest],
+      Belgrade: [belgrade],
+    };
+    const nightLeg = dataSource.plan.legs.find((leg) => leg.id === 'leg-budapest-belgrade');
+    const existingNight = nightLeg?.segments[0];
+    if (existingNight === undefined) {
+      throw new Error('missing night segment');
+    }
+    existingNight.usesPass = false;
+    existingNight.isNight = false;
+    const busOption = journeyOption('opt-bus', {
+      segments: [
+        {
+          mode: 'bus',
+          isTrain: false,
+          isNight: false,
+          operator: 'Bus Co',
+          serviceName: 'B1',
+          from: budapest,
+          to: belgrade,
+          departs: { at: '2027-05-06T05:00:00Z', timeZone: 'Europe/Budapest' },
+          arrives: { at: '2027-05-06T10:00:00Z', timeZone: 'Europe/Belgrade' },
+          geometry: null,
+        },
+      ],
+    });
+    const trainOption = journeyOption('opt-night', {
+      segments: [
+        {
+          mode: 'train',
+          isTrain: true,
+          isNight: true,
+          operator: 'Night Rail',
+          serviceName: 'NR 1',
+          from: budapest,
+          to: belgrade,
+          departs: { at: '2027-05-06T19:00:00Z', timeZone: 'Europe/Budapest' },
+          arrives: { at: '2027-05-07T03:00:00Z', timeZone: 'Europe/Belgrade' },
+          geometry: { encoded: 'abc', precision: 6 },
+        },
+      ],
+    });
+    dataSource.journeyOptions = [trainOption, busOption];
+    renderPlan(dataSource);
+
+    const leg = await screen.findByRole('region', { name: 'Leg Budapest to Belgrade' });
+    await user.click(await within(leg).findByRole('button', { name: 'Look up' }));
+    const panel = within(leg).getByRole('region', { name: 'Look up train' });
+
+    const fromSuggestions = await within(panel).findByRole('list', {
+      name: 'From station suggestions',
+    });
+    await user.click(within(fromSuggestions).getByRole('button', { name: /Budapest-Keleti/ }));
+    const toSuggestions = await within(panel).findByRole('list', {
+      name: 'To station suggestions',
+    });
+    await user.click(within(toSuggestions).getByRole('button', { name: /Beograd Centar/ }));
+
+    expect(within(panel).getByLabelText<HTMLInputElement>('Departure date').value).toBe(
+      '2027-05-06',
+    );
+    await user.click(within(panel).getByRole('button', { name: 'Search journeys' }));
+
+    await waitFor(() => {
+      expect(dataSource.searchJourneysCalls).toEqual([
+        { from: 'hu-keleti', to: 'rs-beograd', departAfter: '2027-05-06T05:00:00Z' },
+      ]);
+    });
+    const results = within(panel).getByLabelText('Journey options');
+    expect(within(results).getByText(/\+0 pass days/)).toBeTruthy();
+    expect(within(results).getByText(/\+1 pass day/)).toBeTruthy();
+    const chooseButtons = within(results).getAllByRole('button', {
+      name: /Choose option departing/,
+    });
+    expect(chooseButtons[0]?.textContent).toContain('2027-05-06 07:00 (Europe/Budapest)');
+    expect(chooseButtons[1]?.textContent).toContain('2027-05-06 21:00 (Europe/Budapest)');
+    expect(
+      within(results).getByRole('link', { name: 'Test timetable data' }).getAttribute('href'),
+    ).toBe('https://example.test/sources');
+    expect(
+      within(results)
+        .getByRole('link', { name: '© OpenStreetMap contributors' })
+        .getAttribute('href'),
+    ).toBe('https://www.openstreetmap.org/copyright');
+
+    const nightButton = chooseButtons[1];
+    if (nightButton === undefined) {
+      throw new Error('Expected night option');
+    }
+    await user.click(nightButton);
+    const draftForm = within(leg).getByRole('form', { name: 'Save looked-up option' });
+    expect(within(draftForm).getByLabelText<HTMLInputElement>('From station').value).toBe(
+      'Budapest-Keleti',
+    );
+    expect(within(draftForm).getByLabelText<HTMLInputElement>('To station').value).toBe(
+      'Beograd Centar',
+    );
+    expect(
+      within(draftForm).getByRole<HTMLInputElement>('checkbox', { name: 'Uses pass' }).checked,
+    ).toBe(true);
+    expect(
+      within(draftForm).getByRole<HTMLInputElement>('checkbox', { name: 'Night train' }).checked,
+    ).toBe(true);
+    await user.click(within(draftForm).getByRole('button', { name: 'Save option' }));
+
+    await waitFor(() => {
+      expect(dataSource.createSegmentCalls).toHaveLength(1);
+    });
+    const saved = dataSource.createSegmentCalls[0];
+    expect(saved?.tripId).toBe('trip-1');
+    expect(saved?.legId).toBe('leg-budapest-belgrade');
+    expect(saved?.input).toMatchObject({
+      position: 0,
+      fromStation: 'Budapest-Keleti',
+      toStation: 'Beograd Centar',
+      operator: 'Night Rail',
+      serviceName: 'NR 1',
+      departsAt: '2027-05-06T19:00:00Z',
+      departsTz: 'Europe/Budapest',
+      arrivesAt: '2027-05-07T03:00:00Z',
+      arrivesTz: 'Europe/Belgrade',
+      usesPass: true,
+      isNight: true,
+      geometry: JSON.stringify({ encoded: 'abc', precision: 6 }),
+      source: 'lookup',
+    });
   });
 });

@@ -1,7 +1,8 @@
 import { changeLog, createDb, fxRates, runMigrations, seedTestData, user } from '@interrail/db';
 import { eq } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { RoutingLimitError, routingAttribution, type RoutingProvider } from '@interrail/routing';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from './app.js';
 import { createAuth, type AuthInstance } from './auth/createAuth.js';
 import type { Database } from '@interrail/db';
@@ -1501,5 +1502,136 @@ describe('full trip on the seeded fixture', () => {
     expect(otherLogin.res.status).toBe(200);
     const foreign = await authCall(app, otherLogin.cookie, 'GET', exportPath);
     expect(foreign.status).toBe(404);
+  });
+});
+
+describe('routing routes', () => {
+  it('reports lookup off and returns routing_off for stations and journeys', async () => {
+    const { cookie } = await makeUser(app);
+    const statusRes = await authCall(app, cookie, 'GET', '/api/v1/routing/status');
+    expect(statusRes.status).toBe(200);
+    const status = await json<{
+      enabled: boolean;
+      attribution: { text: string; url: string };
+    }>(statusRes);
+    expect(status.enabled).toBe(false);
+    expect(status.attribution).toEqual(routingAttribution({}));
+
+    const stations = await authCall(app, cookie, 'GET', '/api/v1/routing/stations?q=Budapest');
+    expect(stations.status).toBe(503);
+    expect(await json<ErrorBody>(stations)).toMatchObject({
+      error: { code: 'routing_off' },
+    });
+
+    const journeys = await authCall(
+      app,
+      cookie,
+      'GET',
+      '/api/v1/routing/journeys?from=a&to=b&departAfter=2027-05-18T05:00:00Z',
+    );
+    expect(journeys.status).toBe(503);
+    expect(await json<ErrorBody>(journeys)).toMatchObject({
+      error: { code: 'routing_off' },
+    });
+  });
+
+  it('proxies station and journey searches and maps limit errors', async () => {
+    const station = {
+      id: 'station-budapest',
+      name: 'Budapest-Keleti',
+      lat: 47.50042,
+      lon: 19.084618,
+      timeZone: 'Europe/Budapest',
+    };
+    const fromStation = {
+      ...station,
+      id: 'from-station',
+      name: 'From Station',
+    };
+    const toStation = {
+      ...station,
+      id: 'to-station',
+      name: 'To Station',
+    };
+    const option = {
+      id: 'option-1',
+      segments: [
+        {
+          mode: 'train' as const,
+          isTrain: true,
+          isNight: false,
+          operator: 'Test Rail',
+          serviceName: 'TR 1',
+          from: fromStation,
+          to: toStation,
+          departs: { at: '2027-05-18T05:10:00Z', timeZone: 'Europe/Budapest' },
+          arrives: { at: '2027-05-18T07:10:00Z', timeZone: 'Europe/Budapest' },
+          geometry: { encoded: 'abc', precision: 6 },
+        },
+      ],
+    };
+    const searchStations = vi.fn<RoutingProvider['searchStations']>().mockResolvedValue([station]);
+    const searchJourneys = vi
+      .fn<RoutingProvider['searchJourneys']>()
+      .mockResolvedValue([option])
+      .mockRejectedValueOnce(new RoutingLimitError(4));
+    const routingProvider: RoutingProvider = { searchStations, searchJourneys };
+    const routingApp = createApp({
+      db,
+      checkDatabase: () => Promise.resolve(true),
+      appOrigin: ORIGIN,
+      authUrl: ORIGIN,
+      authSecret: AUTH_SECRET,
+      nodeEnv: 'test',
+      clock,
+      routingProvider,
+      routingAttribution: {
+        text: 'Test timetable data',
+        url: 'https://example.test/sources',
+      },
+    });
+    const { cookie } = await makeUser(routingApp);
+
+    const statusRes = await authCall(routingApp, cookie, 'GET', '/api/v1/routing/status');
+    expect(await json<{ enabled: boolean; attribution: { text: string } }>(statusRes)).toEqual({
+      enabled: true,
+      attribution: { text: 'Test timetable data', url: 'https://example.test/sources' },
+    });
+
+    const stationsRes = await authCall(
+      routingApp,
+      cookie,
+      'GET',
+      '/api/v1/routing/stations?q=Budapest',
+    );
+    expect(stationsRes.status).toBe(200);
+    expect(searchStations).toHaveBeenCalledWith('Budapest');
+    expect(await json<unknown[]>(stationsRes)).toEqual([station]);
+
+    const limitRes = await authCall(
+      routingApp,
+      cookie,
+      'GET',
+      `/api/v1/routing/journeys?from=from-station&to=to-station&departAfter=${encodeURIComponent('2027-05-18T05:00:00Z')}`,
+    );
+    expect(limitRes.status).toBe(429);
+    expect(await json<ErrorBody>(limitRes)).toMatchObject({
+      error: { code: 'routing_limit' },
+    });
+
+    const journeysRes = await authCall(
+      routingApp,
+      cookie,
+      'GET',
+      `/api/v1/routing/journeys?from=from-station&to=to-station&departAfter=${encodeURIComponent('2027-05-18T05:00:00Z')}&maxResults=3`,
+    );
+    expect(journeysRes.status).toBe(200);
+    expect(searchJourneys).toHaveBeenLastCalledWith({
+      from: { id: 'from-station', name: 'from-station', lat: 0, lon: 0, timeZone: 'UTC' },
+      to: { id: 'to-station', name: 'to-station', lat: 0, lon: 0, timeZone: 'UTC' },
+      departAfter: '2027-05-18T05:00:00Z',
+      maxResults: 3,
+    });
+    expect(await json<unknown[]>(journeysRes)).toEqual([option]);
   });
 });

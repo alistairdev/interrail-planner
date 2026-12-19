@@ -7,6 +7,7 @@ const queryKeys = {
   fullPlan: (tripId: string) => ['trips', tripId, 'plan'] as const,
   places: ['places'] as const,
   apiKeys: ['apiKeys'] as const,
+  routingStatus: ['routing', 'status'] as const,
 };
 
 export function useTrips() {
@@ -121,5 +122,13 @@ export function useDisableApiKey() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys });
     },
+  });
+}
+
+export function useRoutingStatus() {
+  const dataSource = useDataSource();
+  return useQuery({
+    queryKey: queryKeys.routingStatus,
+    queryFn: () => dataSource.getRoutingStatus(),
   });
 }

@@ -2,11 +2,14 @@ import type {
   ApiKey,
   CreatedApiKey,
   FullPlan,
+  JourneyOption,
   Leg,
   Pass,
   Place,
   PlanItem,
   Reservation,
+  RoutingStation,
+  RoutingStatus,
   Segment,
   Stay,
   Stop,
@@ -21,9 +24,12 @@ export type {
   Leg,
   LockedSideEffects,
   Pass,
+  JourneyOption,
   Place,
   PlanItem,
   Reservation,
+  RoutingStation,
+  RoutingStatus,
   Segment,
   Stay,
   Stop,
@@ -62,6 +68,12 @@ export type SegmentRecord = LegRecord['segments'][number];
 export type ReservationRecord = SegmentRecord['reservations'][number];
 export type StayRecord = FullPlan['stays'][number];
 export type PlanItemRecord = FullPlan['planItems'][number];
+
+export interface SearchJourneysInput {
+  from: string;
+  to: string;
+  departAfter: string;
+}
 
 export interface NewPassInput {
   startDate?: string | null;
@@ -220,4 +232,7 @@ export interface DataSource {
   deleteStay(tripId: string, stopId: string, stayId: string, confirm?: boolean): Promise<Stay>;
   createPlanItem(tripId: string, stopId: string, input: NewPlanItemInput): Promise<PlanItem>;
   deletePlanItem(tripId: string, stopId: string, planItemId: string): Promise<PlanItem>;
+  getRoutingStatus(): Promise<RoutingStatus>;
+  searchStations(query: string): Promise<RoutingStation[]>;
+  searchJourneys(input: SearchJourneysInput): Promise<JourneyOption[]>;
 }

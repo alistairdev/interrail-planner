@@ -1,4 +1,5 @@
 import type { Database } from '@interrail/db';
+import type { RoutingAttribution, RoutingProvider } from '@interrail/routing';
 import type { AuthInstance } from '../auth/createAuth.js';
 import type { Clock } from '../clock.js';
 import type { ServiceContext } from '../services/context.js';
@@ -10,6 +11,8 @@ export interface ApiDeps {
   clock: Clock;
   checkDatabase: () => Promise<boolean>;
   auth: AuthInstance;
+  routingProvider: RoutingProvider | null;
+  routingAttribution: RoutingAttribution;
 }
 
 export interface AuthInfo {

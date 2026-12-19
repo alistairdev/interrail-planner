@@ -39,6 +39,18 @@ export type PlanItem = InferResponseType<
   Client['api']['v1']['trips'][':tripId']['stops'][':stopId']['plan-items']['$post'],
   201
 >;
+export type RoutingStatus = InferResponseType<
+  Client['api']['v1']['routing']['status']['$get'],
+  200
+>;
+export type RoutingStation = InferResponseType<
+  Client['api']['v1']['routing']['stations']['$get'],
+  200
+>[number];
+export type JourneyOption = InferResponseType<
+  Client['api']['v1']['routing']['journeys']['$get'],
+  200
+>[number];
 
 interface ErrorBody {
   error: { code: string; message: string };

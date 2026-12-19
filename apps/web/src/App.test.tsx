@@ -420,6 +420,21 @@ class FakeDataSource implements DataSource {
   deletePlanItem() {
     return Promise.reject(new Error('not implemented'));
   }
+
+  getRoutingStatus() {
+    return Promise.resolve({
+      enabled: false,
+      attribution: { text: 'Test timetable data', url: 'https://example.test/sources' },
+    });
+  }
+
+  searchStations() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  searchJourneys() {
+    return Promise.reject(new Error('not implemented'));
+  }
 }
 
 function signedInAuth(): FakeAuth {
