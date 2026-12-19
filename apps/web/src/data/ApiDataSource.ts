@@ -4,14 +4,34 @@ import type {
   CreatedApiKey,
   DataSource,
   FullPlan,
+  Leg,
   NewApiKeyInput,
+  NewLegInput,
+  NewPassInput,
   NewPlaceInput,
+  NewPlanItemInput,
+  NewReservationInput,
+  NewSegmentInput,
+  NewStayInput,
+  NewStopInput,
   NewTripInput,
+  Pass,
   Place,
   PlaceRecord,
+  PlanItem,
+  Reservation,
+  Segment,
+  Stay,
+  Stop,
   Trip,
   UndoResult,
+  UpdateLegInput,
+  UpdatePassInput,
   UpdatePlaceInput,
+  UpdateReservationInput,
+  UpdateSegmentInput,
+  UpdateStayInput,
+  UpdateStopInput,
 } from './types';
 
 interface ApiResponse<T> {
@@ -90,5 +110,218 @@ export class ApiDataSource implements DataSource {
 
   disableApiKey(tokenId: string): Promise<ApiKey> {
     return readJson(apiClient.api.v1.tokens[':tokenId'].$delete({ param: { tokenId } }));
+  }
+
+  createPass(tripId: string, input: NewPassInput): Promise<Pass> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].pass.$post({
+        param: { tripId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  updatePass(tripId: string, input: UpdatePassInput): Promise<Pass> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].pass.$patch({
+        param: { tripId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  createStop(tripId: string, input: NewStopInput): Promise<Stop> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].stops.$post({
+        param: { tripId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  updateStop(tripId: string, stopId: string, input: UpdateStopInput): Promise<Stop> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].stops[':stopId'].$patch({
+        param: { tripId, stopId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  deleteStop(tripId: string, stopId: string): Promise<Stop> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].stops[':stopId'].$delete({
+        param: { tripId, stopId },
+      }),
+    );
+  }
+
+  moveStop(tripId: string, stopId: string, position: number): Promise<Stop> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].stops[':stopId'].move.$post({
+        param: { tripId, stopId },
+        json: { position },
+      }),
+    );
+  }
+
+  createLeg(tripId: string, input: NewLegInput): Promise<Leg> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].legs.$post({
+        param: { tripId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  updateLeg(tripId: string, legId: string, input: UpdateLegInput, confirm = false): Promise<Leg> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].legs[':legId'].$patch({
+        param: { tripId, legId },
+        query: confirm ? { confirm: 'true' } : {},
+        json: { ...input },
+      }),
+    );
+  }
+
+  deleteLeg(tripId: string, legId: string, confirm = false): Promise<Leg> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].legs[':legId'].$delete({
+        param: { tripId, legId },
+        query: confirm ? { confirm: 'true' } : {},
+      }),
+    );
+  }
+
+  createSegment(tripId: string, legId: string, input: NewSegmentInput): Promise<Segment> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].legs[':legId'].segments.$post({
+        param: { tripId, legId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  updateSegment(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    input: UpdateSegmentInput,
+  ): Promise<Segment> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].legs[':legId'].segments[':segmentId'].$patch({
+        param: { tripId, legId, segmentId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  deleteSegment(tripId: string, legId: string, segmentId: string): Promise<Segment> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].legs[':legId'].segments[':segmentId'].$delete({
+        param: { tripId, legId, segmentId },
+      }),
+    );
+  }
+
+  createReservation(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    input: NewReservationInput,
+  ): Promise<Reservation> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].legs[':legId'].segments[':segmentId'].reservations.$post({
+        param: { tripId, legId, segmentId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  updateReservation(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    reservationId: string,
+    input: UpdateReservationInput,
+    confirm = false,
+  ): Promise<Reservation> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].legs[':legId'].segments[':segmentId'].reservations[
+        ':reservationId'
+      ].$patch({
+        param: { tripId, legId, segmentId, reservationId },
+        query: confirm ? { confirm: 'true' } : {},
+        json: { ...input },
+      }),
+    );
+  }
+
+  deleteReservation(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    reservationId: string,
+    confirm = false,
+  ): Promise<Reservation> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].legs[':legId'].segments[':segmentId'].reservations[
+        ':reservationId'
+      ].$delete({
+        param: { tripId, legId, segmentId, reservationId },
+        query: confirm ? { confirm: 'true' } : {},
+      }),
+    );
+  }
+
+  createStay(tripId: string, stopId: string, input: NewStayInput): Promise<Stay> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].stops[':stopId'].stays.$post({
+        param: { tripId, stopId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  updateStay(
+    tripId: string,
+    stopId: string,
+    stayId: string,
+    input: UpdateStayInput,
+    confirm = false,
+  ): Promise<Stay> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].stops[':stopId'].stays[':stayId'].$patch({
+        param: { tripId, stopId, stayId },
+        query: confirm ? { confirm: 'true' } : {},
+        json: { ...input },
+      }),
+    );
+  }
+
+  deleteStay(tripId: string, stopId: string, stayId: string, confirm = false): Promise<Stay> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].stops[':stopId'].stays[':stayId'].$delete({
+        param: { tripId, stopId, stayId },
+        query: confirm ? { confirm: 'true' } : {},
+      }),
+    );
+  }
+
+  createPlanItem(tripId: string, stopId: string, input: NewPlanItemInput): Promise<PlanItem> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].stops[':stopId']['plan-items'].$post({
+        param: { tripId, stopId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  deletePlanItem(tripId: string, stopId: string, planItemId: string): Promise<PlanItem> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].stops[':stopId']['plan-items'][':planItemId'].$delete({
+        param: { tripId, stopId, planItemId },
+      }),
+    );
   }
 }

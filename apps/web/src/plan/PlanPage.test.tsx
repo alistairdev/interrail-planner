@@ -1,0 +1,1258 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/client';
+import { DataSourceProvider } from '../data/context';
+import type {
+  DataSource,
+  FullPlan,
+  Leg,
+  NewLegInput,
+  NewPassInput,
+  NewPlanItemInput,
+  NewReservationInput,
+  NewSegmentInput,
+  NewStayInput,
+  NewStopInput,
+  Pass,
+  Place,
+  PlanItem,
+  Reservation,
+  Segment,
+  Stay,
+  Stop,
+  UpdateLegInput,
+  UpdatePassInput,
+  UpdateReservationInput,
+  UpdateSegmentInput,
+  UpdateStayInput,
+  UpdateStopInput,
+} from '../data/types';
+import type { PlaceSearchFn } from '../library/placeSearch';
+import { formatZonedAt, formatZonedInstant, textOrNull } from './format';
+import { LockedDialog } from './LockedDialog';
+import { PlanPage } from './PlanPage';
+
+type PlanLeg = FullPlan['legs'][number];
+type PlanSegment = PlanLeg['segments'][number];
+type PlanStop = FullPlan['stops'][number];
+
+const AUDIT = {
+  ownerId: 'owner-1',
+  createdAt: '2027-01-01T00:00:00Z',
+  updatedAt: '2027-01-01T00:00:00Z',
+  deletedAt: null,
+  version: 1,
+};
+
+const PLAN_PLACE = {
+  ...AUDIT,
+  id: 'place-stay-vienna',
+  name: 'Test Apartment Vienna',
+  kind: 'stay' as const,
+  subtype: null,
+  city: 'Vienna',
+  country: 'AT',
+  lat: 48.2,
+  lon: 16.37,
+  timeZone: 'Europe/Vienna',
+  address: 'Teststrasse 1',
+  priority: null,
+  status: 'saved' as const,
+  priceLevel: null,
+  priceMinor: null,
+  priceCurrency: null,
+  notes: null,
+  source: 'manual' as const,
+  meals: null,
+  timeNeededMinutes: null,
+  bookingNeeded: false,
+  openingNotes: null,
+  openingCheckedAt: null,
+};
+
+const ATTRACTION_PLACE = {
+  ...PLAN_PLACE,
+  id: 'place-museum',
+  name: 'Test Museum',
+  kind: 'attraction' as const,
+};
+
+function makePlan(): FullPlan {
+  const segDay: PlanSegment = {
+    ...AUDIT,
+    id: 'seg-day',
+    legId: 'leg-vienna-budapest',
+    position: 0,
+    operator: 'Test Rail',
+    serviceName: 'TR 100',
+    fromStation: 'Wien Hbf',
+    toStation: 'Budapest-Keleti',
+    fromLat: null,
+    fromLon: null,
+    toLat: null,
+    toLon: null,
+    departsAt: '2027-05-03T06:00:00Z',
+    departsTz: 'Europe/Vienna',
+    arrivesAt: '2027-05-03T08:30:00Z',
+    arrivesTz: 'Europe/Budapest',
+    usesPass: true,
+    isNight: false,
+    geometry: null,
+    source: 'manual',
+    reservations: [
+      {
+        ...AUDIT,
+        id: 'res-day',
+        segmentId: 'seg-day',
+        required: 'yes',
+        booked: false,
+        bookByDate: '2027-04-20',
+        opensDate: '2027-03-01',
+        reference: 'REF1',
+        coach: '12',
+        seat: '34',
+        ticketFileId: null,
+      },
+    ],
+  };
+  const segNight: PlanSegment = {
+    ...AUDIT,
+    id: 'seg-night',
+    legId: 'leg-budapest-belgrade',
+    position: 0,
+    operator: 'Test Night Rail',
+    serviceName: 'TN 200',
+    fromStation: 'Budapest-Keleti',
+    toStation: 'Beograd Centar',
+    fromLat: null,
+    fromLon: null,
+    toLat: null,
+    toLon: null,
+    departsAt: '2027-05-05T21:00:00Z',
+    departsTz: 'Europe/Budapest',
+    arrivesAt: '2027-05-06T05:30:00Z',
+    arrivesTz: 'Europe/Belgrade',
+    usesPass: true,
+    isNight: true,
+    geometry: null,
+    source: 'manual',
+    reservations: [],
+  };
+  const legDay: PlanLeg = {
+    ...AUDIT,
+    id: 'leg-vienna-budapest',
+    tripId: 'trip-1',
+    fromStopId: 'stop-vienna',
+    toStopId: 'stop-budapest',
+    mode: 'train',
+    payment: 'pass',
+    status: 'idea',
+    notes: null,
+    chosenOptionRef: null,
+    segments: [segDay],
+  };
+  const legNight: PlanLeg = {
+    ...AUDIT,
+    id: 'leg-budapest-belgrade',
+    tripId: 'trip-1',
+    fromStopId: 'stop-budapest',
+    toStopId: 'stop-belgrade',
+    mode: 'train',
+    payment: 'pass',
+    status: 'booked',
+    notes: null,
+    chosenOptionRef: null,
+    segments: [segNight],
+  };
+  const stopVienna: PlanStop = {
+    ...AUDIT,
+    id: 'stop-vienna',
+    tripId: 'trip-1',
+    position: 0,
+    city: 'Vienna',
+    country: 'AT',
+    lat: 48.2,
+    lon: 16.37,
+    timeZone: 'Europe/Vienna',
+    nights: 2,
+    fixedArrivalDate: null,
+    fixedDepartureDate: null,
+    budgetOverride: null,
+    notes: null,
+    arrivalDate: '2027-05-01',
+    departureDate: '2027-05-03',
+  };
+  const stopBudapest: PlanStop = {
+    ...AUDIT,
+    id: 'stop-budapest',
+    tripId: 'trip-1',
+    position: 1,
+    city: 'Budapest',
+    country: 'HU',
+    lat: 47.5,
+    lon: 19.04,
+    timeZone: 'Europe/Budapest',
+    nights: 3,
+    fixedArrivalDate: null,
+    fixedDepartureDate: null,
+    budgetOverride: null,
+    notes: null,
+    arrivalDate: '2027-05-03',
+    departureDate: '2027-05-06',
+  };
+  const stopBelgrade: PlanStop = {
+    ...AUDIT,
+    id: 'stop-belgrade',
+    tripId: 'trip-1',
+    position: 2,
+    city: 'Belgrade',
+    country: 'RS',
+    lat: 44.79,
+    lon: 20.45,
+    timeZone: 'Europe/Belgrade',
+    nights: 2,
+    fixedArrivalDate: null,
+    fixedDepartureDate: null,
+    budgetOverride: null,
+    notes: null,
+    arrivalDate: '2027-05-06',
+    departureDate: '2027-05-08',
+  };
+  return {
+    trip: {
+      ...AUDIT,
+      id: 'trip-1',
+      name: 'Fixture trip',
+      startDate: '2027-05-01',
+      baseCurrency: 'GBP',
+      budgetTotalMinor: 150000,
+      homeCountry: 'GB',
+    },
+    pass: {
+      ...AUDIT,
+      id: 'pass-1',
+      tripId: 'trip-1',
+      type: 'global',
+      class: 1,
+      travelDays: 7,
+      validity: 'P1M',
+      startDate: '2027-05-01',
+      notes: null,
+    },
+    stops: [stopVienna, stopBudapest, stopBelgrade],
+    legs: [legDay, legNight],
+    stays: [
+      {
+        ...AUDIT,
+        id: 'stay-vienna',
+        stopId: 'stop-vienna',
+        placeId: 'place-stay-vienna',
+        checkInDate: '2027-05-01',
+        checkOutDate: '2027-05-03',
+        checkInTime: '15:00',
+        freeCancelUntil: '2027-05-20T12:00:00Z',
+        freeCancelUntilTz: 'Europe/Vienna',
+        reference: 'ORIGINAL',
+        status: 'booked',
+        place: PLAN_PLACE,
+      },
+    ],
+    planItems: [
+      {
+        ...AUDIT,
+        id: 'item-museum',
+        stopId: 'stop-vienna',
+        placeId: 'place-museum',
+        date: '2027-05-02',
+        slot: 'morning',
+        fixedTime: '10:00',
+        booked: false,
+        place: ATTRACTION_PLACE,
+      },
+    ],
+    costs: [],
+    checks: [
+      {
+        severity: 'warning',
+        code: 'no_stay',
+        message: 'Budapest: no booked stay for 2027-05-05',
+        entityRefs: ['stop-budapest'],
+      },
+    ],
+    budget: {
+      stops: [],
+      totals: { pool: 0, sharedCosts: 0, estimate: 0, planned: 0, booked: 0, spent: 0 },
+    },
+    passUsage: {
+      travelDays: [
+        { date: '2027-05-03', segmentIds: ['seg-day'] },
+        { date: '2027-05-05', segmentIds: ['seg-night'] },
+      ],
+      estimatedDays: 1,
+      daysUsed: 3,
+      daysAllowed: 7,
+      window: { start: '2027-05-01', end: '2027-05-31' },
+      warnings: [
+        {
+          code: 'estimate',
+          message: 'Leg has pass segments without times; counted as one estimated day.',
+          entityRefs: ['seg-estimate'],
+        },
+      ],
+    },
+    suggestedPassStartDate: '2027-05-03',
+    today: '2027-05-02',
+  };
+}
+
+const LOCKED_EFFECTS = {
+  passUsage: { daysUsedChange: 1 },
+  checks: { added: [{ message: 'Vienna: no booked stay for 2027-05-02' }], resolved: [] },
+  lostFreeCancellation: {
+    stayId: 'stay-vienna',
+    freeCancelUntil: { at: '2027-05-20T12:00:00Z', timeZone: 'Europe/Vienna' },
+  },
+};
+
+function resolveFound<T>(item: T | undefined, label: string): Promise<T> {
+  if (item === undefined) {
+    return Promise.reject(new Error(`missing ${label}`));
+  }
+  return Promise.resolve(item);
+}
+
+class PlanFakeDataSource implements DataSource {
+  plan = makePlan();
+  places: Place[] = [
+    { ...PLAN_PLACE, planned: true, links: [] },
+    { ...ATTRACTION_PLACE, planned: true, links: [] },
+  ];
+  createPassCalls: { tripId: string; input: NewPassInput }[] = [];
+  updatePassCalls: { tripId: string; input: UpdatePassInput }[] = [];
+  createStopCalls: { tripId: string; input: NewStopInput }[] = [];
+  updateStopCalls: { tripId: string; stopId: string; input: UpdateStopInput }[] = [];
+  deleteStopCalls: { tripId: string; stopId: string }[] = [];
+  moveStopCalls: { tripId: string; stopId: string; position: number }[] = [];
+  createLegCalls: { tripId: string; input: NewLegInput }[] = [];
+  updateLegCalls: {
+    tripId: string;
+    legId: string;
+    input: UpdateLegInput;
+    confirm: boolean;
+  }[] = [];
+  deleteLegCalls: { tripId: string; legId: string; confirm: boolean }[] = [];
+  createSegmentCalls: { tripId: string; legId: string; input: NewSegmentInput }[] = [];
+  updateSegmentCalls: {
+    tripId: string;
+    legId: string;
+    segmentId: string;
+    input: UpdateSegmentInput;
+  }[] = [];
+  deleteSegmentCalls: { tripId: string; legId: string; segmentId: string }[] = [];
+  createReservationCalls: {
+    tripId: string;
+    legId: string;
+    segmentId: string;
+    input: NewReservationInput;
+  }[] = [];
+  updateReservationCalls: {
+    tripId: string;
+    legId: string;
+    segmentId: string;
+    reservationId: string;
+    input: UpdateReservationInput;
+    confirm: boolean;
+  }[] = [];
+  deleteReservationCalls: {
+    tripId: string;
+    legId: string;
+    segmentId: string;
+    reservationId: string;
+    confirm: boolean;
+  }[] = [];
+  createStayCalls: { tripId: string; stopId: string; input: NewStayInput }[] = [];
+  updateStayCalls: {
+    tripId: string;
+    stopId: string;
+    stayId: string;
+    input: UpdateStayInput;
+    confirm: boolean;
+  }[] = [];
+  deleteStayCalls: {
+    tripId: string;
+    stopId: string;
+    stayId: string;
+    confirm: boolean;
+  }[] = [];
+  createPlanItemCalls: { tripId: string; stopId: string; input: NewPlanItemInput }[] = [];
+  deletePlanItemCalls: { tripId: string; stopId: string; planItemId: string }[] = [];
+
+  listTrips() {
+    return Promise.resolve([this.plan.trip]);
+  }
+
+  createTrip() {
+    return Promise.reject(new Error('not used'));
+  }
+
+  getFullPlan() {
+    return Promise.resolve(this.plan);
+  }
+
+  listPlaces() {
+    return Promise.resolve(this.places);
+  }
+
+  createPlace() {
+    return Promise.reject(new Error('not used'));
+  }
+
+  updatePlace() {
+    return Promise.reject(new Error('not used'));
+  }
+
+  mergePlaces() {
+    return Promise.reject(new Error('not used'));
+  }
+
+  undo() {
+    return Promise.reject(new Error('not used'));
+  }
+
+  listApiKeys() {
+    return Promise.reject(new Error('not used'));
+  }
+
+  createApiKey() {
+    return Promise.reject(new Error('not used'));
+  }
+
+  disableApiKey() {
+    return Promise.reject(new Error('not used'));
+  }
+
+  createPass(tripId: string, input: NewPassInput): Promise<Pass> {
+    this.createPassCalls.push({ tripId, input });
+    const created: Pass = {
+      ...AUDIT,
+      id: 'pass-new',
+      tripId,
+      type: 'global',
+      class: 1,
+      travelDays: 7,
+      validity: 'P1M',
+      startDate: input.startDate ?? null,
+      notes: null,
+    };
+    return Promise.resolve(created);
+  }
+
+  updatePass(tripId: string, input: UpdatePassInput): Promise<Pass> {
+    this.updatePassCalls.push({ tripId, input });
+    const pass = this.plan.pass;
+    if (pass === null) {
+      return Promise.reject(new Error('missing pass'));
+    }
+    return Promise.resolve(pass);
+  }
+
+  createStop(tripId: string, input: NewStopInput): Promise<Stop> {
+    this.createStopCalls.push({ tripId, input });
+    return resolveFound(this.plan.stops[0], 'stop');
+  }
+
+  updateStop(tripId: string, stopId: string, input: UpdateStopInput): Promise<Stop> {
+    this.updateStopCalls.push({ tripId, stopId, input });
+    return resolveFound(
+      this.plan.stops.find((item) => item.id === stopId),
+      'stop',
+    );
+  }
+
+  deleteStop(tripId: string, stopId: string): Promise<Stop> {
+    this.deleteStopCalls.push({ tripId, stopId });
+    return resolveFound(
+      this.plan.stops.find((item) => item.id === stopId),
+      'stop',
+    );
+  }
+
+  moveStop(tripId: string, stopId: string, position: number): Promise<Stop> {
+    this.moveStopCalls.push({ tripId, stopId, position });
+    return resolveFound(
+      this.plan.stops.find((item) => item.id === stopId),
+      'stop',
+    );
+  }
+
+  createLeg(tripId: string, input: NewLegInput): Promise<Leg> {
+    this.createLegCalls.push({ tripId, input });
+    return resolveFound(this.plan.legs[0], 'leg');
+  }
+
+  updateLeg(tripId: string, legId: string, input: UpdateLegInput, confirm = false): Promise<Leg> {
+    this.updateLegCalls.push({ tripId, legId, input, confirm });
+    return resolveFound(
+      this.plan.legs.find((item) => item.id === legId),
+      'leg',
+    );
+  }
+
+  deleteLeg(tripId: string, legId: string, confirm = false): Promise<Leg> {
+    this.deleteLegCalls.push({ tripId, legId, confirm });
+    return resolveFound(
+      this.plan.legs.find((item) => item.id === legId),
+      'leg',
+    );
+  }
+
+  createSegment(tripId: string, legId: string, input: NewSegmentInput): Promise<Segment> {
+    this.createSegmentCalls.push({ tripId, legId, input });
+    const leg = this.plan.legs.find((item) => item.id === legId);
+    return resolveFound(leg?.segments[0], 'segment');
+  }
+
+  updateSegment(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    input: UpdateSegmentInput,
+  ): Promise<Segment> {
+    this.updateSegmentCalls.push({ tripId, legId, segmentId, input });
+    return resolveFound(
+      this.plan.legs.flatMap((leg) => leg.segments).find((item) => item.id === segmentId),
+      'segment',
+    );
+  }
+
+  deleteSegment(tripId: string, legId: string, segmentId: string): Promise<Segment> {
+    this.deleteSegmentCalls.push({ tripId, legId, segmentId });
+    return resolveFound(
+      this.plan.legs.flatMap((leg) => leg.segments).find((item) => item.id === segmentId),
+      'segment',
+    );
+  }
+
+  private findReservation(reservationId: string) {
+    return this.plan.legs
+      .flatMap((leg) => leg.segments)
+      .flatMap((segment) => segment.reservations)
+      .find((item) => item.id === reservationId);
+  }
+
+  createReservation(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    input: NewReservationInput,
+  ): Promise<Reservation> {
+    this.createReservationCalls.push({ tripId, legId, segmentId, input });
+    return resolveFound(
+      this.plan.legs.flatMap((leg) => leg.segments).flatMap((segment) => segment.reservations)[0],
+      'reservation',
+    );
+  }
+
+  updateReservation(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    reservationId: string,
+    input: UpdateReservationInput,
+    confirm = false,
+  ): Promise<Reservation> {
+    this.updateReservationCalls.push({ tripId, legId, segmentId, reservationId, input, confirm });
+    return resolveFound(this.findReservation(reservationId), 'reservation');
+  }
+
+  deleteReservation(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    reservationId: string,
+    confirm = false,
+  ): Promise<Reservation> {
+    this.deleteReservationCalls.push({ tripId, legId, segmentId, reservationId, confirm });
+    return resolveFound(this.findReservation(reservationId), 'reservation');
+  }
+
+  createStay(tripId: string, stopId: string, input: NewStayInput): Promise<Stay> {
+    this.createStayCalls.push({ tripId, stopId, input });
+    return resolveFound(this.plan.stays[0], 'stay');
+  }
+
+  updateStay(
+    tripId: string,
+    stopId: string,
+    stayId: string,
+    input: UpdateStayInput,
+    confirm = false,
+  ): Promise<Stay> {
+    this.updateStayCalls.push({ tripId, stopId, stayId, input, confirm });
+    const stay = this.plan.stays.find((item) => item.id === stayId);
+    if (stay !== undefined && !confirm && stay.status === 'booked') {
+      return Promise.reject(new ApiError('locked', 'Item is locked', LOCKED_EFFECTS));
+    }
+    return resolveFound(stay, 'stay');
+  }
+
+  deleteStay(tripId: string, stopId: string, stayId: string, confirm = false): Promise<Stay> {
+    this.deleteStayCalls.push({ tripId, stopId, stayId, confirm });
+    return resolveFound(
+      this.plan.stays.find((item) => item.id === stayId),
+      'stay',
+    );
+  }
+
+  createPlanItem(tripId: string, stopId: string, input: NewPlanItemInput): Promise<PlanItem> {
+    this.createPlanItemCalls.push({ tripId, stopId, input });
+    return resolveFound(this.plan.planItems[0], 'plan item');
+  }
+
+  deletePlanItem(tripId: string, stopId: string, planItemId: string): Promise<PlanItem> {
+    this.deletePlanItemCalls.push({ tripId, stopId, planItemId });
+    return resolveFound(
+      this.plan.planItems.find((entry) => entry.id === planItemId),
+      'plan item',
+    );
+  }
+}
+
+const noResultsSearch: PlaceSearchFn = () => Promise.resolve([]);
+
+function renderPlan(dataSource: PlanFakeDataSource, placeSearch: PlaceSearchFn = noResultsSearch) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <DataSourceProvider dataSource={dataSource}>
+        <MemoryRouter initialEntries={['/trips/trip-1/plan']}>
+          <Routes>
+            <Route path="/trips/:tripId/plan" element={<PlanPage placeSearch={placeSearch} />} />
+          </Routes>
+        </MemoryRouter>
+      </DataSourceProvider>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+});
+
+async function openStayEditor(user: ReturnType<typeof userEvent.setup>) {
+  const stayGroup = await screen.findByRole('group', { name: 'Stay Test Apartment Vienna' });
+  await user.click(within(stayGroup).getByRole('button', { name: 'Edit stay' }));
+  const reference = within(stayGroup).getByLabelText('Reference');
+  await user.clear(reference);
+  await user.type(reference, 'CHANGED');
+  await user.click(within(stayGroup).getByRole('button', { name: 'Save stay' }));
+}
+
+describe('plan screen', () => {
+  it('shows used, free and estimated pass days from the full plan', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    renderPlan(dataSource);
+    const passRegion = await screen.findByRole('region', { name: 'Pass counter' });
+    expect(within(passRegion).getByText('3 of 7 used')).toBeTruthy();
+    expect(within(passRegion).getByText('Valid 2027-05-01 to 2027-05-31')).toBeTruthy();
+    expect(within(passRegion).getAllByRole('button', { name: /^Used travel day/ })).toHaveLength(2);
+    expect(
+      within(passRegion).getAllByRole('button', { name: /^Estimated travel day/ }),
+    ).toHaveLength(1);
+    expect(within(passRegion).getAllByRole('button', { name: /^Free travel day/ })).toHaveLength(4);
+
+    await user.click(
+      within(passRegion).getByRole('button', { name: 'Used travel day 2027-05-05' }),
+    );
+    const dayRegion = within(passRegion).getByRole('region', { name: 'Pass day segments' });
+    expect(within(dayRegion).getByText(/Budapest-Keleti to Beograd Centar/)).toBeTruthy();
+
+    await user.click(within(passRegion).getByRole('button', { name: 'Use suggested date' }));
+    await waitFor(() => {
+      expect(dataSource.updatePassCalls).toEqual([
+        { tripId: 'trip-1', input: { startDate: '2027-05-03', version: 1 } },
+      ]);
+    });
+  });
+
+  it('calls move with the right position when using the keyboard buttons', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    renderPlan(dataSource);
+    await user.click(await screen.findByRole('button', { name: 'Move Budapest up' }));
+    await waitFor(() => {
+      expect(dataSource.moveStopCalls).toEqual([
+        { tripId: 'trip-1', stopId: 'stop-budapest', position: 0 },
+      ]);
+    });
+    await user.click(screen.getByRole('button', { name: 'Move Vienna down' }));
+    await waitFor(() => {
+      expect(dataSource.moveStopCalls).toEqual([
+        { tripId: 'trip-1', stopId: 'stop-budapest', position: 0 },
+        { tripId: 'trip-1', stopId: 'stop-vienna', position: 1 },
+      ]);
+    });
+  });
+
+  it('converts a segment entered with Budapest local times into UTC instants and zones', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    renderPlan(dataSource);
+    const leg = await screen.findByRole('region', { name: 'Leg Budapest to Belgrade' });
+    await user.click(within(leg).getByRole('button', { name: 'Add segment' }));
+    const form = within(leg).getByRole('form', { name: 'Add segment' });
+    await user.type(within(form).getByLabelText('From station'), 'Budapest-Keleti');
+    await user.type(within(form).getByLabelText('To station'), 'Beograd Centar');
+    fireEvent.change(within(form).getByLabelText('Departure date'), {
+      target: { value: '2027-05-06' },
+    });
+    fireEvent.change(within(form).getByLabelText('Departure time'), {
+      target: { value: '23:00' },
+    });
+    fireEvent.change(within(form).getByLabelText('Arrival date'), {
+      target: { value: '2027-05-07' },
+    });
+    fireEvent.change(within(form).getByLabelText('Arrival time'), {
+      target: { value: '07:00' },
+    });
+    await user.type(within(form).getByLabelText('Operator'), 'Test Rail');
+    await user.type(within(form).getByLabelText('Service'), 'TR 300');
+    expect(
+      within(form).getByRole<HTMLInputElement>('checkbox', { name: 'Uses pass' }).checked,
+    ).toBe(true);
+    await user.click(within(form).getByRole('button', { name: 'Save segment' }));
+    await waitFor(() => {
+      expect(dataSource.createSegmentCalls).toHaveLength(1);
+    });
+    expect(dataSource.createSegmentCalls[0]).toMatchObject({
+      tripId: 'trip-1',
+      legId: 'leg-budapest-belgrade',
+      input: {
+        fromStation: 'Budapest-Keleti',
+        toStation: 'Beograd Centar',
+        departsAt: '2027-05-06T21:00:00Z',
+        departsTz: 'Europe/Budapest',
+        arrivesAt: '2027-05-07T05:00:00Z',
+        arrivesTz: 'Europe/Belgrade',
+        usesPass: true,
+        isNight: false,
+      },
+    });
+  });
+
+  it('shows side effects for a booked stay and resends with confirm=true', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    renderPlan(dataSource);
+    await openStayEditor(user);
+    await waitFor(() => {
+      expect(dataSource.updateStayCalls).toHaveLength(1);
+    });
+    expect(dataSource.updateStayCalls[0]?.confirm).toBe(false);
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm locked change' });
+    expect(within(dialog).getByText('use 1 more pass day')).toBeTruthy();
+    expect(within(dialog).getByText(/lose free cancellation/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => {
+      expect(dataSource.updateStayCalls).toHaveLength(2);
+    });
+    expect(dataSource.updateStayCalls[1]).toMatchObject({
+      stayId: 'stay-vienna',
+      input: { reference: 'CHANGED' },
+      confirm: true,
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('sends nothing more when the locked change dialog is cancelled', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    renderPlan(dataSource);
+    await openStayEditor(user);
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm locked change' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(dataSource.updateStayCalls).toHaveLength(1);
+    expect(dataSource.updateStayCalls.some((call) => call.confirm)).toBe(false);
+  });
+
+  it('scrolls to and highlights the entity referenced by a check', async () => {
+    const scrollSpy = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      value: scrollSpy,
+      configurable: true,
+    });
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    renderPlan(dataSource);
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Budapest: no booked stay for 2027-05-05',
+      }),
+    );
+    const target = document.getElementById('stop-budapest');
+    expect(target?.dataset.highlighted).toBe('true');
+    expect(scrollSpy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+  });
+
+  it('shows a night segment under its leg with both local dates', async () => {
+    const dataSource = new PlanFakeDataSource();
+    renderPlan(dataSource);
+    const leg = await screen.findByRole('region', { name: 'Leg Budapest to Belgrade' });
+    expect(within(leg).getByText(/2027-05-05 23:00 \(Europe\/Budapest\)/)).toBeTruthy();
+    expect(within(leg).getByText(/2027-05-06 07:30 \(Europe\/Belgrade\)/)).toBeTruthy();
+  });
+
+  it('adds a stop from city search without sending a time zone', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    const search: PlaceSearchFn = () =>
+      Promise.resolve([
+        {
+          id: 'city-1',
+          name: 'Thessaloniki',
+          city: 'Thessaloniki',
+          country: 'GR',
+          lat: 40.64,
+          lon: 22.94,
+          address: null,
+        },
+      ]);
+    renderPlan(dataSource, search);
+    await user.type(await screen.findByLabelText('Search cities for a new stop'), 'Thessaloniki');
+    await user.click(screen.getByRole('button', { name: 'Search city' }));
+    await user.click(await screen.findByRole('button', { name: 'Thessaloniki' }));
+    await waitFor(() => {
+      expect(dataSource.createStopCalls).toHaveLength(1);
+    });
+    expect(dataSource.createStopCalls[0]?.input).toMatchObject({
+      position: 3,
+      city: 'Thessaloniki',
+      country: 'GR',
+      nights: 1,
+    });
+    expect(dataSource.createStopCalls[0]?.input.timeZone).toBeUndefined();
+  });
+
+  it('adds a plan item from the library and removes it without touching places', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    renderPlan(dataSource);
+    const itemsRegion = await screen.findByRole('region', { name: 'Plan items for Vienna' });
+    await user.click(within(itemsRegion).getByRole('button', { name: 'Add plan item' }));
+    const form = within(itemsRegion).getByRole('form', { name: 'Add plan item' });
+    fireEvent.change(within(form).getByLabelText('Date'), { target: { value: '2027-05-02' } });
+    await user.selectOptions(within(form).getByLabelText('Slot'), 'evening');
+    fireEvent.change(within(form).getByLabelText('Fixed time'), { target: { value: '19:30' } });
+    await user.click(within(form).getByRole('button', { name: 'Save plan item' }));
+    await waitFor(() => {
+      expect(dataSource.createPlanItemCalls).toHaveLength(1);
+    });
+    expect(dataSource.createPlanItemCalls[0]?.input).toMatchObject({
+      placeId: 'place-stay-vienna',
+      date: '2027-05-02',
+      slot: 'evening',
+      fixedTime: '19:30',
+    });
+  });
+
+  it('validates and saves the pass start date and lists estimated days', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    renderPlan(dataSource);
+    const passRegion = await screen.findByRole('region', { name: 'Pass counter' });
+    await user.click(within(passRegion).getByRole('button', { name: 'Estimated travel day 1' }));
+    expect(
+      within(passRegion).getByRole('region', { name: 'Pass day segments' }).textContent,
+    ).toContain('No segments on this day.');
+    await user.click(within(passRegion).getByRole('button', { name: 'Free travel day 4' }));
+    await user.click(within(passRegion).getByRole('button', { name: 'Free travel day 4' }));
+    expect(within(passRegion).queryByRole('region', { name: 'Pass day segments' })).toBeNull();
+
+    const startInput = within(passRegion).getByLabelText('Pass start date');
+    fireEvent.change(startInput, { target: { value: '' } });
+    await user.click(within(passRegion).getByRole('button', { name: 'Set pass start date' }));
+    expect(within(passRegion).getByRole('alert').textContent).toBe('Choose a pass start date');
+    fireEvent.change(startInput, { target: { value: '2027-05-02' } });
+    await user.click(within(passRegion).getByRole('button', { name: 'Set pass start date' }));
+    await waitFor(() => {
+      expect(dataSource.updatePassCalls).toEqual([
+        { tripId: 'trip-1', input: { startDate: '2027-05-02', version: 1 } },
+      ]);
+    });
+  });
+
+  it('creates a pass when the trip has none', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    dataSource.plan.pass = null;
+    dataSource.plan.passUsage = null;
+    dataSource.plan.suggestedPassStartDate = null;
+    renderPlan(dataSource);
+    const passRegion = await screen.findByRole('region', { name: 'Pass counter' });
+    expect(within(passRegion).getByText('No pass set for this trip.')).toBeTruthy();
+    await user.click(within(passRegion).getByRole('button', { name: 'Create 7-day pass' }));
+    await waitFor(() => {
+      expect(dataSource.createPassCalls).toEqual([
+        { tripId: 'trip-1', input: { startDate: null } },
+      ]);
+    });
+  });
+
+  it('describes freed pass days, resolved checks and empty locked side effects', () => {
+    const { rerender } = render(
+      <LockedDialog
+        sideEffects={{
+          passUsage: { daysUsedChange: -2 },
+          checks: { added: [], resolved: [{ message: 'Old check' }] },
+          lostFreeCancellation: null,
+        }}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('free 2 pass days')).toBeTruthy();
+    expect(screen.getByText('resolve check: Old check')).toBeTruthy();
+    rerender(
+      <LockedDialog
+        sideEffects={{
+          passUsage: { daysUsedChange: 0 },
+          checks: { added: [], resolved: [] },
+          lostFreeCancellation: null,
+        }}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('change the locked item')).toBeTruthy();
+  });
+
+  it('formats optional zoned instants and trims optional text', () => {
+    expect(formatZonedInstant(null)).toBe('');
+    expect(formatZonedAt(null, 'Europe/Vienna')).toBe('');
+    expect(formatZonedAt('2027-05-01T10:00:00Z', null)).toBe('');
+    expect(textOrNull('   ')).toBeNull();
+    expect(textOrNull('  value  ')).toBe('value');
+  });
+
+  it('edits and deletes legs, segments and reservations', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    renderPlan(dataSource);
+    const legDay = await screen.findByRole('region', { name: 'Leg Vienna to Budapest' });
+    await user.selectOptions(within(legDay).getByLabelText('Mode'), 'bus');
+    await user.selectOptions(within(legDay).getByLabelText('Payment'), 'ticket');
+    await user.selectOptions(within(legDay).getByLabelText('Status'), 'confirmed');
+    await user.click(within(legDay).getByRole('button', { name: 'Save leg' }));
+    await waitFor(() => {
+      expect(dataSource.updateLegCalls[0]).toMatchObject({
+        tripId: 'trip-1',
+        legId: 'leg-vienna-budapest',
+        input: { mode: 'bus', payment: 'ticket', status: 'confirmed', version: 1 },
+        confirm: false,
+      });
+    });
+
+    await user.click(within(legDay).getByRole('button', { name: 'Add segment' }));
+    const addForm = within(legDay).getByRole('form', { name: 'Add segment' });
+    await user.click(within(addForm).getByRole('button', { name: 'Save segment' }));
+    expect(within(addForm).getByRole('alert').textContent).toBe('Stations are required');
+    await user.type(within(addForm).getByLabelText('From station'), 'A');
+    await user.type(within(addForm).getByLabelText('To station'), 'B');
+    fireEvent.change(within(addForm).getByLabelText('Departure date'), {
+      target: { value: '2027-05-03' },
+    });
+    await user.click(within(addForm).getByRole('button', { name: 'Save segment' }));
+    expect(within(addForm).getByRole('alert').textContent).toBe(
+      'Enter both departure date and time',
+    );
+    await user.click(within(addForm).getByRole('button', { name: 'Cancel' }));
+    expect(within(legDay).queryByRole('form', { name: 'Add segment' })).toBeNull();
+
+    const segDay = within(legDay).getByRole('group', {
+      name: 'Segment Wien Hbf to Budapest-Keleti',
+    });
+    await user.click(within(segDay).getByRole('button', { name: 'Edit segment' }));
+    const editForm = within(segDay).getByRole('form', { name: 'Edit segment' });
+    expect(within(editForm).getByLabelText<HTMLInputElement>('From station').value).toBe(
+      'Wien Hbf',
+    );
+    const operator = within(editForm).getByLabelText('Operator');
+    await user.clear(operator);
+    await user.type(operator, 'Changed Rail');
+    await user.click(within(editForm).getByRole('button', { name: 'Save segment' }));
+    await waitFor(() => {
+      expect(dataSource.updateSegmentCalls[0]).toMatchObject({
+        legId: 'leg-vienna-budapest',
+        segmentId: 'seg-day',
+        input: { operator: 'Changed Rail', version: 1, usesPass: true, isNight: false },
+      });
+    });
+
+    const reference = within(segDay).getByLabelText('Reference');
+    await user.clear(reference);
+    await user.type(reference, 'REF2');
+    await user.click(within(segDay).getByRole('button', { name: 'Save reservation' }));
+    await waitFor(() => {
+      expect(dataSource.updateReservationCalls[0]).toMatchObject({
+        reservationId: 'res-day',
+        input: { reference: 'REF2', version: 1 },
+        confirm: false,
+      });
+    });
+
+    const legNight = await screen.findByRole('region', { name: 'Leg Budapest to Belgrade' });
+    const segNight = within(legNight).getByRole('group', {
+      name: 'Segment Budapest-Keleti to Beograd Centar',
+    });
+    await user.click(within(segNight).getByRole('button', { name: 'Add reservation' }));
+    const addReservation = within(segNight).getByRole('form', { name: 'Add reservation' });
+    await user.selectOptions(within(addReservation).getByLabelText('Required'), 'yes');
+    await user.click(within(addReservation).getByRole('checkbox', { name: 'Booked' }));
+    fireEvent.change(within(addReservation).getByLabelText('Book-by date'), {
+      target: { value: '2027-04-15' },
+    });
+    await user.type(within(addReservation).getByLabelText('Reference'), 'NIGHT99');
+    await user.click(within(addReservation).getByRole('button', { name: 'Save reservation' }));
+    await waitFor(() => {
+      expect(dataSource.createReservationCalls[0]).toMatchObject({
+        legId: 'leg-budapest-belgrade',
+        segmentId: 'seg-night',
+        input: {
+          required: 'yes',
+          booked: true,
+          bookByDate: '2027-04-15',
+          reference: 'NIGHT99',
+        },
+      });
+    });
+
+    await user.click(within(segDay).getByRole('button', { name: 'Delete segment' }));
+    await waitFor(() => {
+      expect(dataSource.deleteSegmentCalls[0]).toMatchObject({
+        legId: 'leg-vienna-budapest',
+        segmentId: 'seg-day',
+      });
+    });
+    await user.click(within(legDay).getByRole('button', { name: 'Delete leg' }));
+    await waitFor(() => {
+      expect(dataSource.deleteLegCalls[0]).toMatchObject({
+        legId: 'leg-vienna-budapest',
+        confirm: false,
+      });
+    });
+  });
+
+  it('adds a leg between consecutive stops when none exists', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    dataSource.plan.legs = [];
+    renderPlan(dataSource);
+    await user.click(
+      await screen.findByRole('button', { name: 'Add leg from Vienna to Budapest' }),
+    );
+    await waitFor(() => {
+      expect(dataSource.createLegCalls).toEqual([
+        {
+          tripId: 'trip-1',
+          input: { fromStopId: 'stop-vienna', toStopId: 'stop-budapest' },
+        },
+      ]);
+    });
+  });
+
+  it('shows estimate text when a segment has no times', async () => {
+    const dataSource = new PlanFakeDataSource();
+    const segment = dataSource.plan.legs[0]?.segments[0];
+    if (segment === undefined) {
+      throw new Error('missing fixture segment');
+    }
+    segment.departsAt = null;
+    renderPlan(dataSource);
+    const legDay = await screen.findByRole('region', { name: 'Leg Vienna to Budapest' });
+    expect(within(legDay).getByText('No times yet (estimate)')).toBeTruthy();
+  });
+
+  it('validates and adds stays, toggles sections and deletes stays and plan items', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    renderPlan(dataSource);
+    const toggle = await screen.findByRole('button', {
+      name: 'Stays and plan items for Vienna',
+    });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('region', { name: 'Stays for Vienna' })).toBeNull();
+    await user.click(toggle);
+    const staysRegion = screen.getByRole('region', { name: 'Stays for Vienna' });
+    await user.click(within(staysRegion).getByRole('button', { name: 'Add stay' }));
+    let form = within(staysRegion).getByRole('form', { name: 'Add stay' });
+    await user.selectOptions(within(form).getByLabelText('Stay place'), '');
+    await user.click(within(form).getByRole('button', { name: 'Save stay' }));
+    expect(within(form).getByRole('alert').textContent).toBe(
+      'Choose a stay place from the library',
+    );
+    await user.selectOptions(within(form).getByLabelText('Stay place'), 'place-stay-vienna');
+    fireEvent.change(within(form).getByLabelText('Check-out date'), { target: { value: '' } });
+    await user.click(within(form).getByRole('button', { name: 'Save stay' }));
+    expect(within(form).getByRole('alert').textContent).toBe(
+      'Check-in and check-out dates are required',
+    );
+    fireEvent.change(within(form).getByLabelText('Check-out date'), {
+      target: { value: '2027-05-03' },
+    });
+    fireEvent.change(within(form).getByLabelText('Free cancellation date'), {
+      target: { value: '2027-05-20' },
+    });
+    await user.click(within(form).getByRole('button', { name: 'Save stay' }));
+    expect(within(form).getByRole('alert').textContent).toBe(
+      'Enter both free cancellation date and time',
+    );
+    fireEvent.change(within(form).getByLabelText('Free cancellation date'), {
+      target: { value: '' },
+    });
+    fireEvent.change(within(form).getByLabelText('Check-in time'), {
+      target: { value: '15:00' },
+    });
+    await user.type(within(form).getByLabelText('Reference'), 'HOTEL1');
+    await user.selectOptions(within(form).getByLabelText('Status'), 'booked');
+    await user.click(within(form).getByRole('button', { name: 'Save stay' }));
+    await waitFor(() => {
+      expect(dataSource.createStayCalls).toHaveLength(1);
+    });
+    expect(dataSource.createStayCalls[0]).toMatchObject({
+      stopId: 'stop-vienna',
+      input: {
+        placeId: 'place-stay-vienna',
+        checkInDate: '2027-05-01',
+        checkOutDate: '2027-05-03',
+        checkInTime: '15:00',
+        freeCancelUntil: null,
+        freeCancelUntilTz: null,
+        reference: 'HOTEL1',
+        status: 'booked',
+      },
+    });
+
+    await user.click(within(staysRegion).getByRole('button', { name: 'Add stay' }));
+    form = within(staysRegion).getByRole('form', { name: 'Add stay' });
+    fireEvent.change(within(form).getByLabelText('Free cancellation date'), {
+      target: { value: '2027-05-20' },
+    });
+    fireEvent.change(within(form).getByLabelText('Free cancellation time'), {
+      target: { value: '14:00' },
+    });
+    await user.type(within(form).getByLabelText('Reference'), 'HOTEL2');
+    await user.click(within(form).getByRole('button', { name: 'Save stay' }));
+    await waitFor(() => {
+      expect(dataSource.createStayCalls).toHaveLength(2);
+    });
+    expect(dataSource.createStayCalls[1]).toMatchObject({
+      input: {
+        freeCancelUntil: '2027-05-20T12:00:00Z',
+        freeCancelUntilTz: 'Europe/Vienna',
+        reference: 'HOTEL2',
+      },
+    });
+
+    const stayGroup = within(staysRegion).getByRole('group', {
+      name: 'Stay Test Apartment Vienna',
+    });
+    await user.click(within(stayGroup).getByRole('button', { name: 'Delete stay' }));
+    await waitFor(() => {
+      expect(dataSource.deleteStayCalls[0]).toMatchObject({
+        stayId: 'stay-vienna',
+        confirm: false,
+      });
+    });
+
+    const itemsRegion = screen.getByRole('region', { name: 'Plan items for Vienna' });
+    const itemGroup = within(itemsRegion).getByRole('group', { name: 'Plan item Test Museum' });
+    await user.click(within(itemGroup).getByRole('button', { name: 'Remove plan item' }));
+    await waitFor(() => {
+      expect(dataSource.deletePlanItemCalls).toEqual([
+        { tripId: 'trip-1', stopId: 'stop-vienna', planItemId: 'item-museum' },
+      ]);
+    });
+  });
+
+  it('saves and deletes a stop and validates nights', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    renderPlan(dataSource);
+    const stopItem = await screen.findByRole('listitem', { name: 'Stop Vienna' });
+    const nights = within(stopItem).getByLabelText('Nights for Vienna');
+    fireEvent.change(nights, { target: { value: '-1' } });
+    await user.click(within(stopItem).getByRole('button', { name: 'Save stop' }));
+    expect(within(stopItem).getByRole('alert').textContent).toBe('Nights must be a whole number');
+    fireEvent.change(nights, { target: { value: '3' } });
+    fireEvent.change(within(stopItem).getByLabelText('Fixed arrival date for Vienna'), {
+      target: { value: '2027-05-02' },
+    });
+    await user.click(within(stopItem).getByRole('button', { name: 'Save stop' }));
+    await waitFor(() => {
+      expect(dataSource.updateStopCalls[0]).toMatchObject({
+        stopId: 'stop-vienna',
+        input: {
+          nights: 3,
+          fixedArrivalDate: '2027-05-02',
+          fixedDepartureDate: null,
+          version: 1,
+        },
+      });
+    });
+    await user.click(within(stopItem).getByRole('button', { name: 'Delete stop' }));
+    await waitFor(() => {
+      expect(dataSource.deleteStopCalls).toEqual([{ tripId: 'trip-1', stopId: 'stop-vienna' }]);
+    });
+  });
+
+  it('reports city search errors and refuses results without a country', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    const search: PlaceSearchFn = (query) =>
+      query === 'fail'
+        ? Promise.reject(new Error('Search offline'))
+        : Promise.resolve([
+            {
+              id: 'x',
+              name: 'Nowhere',
+              city: null,
+              country: null,
+              lat: 1,
+              lon: 2,
+              address: null,
+            },
+          ]);
+    renderPlan(dataSource, search);
+    const input = await screen.findByLabelText('Search cities for a new stop');
+    await user.type(input, 'fail');
+    await user.click(screen.getByRole('button', { name: 'Search city' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Search offline');
+    await user.clear(input);
+    await user.type(input, 'nowhere');
+    await user.click(screen.getByRole('button', { name: 'Search city' }));
+    await user.click(await screen.findByRole('button', { name: 'Nowhere' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Choose a search result with a country',
+    );
+    expect(dataSource.createStopCalls).toEqual([]);
+  });
+
+  it('shows an action error when a mutation fails', async () => {
+    const user = userEvent.setup();
+    const dataSource = new PlanFakeDataSource();
+    dataSource.updatePass = () => Promise.reject(new Error('Update failed'));
+    renderPlan(dataSource);
+    await user.click(await screen.findByRole('button', { name: 'Use suggested date' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Update failed');
+  });
+});

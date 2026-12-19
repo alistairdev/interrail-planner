@@ -296,3 +296,94 @@ td {
     flex-wrap: wrap;
   }
 }
+
+.plan-header,
+.stop-card-header,
+.form-actions,
+.leg-form,
+.stop-fields,
+.segment-form,
+.reservation-form,
+.stay-form,
+.plan-item-form,
+.pass-start-form,
+.stop-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+
+.plan-header {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.pass-counter,
+.stop-card,
+.leg-card,
+.stop-extras,
+.segment-item,
+.stay-card,
+.plan-item-card,
+.dialog {
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  border: 1px solid #c6ced6;
+  background: #fff;
+}
+
+.pass-dots {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0.5rem 0;
+}
+
+.pass-dot {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pass-dot-used {
+  background: #1e4f8f;
+  color: #fff;
+}
+
+.pass-dot-free {
+  background: #fff;
+  border: 2px solid #1e4f8f;
+}
+
+.pass-dot-estimated {
+  background: repeating-linear-gradient(45deg, #fff, #fff 3px, #9aa5b1 3px, #9aa5b1 6px);
+  border: 2px solid #525d68;
+}
+
+.stops-list {
+  list-style: none;
+  padding: 0;
+}
+
+.highlighted {
+  outline: 3px solid #d98c00;
+  background: #fff8e6;
+}
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(24, 33, 43, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.dialog {
+  max-width: 32rem;
+}

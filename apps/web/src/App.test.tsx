@@ -121,6 +121,7 @@ function makeFullPlan(trip: Trip): FullPlan {
       totals: { pool: 0, sharedCosts: 0, estimate: 0, planned: 0, booked: 0, spent: 0 },
     },
     passUsage: null,
+    suggestedPassStartDate: null,
     today: '2027-05-01',
   };
 }
@@ -338,6 +339,86 @@ class FakeDataSource implements DataSource {
     const updated: ApiKey = { ...existing, enabled: false };
     this.apiKeys[index] = updated;
     return Promise.resolve(updated);
+  }
+
+  createPass() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  updatePass() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  createStop() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  updateStop() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  deleteStop() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  moveStop() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  createLeg() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  updateLeg() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  deleteLeg() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  createSegment() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  updateSegment() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  deleteSegment() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  createReservation() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  updateReservation() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  deleteReservation() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  createStay() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  updateStay() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  deleteStay() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  createPlanItem() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  deletePlanItem() {
+    return Promise.reject(new Error('not implemented'));
   }
 }
 

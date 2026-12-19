@@ -1,6 +1,35 @@
-import type { ApiKey, CreatedApiKey, FullPlan, Place, Trip, UndoResult } from '../api/client';
+import type {
+  ApiKey,
+  CreatedApiKey,
+  FullPlan,
+  Leg,
+  Pass,
+  Place,
+  PlanItem,
+  Reservation,
+  Segment,
+  Stay,
+  Stop,
+  Trip,
+  UndoResult,
+} from '../api/client';
 
-export type { ApiKey, CreatedApiKey, FullPlan, Place, Trip, UndoResult } from '../api/client';
+export type {
+  ApiKey,
+  CreatedApiKey,
+  FullPlan,
+  Leg,
+  LockedSideEffects,
+  Pass,
+  Place,
+  PlanItem,
+  Reservation,
+  Segment,
+  Stay,
+  Stop,
+  Trip,
+  UndoResult,
+} from '../api/client';
 
 export type PlaceRecord = Omit<Place, 'planned'>;
 
@@ -27,6 +56,109 @@ export interface NewApiKeyInput {
   scopes: ('read' | 'write')[];
 }
 
+export type StopRecord = FullPlan['stops'][number];
+export type LegRecord = FullPlan['legs'][number];
+export type SegmentRecord = LegRecord['segments'][number];
+export type ReservationRecord = SegmentRecord['reservations'][number];
+export type StayRecord = FullPlan['stays'][number];
+export type PlanItemRecord = FullPlan['planItems'][number];
+
+export interface NewPassInput {
+  startDate?: string | null;
+  travelDays?: number;
+  notes?: string | null;
+}
+
+export interface UpdatePassInput {
+  startDate?: string | null;
+  travelDays?: number;
+  notes?: string | null;
+  version?: number;
+}
+
+export interface NewStopInput {
+  position: number;
+  city: string;
+  country: string;
+  lat: number;
+  lon: number;
+  nights: number;
+  timeZone?: string;
+  fixedArrivalDate?: string | null;
+  fixedDepartureDate?: string | null;
+  budgetOverride?: number | null;
+  notes?: string | null;
+}
+
+export type UpdateStopInput = Partial<NewStopInput> & { version?: number };
+
+export interface NewLegInput {
+  fromStopId: string;
+  toStopId: string;
+  mode?: LegRecord['mode'];
+  payment?: LegRecord['payment'];
+  status?: LegRecord['status'];
+  notes?: string | null;
+  chosenOptionRef?: string | null;
+}
+
+export type UpdateLegInput = Partial<NewLegInput> & { version?: number };
+
+export interface NewSegmentInput {
+  position: number;
+  fromStation: string;
+  toStation: string;
+  operator?: string | null;
+  serviceName?: string | null;
+  departsAt?: string | null;
+  departsTz?: string | null;
+  arrivesAt?: string | null;
+  arrivesTz?: string | null;
+  usesPass?: boolean;
+  isNight?: boolean;
+  fromLat?: number | null;
+  fromLon?: number | null;
+  toLat?: number | null;
+  toLon?: number | null;
+  geometry?: string | null;
+  source?: SegmentRecord['source'];
+}
+
+export type UpdateSegmentInput = Partial<Omit<NewSegmentInput, 'position'>> & { version?: number };
+
+export interface NewReservationInput {
+  required?: ReservationRecord['required'];
+  booked?: boolean;
+  bookByDate?: string | null;
+  opensDate?: string | null;
+  reference?: string | null;
+  coach?: string | null;
+  seat?: string | null;
+}
+
+export type UpdateReservationInput = Partial<NewReservationInput> & { version?: number };
+
+export interface NewStayInput {
+  placeId: string;
+  checkInDate: string;
+  checkOutDate: string;
+  checkInTime?: string | null;
+  freeCancelUntil?: string | null;
+  freeCancelUntilTz?: string | null;
+  reference?: string | null;
+  status?: StayRecord['status'];
+}
+
+export type UpdateStayInput = Partial<NewStayInput> & { version?: number };
+
+export interface NewPlanItemInput {
+  placeId: string;
+  date?: string | null;
+  slot?: PlanItemRecord['slot'];
+  fixedTime?: string | null;
+  booked?: boolean;
+}
+
 export interface DataSource {
   listTrips(): Promise<Trip[]>;
   createTrip(input: NewTripInput): Promise<Trip>;
@@ -39,4 +171,53 @@ export interface DataSource {
   listApiKeys(): Promise<ApiKey[]>;
   createApiKey(input: NewApiKeyInput): Promise<CreatedApiKey>;
   disableApiKey(tokenId: string): Promise<ApiKey>;
+  createPass(tripId: string, input: NewPassInput): Promise<Pass>;
+  updatePass(tripId: string, input: UpdatePassInput): Promise<Pass>;
+  createStop(tripId: string, input: NewStopInput): Promise<Stop>;
+  updateStop(tripId: string, stopId: string, input: UpdateStopInput): Promise<Stop>;
+  deleteStop(tripId: string, stopId: string): Promise<Stop>;
+  moveStop(tripId: string, stopId: string, position: number): Promise<Stop>;
+  createLeg(tripId: string, input: NewLegInput): Promise<Leg>;
+  updateLeg(tripId: string, legId: string, input: UpdateLegInput, confirm?: boolean): Promise<Leg>;
+  deleteLeg(tripId: string, legId: string, confirm?: boolean): Promise<Leg>;
+  createSegment(tripId: string, legId: string, input: NewSegmentInput): Promise<Segment>;
+  updateSegment(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    input: UpdateSegmentInput,
+  ): Promise<Segment>;
+  deleteSegment(tripId: string, legId: string, segmentId: string): Promise<Segment>;
+  createReservation(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    input: NewReservationInput,
+  ): Promise<Reservation>;
+  updateReservation(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    reservationId: string,
+    input: UpdateReservationInput,
+    confirm?: boolean,
+  ): Promise<Reservation>;
+  deleteReservation(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    reservationId: string,
+    confirm?: boolean,
+  ): Promise<Reservation>;
+  createStay(tripId: string, stopId: string, input: NewStayInput): Promise<Stay>;
+  updateStay(
+    tripId: string,
+    stopId: string,
+    stayId: string,
+    input: UpdateStayInput,
+    confirm?: boolean,
+  ): Promise<Stay>;
+  deleteStay(tripId: string, stopId: string, stayId: string, confirm?: boolean): Promise<Stay>;
+  createPlanItem(tripId: string, stopId: string, input: NewPlanItemInput): Promise<PlanItem>;
+  deletePlanItem(tripId: string, stopId: string, planItemId: string): Promise<PlanItem>;
 }

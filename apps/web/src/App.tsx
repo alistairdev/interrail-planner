@@ -11,7 +11,8 @@ import { LibraryPage } from './library/LibraryPage';
 import type { MapLoader } from './library/mapLoader';
 import type { PlaceSearchFn } from './library/placeSearch';
 import { Layout } from './layout/Layout';
-import { CostsPage, MapPage, PlanPage, TodayPage } from './pages/Pages';
+import { CostsPage, MapPage, TodayPage } from './pages/Pages';
+import { PlanPage } from './plan/PlanPage';
 import { SettingsPage } from './settings/SettingsPage';
 
 const defaultDataSource = new ApiDataSource();
@@ -52,7 +53,7 @@ function AppRoutes({
           path="library"
           element={<LibraryPage placeSearch={placeSearch} mapLoader={mapLoader} />}
         />
-        <Route path="trips/:tripId/plan" element={<PlanPage />} />
+        <Route path="trips/:tripId/plan" element={<PlanPage placeSearch={placeSearch} />} />
         <Route path="trips/:tripId/costs" element={<CostsPage />} />
         <Route path="trips/:tripId/map" element={<MapPage />} />
         <Route path="trips/:tripId/today" element={<TodayPage />} />

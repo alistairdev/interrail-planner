@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError } from './client';
+import { ApiError, isLockedSideEffects } from './client';
 
 function response(status: number, body: unknown) {
   return {
@@ -39,5 +39,52 @@ describe('ApiError', () => {
     });
     expect(error.code).toBe('http_error');
     expect(error.message).toBe('Request failed with status 502');
+  });
+});
+
+describe('locked side effects', () => {
+  const valid = {
+    passUsage: { daysUsedChange: 1 },
+    checks: { added: [{ message: 'new' }], resolved: [] },
+    lostFreeCancellation: {
+      stayId: 'stay-1',
+      freeCancelUntil: { at: '2027-05-20T12:00:00Z', timeZone: 'Europe/Vienna' },
+    },
+  };
+
+  it('recognises the locked side-effect shape', () => {
+    expect(isLockedSideEffects(valid)).toBe(true);
+    expect(isLockedSideEffects({ ...valid, lostFreeCancellation: null })).toBe(true);
+  });
+
+  it('rejects malformed side effects', () => {
+    for (const value of [
+      null,
+      [],
+      {},
+      { ...valid, passUsage: null },
+      { ...valid, passUsage: { daysUsedChange: 'one' } },
+      { ...valid, checks: null },
+      { ...valid, checks: { added: [{}], resolved: [] } },
+      { ...valid, checks: { added: [], resolved: null } },
+      { ...valid, lostFreeCancellation: 'nope' },
+      {
+        ...valid,
+        lostFreeCancellation: { stayId: 's', freeCancelUntil: { at: 'x' } },
+      },
+    ]) {
+      expect(isLockedSideEffects(value)).toBe(false);
+    }
+  });
+
+  it('keeps side effects from a 409 response on ApiError', async () => {
+    const error = await ApiError.fromResponse(
+      response(409, {
+        error: { code: 'locked', message: 'Item is locked' },
+        sideEffects: valid,
+      }),
+    );
+    expect(error.code).toBe('locked');
+    expect(error.sideEffects).toEqual(valid);
   });
 });

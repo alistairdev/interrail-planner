@@ -1,7 +1,3 @@
-export function PlanPage() {
-  return <h1>Plan</h1>;
-}
-
 export function CostsPage() {
   return <h1>Costs</h1>;
 }
