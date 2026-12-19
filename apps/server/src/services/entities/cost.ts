@@ -94,7 +94,7 @@ export async function resolveCostRate(
     });
   }
   const onDate = request.rateDate ?? todayInLondon(ctx.clock);
-  const found = await lookupRate(ctx.db, request.currency, onDate);
+  const found = await lookupRate(ctx.db, ctx.ownerId, request.currency, onDate);
   if (found === null) {
     throw new RateNeededError(request.currency);
   }

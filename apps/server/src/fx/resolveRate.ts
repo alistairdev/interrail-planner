@@ -1,6 +1,6 @@
 import { asLocalDate, isLocalDate, type LocalDate } from '@interrail/core';
-import { fxRates, type Database } from '@interrail/db';
-import { and, desc, eq, lte } from 'drizzle-orm';
+import { fxRates, manualFxRate, type Database } from '@interrail/db';
+import { and, desc, eq, isNull, lte } from 'drizzle-orm';
 import { ValidationError } from '../services/errors.js';
 
 export const BAM_PER_EUR = 1.95583;
@@ -8,7 +8,9 @@ export const BAM_PER_EUR = 1.95583;
 const BASE_CURRENCY = 'GBP';
 const BASE_RATE_SOURCE = 'frankfurter' as const;
 
-export type FxRateSource = 'frankfurter' | 'manual';
+export const RATE_SOURCES = ['frankfurter', 'manual'] as const;
+
+export type FxRateSource = (typeof RATE_SOURCES)[number];
 
 export interface ResolvedRate {
   rate: number;
@@ -37,17 +39,13 @@ function parseRate(value: string): number {
   return parsed;
 }
 
-async function findLatestRate(
+async function findLatestFetched(
   db: Database,
   currency: string,
   onDate: LocalDate,
 ): Promise<StoredRate | null> {
   const rows = await db
-    .select({
-      date: fxRates.date,
-      rate: fxRates.rate,
-      source: fxRates.source,
-    })
+    .select({ date: fxRates.date, rate: fxRates.rate })
     .from(fxRates)
     .where(
       and(
@@ -59,18 +57,57 @@ async function findLatestRate(
     .orderBy(desc(fxRates.date))
     .limit(1);
   const row = rows[0];
-  if (row === undefined) {
-    return null;
+  return row === undefined
+    ? null
+    : { date: asLocalDate(row.date), rate: row.rate, source: 'frankfurter' };
+}
+
+async function findLatestManual(
+  db: Database,
+  ownerId: string,
+  currency: string,
+  onDate: LocalDate,
+): Promise<StoredRate | null> {
+  const rows = await db
+    .select({ date: manualFxRate.rateDate, rate: manualFxRate.rate })
+    .from(manualFxRate)
+    .where(
+      and(
+        eq(manualFxRate.ownerId, ownerId),
+        eq(manualFxRate.currency, currency),
+        lte(manualFxRate.rateDate, onDate),
+        isNull(manualFxRate.deletedAt),
+      ),
+    )
+    .orderBy(desc(manualFxRate.rateDate), desc(manualFxRate.id))
+    .limit(1);
+  const row = rows[0];
+  return row === undefined
+    ? null
+    : { date: asLocalDate(row.date), rate: row.rate, source: 'manual' };
+}
+
+// The newer of the user's own rate and the fetched rate wins; on the same date the user's rate
+// wins, since they entered it on purpose.
+async function findLatestRate(
+  db: Database,
+  ownerId: string,
+  currency: string,
+  onDate: LocalDate,
+): Promise<StoredRate | null> {
+  const [manual, fetched] = await Promise.all([
+    findLatestManual(db, ownerId, currency, onDate),
+    findLatestFetched(db, currency, onDate),
+  ]);
+  if (manual === null || fetched === null) {
+    return manual ?? fetched;
   }
-  return {
-    date: asLocalDate(row.date),
-    rate: row.rate,
-    source: parseRateSource(row.source),
-  };
+  return manual.date >= fetched.date ? manual : fetched;
 }
 
 export async function resolveRate(
   db: Database,
+  ownerId: string,
   currency: string,
   onDate: LocalDate,
 ): Promise<ResolvedRate | null> {
@@ -84,7 +121,7 @@ export async function resolveRate(
       rateSource: BASE_RATE_SOURCE,
     };
   }
-  const stored = await findLatestRate(db, currency, onDate);
+  const stored = await findLatestRate(db, ownerId, currency, onDate);
   if (stored !== null) {
     return {
       rate: parseRate(stored.rate),
@@ -94,12 +131,12 @@ export async function resolveRate(
   }
   if (currency === 'BAM') {
     // BAM is fixed to the euro at 1.95583 BAM per EUR, so derive it when no BAM row exists.
-    const eur = await findLatestRate(db, 'EUR', onDate);
+    const eur = await findLatestRate(db, ownerId, 'EUR', onDate);
     if (eur !== null) {
       return {
         rate: parseRate(eur.rate) * BAM_PER_EUR,
         rateDate: eur.date,
-        rateSource: 'frankfurter',
+        rateSource: eur.source,
       };
     }
   }

@@ -7,10 +7,14 @@ import {
   FRANKFURTER_URL,
   FX_USER_AGENT,
   fetchLatestRates,
+  getFxRates,
   resolveRate,
+  saveManualRate,
   startFxJob,
   type FxFetch,
 } from './index.js';
+import { createTestUser } from '../services/testHelpers.js';
+import { undoLatest } from '../services/index.js';
 
 interface MutableClock {
   now(): Instant;
@@ -45,7 +49,7 @@ function okFetch() {
 
 async function insertRate(
   db: Database,
-  values: { date: string; currency: string; rate: string; source: 'frankfurter' | 'manual' },
+  values: { date: string; currency: string; rate: string; source: 'frankfurter' },
 ): Promise<void> {
   await db.insert(fxRates).values({ base: 'GBP', ...values });
 }
@@ -84,6 +88,7 @@ describe('fetchLatestRates', () => {
 
   it('keeps the old rate on network, status, JSON and shape failures', async () => {
     const db = await makeDb();
+    const user = await createTestUser(db, 'fx-failures@example.com');
     const clock = fixedClock(asInstant('2027-05-02T10:00:00Z'));
     await insertRate(db, {
       date: asLocalDate('2027-05-01'),
@@ -116,7 +121,7 @@ describe('fetchLatestRates', () => {
       const rows = await db.select().from(fxRates);
       expect(rows).toHaveLength(1);
       expect(rows[0]?.rate).toBe('1.2');
-      expect(await resolveRate(db, 'EUR', asLocalDate('2027-05-02'))).toEqual({
+      expect(await resolveRate(db, user.userId, 'EUR', asLocalDate('2027-05-02'))).toEqual({
         rate: 1.2,
         rateDate: asLocalDate('2027-05-01'),
         rateSource: 'frankfurter',
@@ -124,14 +129,14 @@ describe('fetchLatestRates', () => {
     }
   });
 
-  it('never overwrites a manual row', async () => {
+  it('keeps fetched rates separate from the owner manual rate', async () => {
     const db = await makeDb();
+    const user = await createTestUser(db, 'fx-manual@example.com');
     const clock = fixedClock(asInstant('2027-05-01T10:00:00Z'));
-    await insertRate(db, {
-      date: asLocalDate('2027-05-01'),
+    await saveManualRate(user.ctx, {
       currency: 'EUR',
-      rate: '1.1111',
-      source: 'manual',
+      rate: 1.1111,
+      date: asLocalDate('2027-05-01'),
     });
     const fetchFn = vi
       .fn<FxFetch>()
@@ -142,36 +147,43 @@ describe('fetchLatestRates', () => {
     const rows = await db.select().from(fxRates);
     expect(rows).toHaveLength(2);
     const eur = rows.find((row) => row.currency === 'EUR');
-    expect(eur).toMatchObject({ rate: '1.1111', source: 'manual' });
+    expect(eur).toMatchObject({ rate: '1.2', source: 'frankfurter' });
     const pln = rows.find((row) => row.currency === 'PLN');
     expect(pln).toMatchObject({ rate: '5.3', source: 'frankfurter' });
+    expect(await resolveRate(db, user.userId, 'EUR', asLocalDate('2027-05-02'))).toEqual({
+      rate: 1.1111,
+      rateDate: asLocalDate('2027-05-01'),
+      rateSource: 'manual',
+    });
+  });
+
+  it('marks rates stale when there are no fetched rates at all', async () => {
+    const db = await makeDb();
+    const clock = fixedClock(asInstant('2027-05-01T10:00:00Z'));
+    expect(await getFxRates(db, clock)).toEqual({ rates: [], stale: true });
   });
 });
 
 describe('resolveRate', () => {
   it('returns 1 for GBP and null when nothing is stored', async () => {
     const db = await makeDb();
-    expect(await resolveRate(db, 'GBP', asLocalDate('2027-05-02'))).toEqual({
+    const user = await createTestUser(db, 'fx-resolve@example.com');
+    expect(await resolveRate(db, user.userId, 'GBP', asLocalDate('2027-05-02'))).toEqual({
       rate: 1,
       rateDate: asLocalDate('2027-05-02'),
       rateSource: 'frankfurter',
     });
-    expect(await resolveRate(db, 'RSD', asLocalDate('2027-05-02'))).toBeNull();
+    expect(await resolveRate(db, user.userId, 'RSD', asLocalDate('2027-05-02'))).toBeNull();
   });
 
-  it('uses the most recent row on or before the date and derives BAM from EUR', async () => {
+  it('uses the most recent fetched row on or before the date and derives BAM from EUR', async () => {
     const db = await makeDb();
+    const user = await createTestUser(db, 'fx-bam@example.com');
     await insertRate(db, {
       date: asLocalDate('2027-04-30'),
       currency: 'EUR',
       rate: '1.1',
       source: 'frankfurter',
-    });
-    await insertRate(db, {
-      date: asLocalDate('2027-05-01'),
-      currency: 'EUR',
-      rate: '1.2',
-      source: 'manual',
     });
     await insertRate(db, {
       date: asLocalDate('2027-05-05'),
@@ -180,9 +192,9 @@ describe('resolveRate', () => {
       source: 'frankfurter',
     });
 
-    expect(await resolveRate(db, 'BAM', asLocalDate('2027-05-02'))).toEqual({
-      rate: 1.2 * BAM_PER_EUR,
-      rateDate: asLocalDate('2027-05-01'),
+    expect(await resolveRate(db, user.userId, 'BAM', asLocalDate('2027-05-02'))).toEqual({
+      rate: 1.1 * BAM_PER_EUR,
+      rateDate: asLocalDate('2027-04-30'),
       rateSource: 'frankfurter',
     });
 
@@ -190,18 +202,49 @@ describe('resolveRate', () => {
       date: asLocalDate('2027-05-01'),
       currency: 'BAM',
       rate: '2.34',
-      source: 'manual',
+      source: 'frankfurter',
     });
-    expect(await resolveRate(db, 'BAM', asLocalDate('2027-05-02'))).toEqual({
+    expect(await resolveRate(db, user.userId, 'BAM', asLocalDate('2027-05-02'))).toEqual({
       rate: 2.34,
+      rateDate: asLocalDate('2027-05-01'),
+      rateSource: 'frankfurter',
+    });
+
+    await saveManualRate(user.ctx, {
+      currency: 'BAM',
+      rate: 2.5,
+      date: asLocalDate('2027-05-01'),
+    });
+    expect(await resolveRate(db, user.userId, 'BAM', asLocalDate('2027-05-02'))).toEqual({
+      rate: 2.5,
       rateDate: asLocalDate('2027-05-01'),
       rateSource: 'manual',
     });
   });
 
+  it('isolates manual rates by owner and undo removes them', async () => {
+    const db = await makeDb();
+    const alice = await createTestUser(db, 'fx-alice@example.com');
+    const bob = await createTestUser(db, 'fx-bob@example.com');
+    await saveManualRate(alice.ctx, {
+      currency: 'EUR',
+      rate: 1.3,
+      date: asLocalDate('2027-05-01'),
+    });
+    expect(await resolveRate(db, alice.userId, 'EUR', asLocalDate('2027-05-02'))).toEqual({
+      rate: 1.3,
+      rateDate: asLocalDate('2027-05-01'),
+      rateSource: 'manual',
+    });
+    expect(await resolveRate(db, bob.userId, 'EUR', asLocalDate('2027-05-02'))).toBeNull();
+    await undoLatest(alice.ctx);
+    expect(await resolveRate(db, alice.userId, 'EUR', asLocalDate('2027-05-02'))).toBeNull();
+  });
+
   it('rejects an invalid date', async () => {
     const db = await makeDb();
-    await expect(resolveRate(db, 'EUR', 'not-a-date' as LocalDate)).rejects.toThrow(
+    const user = await createTestUser(db, 'fx-invalid-date@example.com');
+    await expect(resolveRate(db, user.userId, 'EUR', 'not-a-date' as LocalDate)).rejects.toThrow(
       /Invalid rate date/,
     );
   });

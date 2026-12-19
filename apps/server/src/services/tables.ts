@@ -2,6 +2,7 @@ import {
   actual,
   cost,
   file,
+  manualFxRate,
   leg,
   pass,
   place,
@@ -54,6 +55,7 @@ const ownedTables = new Map<string, OwnedTable>(
     planItem,
     cost,
     actual,
+    manualFxRate,
   ].map((table): [string, OwnedTable] => [getTableName(table), table]),
 );
 

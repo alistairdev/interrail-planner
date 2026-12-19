@@ -47,7 +47,7 @@ export const COST_CATEGORIES = [
 export const COST_RATE_SOURCES = ['frankfurter', 'manual', 'actual'] as const;
 export const COST_STATUSES = ['estimate', 'planned', 'booked', 'spent'] as const;
 export const ACTUAL_TYPES = ['segment_taken', 'place_visited', 'day_spend'] as const;
-export const FX_RATE_SOURCES = ['frankfurter', 'manual'] as const;
+export const FX_RATE_SOURCES = ['frankfurter'] as const;
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode: 'string' });
 const localDate = (name: string) => date(name, { mode: 'string' });
@@ -524,6 +524,20 @@ export const actual = pgTable(
       sql`(${t.differentArrivesAt} is null) = (${t.differentArrivesTz} is null)`,
     ),
   ],
+);
+
+// Rates a user typed in, for currencies or dates the daily fetch does not cover. Owned, so one
+// user's rate never changes another user's costs, and written through the change log.
+export const manualFxRate = pgTable(
+  'manual_fx_rate',
+  {
+    id: uuid('id').primaryKey(),
+    ...commonColumns(),
+    currency: char('currency', { length: 3 }).notNull(),
+    rateDate: localDate('rate_date').notNull(),
+    rate: numeric('rate', { mode: 'string' }).notNull(),
+  },
+  (t) => [index('manual_fx_rate_owner_currency_idx').on(t.ownerId, t.currency, t.rateDate)],
 );
 
 export const fxRates = pgTable(

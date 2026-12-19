@@ -1,6 +1,5 @@
 import { asLocalDate, isLocalDate, type LocalDate } from '@interrail/core';
 import { fxRates, type Database } from '@interrail/db';
-import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Clock } from '../clock.js';
 import { todayInLondon } from './clock.js';
@@ -80,7 +79,6 @@ export async function fetchLatestRates(
         .onConflictDoUpdate({
           target: [fxRates.date, fxRates.base, fxRates.currency],
           set: { rate: row.rate, source: 'frankfurter' },
-          setWhere: sql`${fxRates.source} <> 'manual'`,
         });
     }
   });
