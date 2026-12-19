@@ -12,6 +12,7 @@ import {
   localTimeOf,
   minutesBetween,
   timeZoneAt,
+  zonedInstantFromLocal,
   type ZonedInstant,
 } from '../index.js';
 
@@ -64,6 +65,29 @@ describe('local date and time of a zoned instant', () => {
       /Invalid instant/,
     );
     expect(() => localTimeOf({ at: '2027-05-12T22:30:00Z', timeZone: 'Mars/Olympus' })).toThrow(
+      /Invalid time zone/,
+    );
+  });
+});
+
+describe('zonedInstantFromLocal', () => {
+  it('converts local date and time in the supplied zone to a UTC instant', () => {
+    expect(zonedInstantFromLocal('2027-05-05', '23:00', 'Europe/Budapest')).toEqual({
+      at: '2027-05-05T21:00:00Z',
+      timeZone: 'Europe/Budapest',
+    });
+    expect(zonedInstantFromLocal('2027-05-03', '08:00', 'Europe/Vienna')).toEqual({
+      at: '2027-05-03T06:00:00Z',
+      timeZone: 'Europe/Vienna',
+    });
+  });
+
+  it('rejects invalid local dates, times and zones', () => {
+    expect(() => zonedInstantFromLocal('2027-02-30', '10:00', 'Europe/Budapest')).toThrow(
+      /Invalid local date/,
+    );
+    expect(() => zonedInstantFromLocal('2027-05-05', '25:00', 'Europe/Budapest')).toThrow();
+    expect(() => zonedInstantFromLocal('2027-05-05', '10:00', 'Mars/Olympus')).toThrow(
       /Invalid time zone/,
     );
   });

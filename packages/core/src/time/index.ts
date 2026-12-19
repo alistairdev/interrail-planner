@@ -99,6 +99,19 @@ export function localTimeOf(z: ZonedInstant): string {
   return `${padTwo(local.hour)}:${padTwo(local.minute)}`;
 }
 
+export function zonedInstantFromLocal(
+  date: LocalDate,
+  time: string,
+  timeZone: TimeZoneId,
+): ZonedInstant {
+  assertLocalDate(date, 'date');
+  assertTimeZoneId(timeZone, 'timeZone');
+  const plainDate = Temporal.PlainDate.from(date);
+  const plainTime = Temporal.PlainTime.from(time);
+  const instant = plainDate.toZonedDateTime({ timeZone, plainTime }).toInstant().toString();
+  return { at: instant, timeZone };
+}
+
 export function addDays(date: LocalDate, days: number): LocalDate {
   assertLocalDate(date, 'date');
   assertSafeInteger(days, 'days');
