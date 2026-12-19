@@ -1,3 +1,4 @@
+import { asLocalDate } from '../time/index.js';
 import { describe, expect, it } from 'vitest';
 import { computeStopDates } from './dates.js';
 import { tripSnapshot } from './fixtures.js';
@@ -6,10 +7,26 @@ import type { PlanSnapshot } from './types.js';
 describe('computeStopDates', () => {
   it('computes arrival and departure dates for the fixture in position order', () => {
     expect(computeStopDates(tripSnapshot)).toEqual([
-      { stopId: 'stop-vienna', arrivalDate: '2027-05-01', departureDate: '2027-05-03' },
-      { stopId: 'stop-budapest', arrivalDate: '2027-05-03', departureDate: '2027-05-06' },
-      { stopId: 'stop-belgrade', arrivalDate: '2027-05-06', departureDate: '2027-05-08' },
-      { stopId: 'stop-sofia', arrivalDate: '2027-05-08', departureDate: '2027-05-11' },
+      {
+        stopId: 'stop-vienna',
+        arrivalDate: asLocalDate('2027-05-01'),
+        departureDate: asLocalDate('2027-05-03'),
+      },
+      {
+        stopId: 'stop-budapest',
+        arrivalDate: asLocalDate('2027-05-03'),
+        departureDate: asLocalDate('2027-05-06'),
+      },
+      {
+        stopId: 'stop-belgrade',
+        arrivalDate: asLocalDate('2027-05-06'),
+        departureDate: asLocalDate('2027-05-08'),
+      },
+      {
+        stopId: 'stop-sofia',
+        arrivalDate: asLocalDate('2027-05-08'),
+        departureDate: asLocalDate('2027-05-11'),
+      },
     ]);
   });
 
@@ -27,16 +44,13 @@ describe('computeStopDates', () => {
     ]);
   });
 
-  it('returns an empty list when the trip has no start date', () => {
-    const snapshot: PlanSnapshot = {
+  it('returns an empty list with no start date or no stops', () => {
+    const noStart: PlanSnapshot = {
       ...tripSnapshot,
       trip: { ...tripSnapshot.trip, startDate: null },
     };
 
-    expect(computeStopDates(snapshot)).toEqual([]);
-  });
-
-  it('returns an empty list when there are no stops', () => {
+    expect(computeStopDates(noStart)).toEqual([]);
     expect(computeStopDates({ ...tripSnapshot, stops: [] })).toEqual([]);
   });
 });

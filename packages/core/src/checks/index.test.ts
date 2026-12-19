@@ -1,5 +1,6 @@
+import { asInstant, asLocalDate, asLocalTime, asTimeZoneId } from '../time/index.js';
 import { describe, expect, it } from 'vitest';
-import type { LocalDate, TimeZoneId, ZonedInstant } from '../time/index.js';
+import type { Instant, LocalDate, TimeZoneId, ZonedInstant } from '../time/index.js';
 import type {
   LegInput,
   PlanItemInput,
@@ -11,7 +12,7 @@ import type {
 import { tripSnapshot } from '../plan/fixtures.js';
 import { LATE_ARRIVAL_HOUR, parseClosedWeekdays, runChecks, type CheckResult } from './index.js';
 
-const TODAY = '2027-04-20';
+const TODAY = asLocalDate('2027-04-20');
 
 function snapshotWith(overrides: Partial<PlanSnapshot>): PlanSnapshot {
   return { ...tripSnapshot, ...overrides };
@@ -57,7 +58,7 @@ function allOfCode(results: CheckResult[], code: string): CheckResult[] {
   return results.filter((result) => result.code === code);
 }
 
-function zoned(at: string, timeZone: TimeZoneId): ZonedInstant {
+function zoned(at: Instant, timeZone: TimeZoneId): ZonedInstant {
   return { at, timeZone };
 }
 
@@ -68,6 +69,22 @@ function segment(
   arrives: ZonedInstant | null,
 ): SegmentInput {
   return { id, position, usesPass: true, isNight: false, departs, arrives };
+}
+
+function connectionSnapshot(secondDeparture: Instant, reversed = false): PlanSnapshot {
+  const first = segment(
+    'seg-a',
+    0,
+    zoned(asInstant('2027-05-03T07:00:00Z'), asTimeZoneId('Europe/Vienna')),
+    zoned(asInstant('2027-05-03T08:00:00Z'), asTimeZoneId('Europe/Vienna')),
+  );
+  const second = segment(
+    'seg-b',
+    1,
+    zoned(secondDeparture, asTimeZoneId('Europe/Budapest')),
+    zoned(asInstant('2027-05-03T09:00:00Z'), asTimeZoneId('Europe/Budapest')),
+  );
+  return replaceSegments('leg-vienna-budapest', reversed ? [second, first] : [first, second]);
 }
 
 function reservation(
@@ -89,7 +106,7 @@ function planItem(id: string, overrides: Partial<PlanItemInput> = {}): PlanItemI
   return {
     id,
     stopId: 'stop-vienna',
-    date: '2027-05-03',
+    date: asLocalDate('2027-05-03'),
     name: 'Museum',
     kind: 'attraction',
     openingNotes: null,
@@ -116,20 +133,20 @@ describe('runChecks', () => {
   it('sorts errors, warnings and info in check order within each severity', () => {
     const snapshot = snapshotWith({
       stops: tripSnapshot.stops.map((stop) =>
-        stop.id === 'stop-vienna' ? { ...stop, fixedArrivalDate: '2027-05-02' } : stop,
+        stop.id === 'stop-vienna' ? { ...stop, fixedArrivalDate: asLocalDate('2027-05-02') } : stop,
       ),
       legs: replaceSegments('leg-belgrade-sofia', [
         segment(
           'seg-belgrade-sofia',
           0,
-          zoned('2027-05-08T07:00:00Z', 'Europe/Belgrade'),
-          zoned('2027-05-08T19:00:00Z', 'Europe/Sofia'),
+          zoned(asInstant('2027-05-08T07:00:00Z'), asTimeZoneId('Europe/Belgrade')),
+          zoned(asInstant('2027-05-08T19:00:00Z'), asTimeZoneId('Europe/Sofia')),
         ),
       ]).legs,
-      reservations: [reservation('res-overdue', '2027-04-01')],
+      reservations: [reservation('res-overdue', asLocalDate('2027-04-01'))],
     });
 
-    expect(runChecks(snapshot, '2027-05-05').map((result) => result.code)).toEqual([
+    expect(runChecks(snapshot, asLocalDate('2027-05-05')).map((result) => result.code)).toEqual([
       'fixed_date_clash',
       'reservation_overdue',
       'late_arrival',
@@ -175,7 +192,7 @@ describe('runChecks', () => {
 
   it('maps pass_too_many_days to an error with the pass entity refs', () => {
     const snapshot = snapshotWith({
-      pass: { travelDays: 1, validity: 'P1M', startDate: '2027-05-01' },
+      pass: { travelDays: 1, validity: 'P1M', startDate: asLocalDate('2027-05-01') },
     });
 
     const result = findResult(runChecks(snapshot, TODAY), 'pass_too_many_days');
@@ -186,7 +203,7 @@ describe('runChecks', () => {
 
   it('maps pass_outside_window to errors keeping their entity refs', () => {
     const snapshot = snapshotWith({
-      pass: { travelDays: 7, validity: 'P1M', startDate: '2027-06-01' },
+      pass: { travelDays: 7, validity: 'P1M', startDate: asLocalDate('2027-06-01') },
     });
 
     const results = allOfCode(runChecks(snapshot, TODAY), 'pass_outside_window');
@@ -202,7 +219,12 @@ describe('runChecks', () => {
 
   it('maps pass_estimate to an info with its entity refs', () => {
     const snapshot = replaceSegments('leg-belgrade-sofia', [
-      segment('seg-belgrade-sofia', 0, null, zoned('2027-05-08T12:00:00Z', 'Europe/Sofia')),
+      segment(
+        'seg-belgrade-sofia',
+        0,
+        null,
+        zoned(asInstant('2027-05-08T12:00:00Z'), asTimeZoneId('Europe/Sofia')),
+      ),
     ]);
 
     const result = findResult(runChecks(snapshot, TODAY), 'pass_estimate');
@@ -220,7 +242,7 @@ describe('runChecks', () => {
   it('reports a fixed arrival mismatch with city, both dates and days apart', () => {
     const snapshot = snapshotWith({
       stops: tripSnapshot.stops.map((stop) =>
-        stop.id === 'stop-vienna' ? { ...stop, fixedArrivalDate: '2027-05-03' } : stop,
+        stop.id === 'stop-vienna' ? { ...stop, fixedArrivalDate: asLocalDate('2027-05-03') } : stop,
       ),
     });
 
@@ -229,15 +251,17 @@ describe('runChecks', () => {
     expect(result.severity).toBe('error');
     expect(result.entityRefs).toEqual(['stop-vienna']);
     expect(result.message).toContain('Vienna');
-    expect(result.message).toContain('2027-05-03');
-    expect(result.message).toContain('2027-05-01');
+    expect(result.message).toContain(asLocalDate('2027-05-03'));
+    expect(result.message).toContain(asLocalDate('2027-05-01'));
     expect(result.message).toContain('2 days');
   });
 
   it('reports a fixed departure mismatch one day apart', () => {
     const snapshot = snapshotWith({
       stops: tripSnapshot.stops.map((stop) =>
-        stop.id === 'stop-budapest' ? { ...stop, fixedDepartureDate: '2027-05-05' } : stop,
+        stop.id === 'stop-budapest'
+          ? { ...stop, fixedDepartureDate: asLocalDate('2027-05-05') }
+          : stop,
       ),
     });
 
@@ -246,8 +270,8 @@ describe('runChecks', () => {
     expect(results).toHaveLength(1);
     expect(results[0]?.entityRefs).toEqual(['stop-budapest']);
     expect(results[0]?.message).toContain('Budapest');
-    expect(results[0]?.message).toContain('2027-05-05');
-    expect(results[0]?.message).toContain('2027-05-06');
+    expect(results[0]?.message).toContain(asLocalDate('2027-05-05'));
+    expect(results[0]?.message).toContain(asLocalDate('2027-05-06'));
     expect(results[0]?.message).toContain('1 day ');
   });
 
@@ -257,8 +281,8 @@ describe('runChecks', () => {
         stop.id === 'stop-vienna'
           ? {
               ...stop,
-              fixedArrivalDate: '2027-05-01',
-              fixedDepartureDate: '2027-05-03',
+              fixedArrivalDate: asLocalDate('2027-05-01'),
+              fixedDepartureDate: asLocalDate('2027-05-03'),
             }
           : stop,
       ),
@@ -272,8 +296,8 @@ describe('runChecks', () => {
       id: 'stay-vienna-overlap',
       stopId: 'stop-vienna',
       status: 'booked',
-      checkInDate: '2027-05-02',
-      checkOutDate: '2027-05-03',
+      checkInDate: asLocalDate('2027-05-02'),
+      checkOutDate: asLocalDate('2027-05-03'),
       freeCancelUntil: null,
     };
     const snapshot = snapshotWith({ stays: [...tripSnapshot.stays, overlap] });
@@ -283,18 +307,18 @@ describe('runChecks', () => {
     expect(results).toHaveLength(1);
     expect(results[0]?.severity).toBe('error');
     expect(results[0]?.entityRefs).toEqual(['stay-vienna', 'stay-vienna-overlap']);
-    expect(results[0]?.message).toContain('2027-05-02');
+    expect(results[0]?.message).toContain(asLocalDate('2027-05-02'));
   });
 
   it('reports a single uncovered night as one no_stay warning', () => {
-    const snapshot = replaceStay('stay-budapest', { checkInDate: '2027-05-04' });
+    const snapshot = replaceStay('stay-budapest', { checkInDate: asLocalDate('2027-05-04') });
 
     const results = allOfCode(runChecks(snapshot, TODAY), 'no_stay');
 
     expect(results).toHaveLength(1);
     expect(results[0]?.severity).toBe('warning');
     expect(results[0]?.entityRefs).toEqual(['stop-budapest']);
-    expect(results[0]?.message).toContain('2027-05-03');
+    expect(results[0]?.message).toContain(asLocalDate('2027-05-03'));
     expect(results[0]?.message).not.toContain(' to ');
   });
 
@@ -312,8 +336,8 @@ describe('runChecks', () => {
       segment(
         'seg-belgrade-sofia',
         0,
-        zoned('2027-05-08T07:00:00Z', 'Europe/Belgrade'),
-        zoned('2027-05-08T19:00:00Z', 'Europe/Sofia'),
+        zoned(asInstant('2027-05-08T07:00:00Z'), asTimeZoneId('Europe/Belgrade')),
+        zoned(asInstant('2027-05-08T19:00:00Z'), asTimeZoneId('Europe/Sofia')),
       ),
     ]);
 
@@ -323,12 +347,17 @@ describe('runChecks', () => {
     expect(result.severity).toBe('warning');
     expect(result.entityRefs).toEqual(['leg-belgrade-sofia', 'seg-belgrade-sofia']);
     expect(result.message).toContain('Sofia');
-    expect(result.message).toContain('22:00');
+    expect(result.message).toContain(asLocalTime('22:00'));
   });
 
   it('skips late_arrival when the last segment has no arrival time', () => {
     const snapshot = replaceSegments('leg-belgrade-sofia', [
-      segment('seg-belgrade-sofia', 0, zoned('2027-05-08T07:00:00Z', 'Europe/Belgrade'), null),
+      segment(
+        'seg-belgrade-sofia',
+        0,
+        zoned(asInstant('2027-05-08T07:00:00Z'), asTimeZoneId('Europe/Belgrade')),
+        null,
+      ),
     ]);
 
     expect(allOfCode(runChecks(snapshot, TODAY), 'late_arrival')).toEqual([]);
@@ -341,20 +370,7 @@ describe('runChecks', () => {
   });
 
   it('reports short_connection under 10 minutes in segment position order', () => {
-    const snapshot = replaceSegments('leg-vienna-budapest', [
-      segment(
-        'seg-b',
-        1,
-        zoned('2027-05-03T08:05:00Z', 'Europe/Budapest'),
-        zoned('2027-05-03T09:00:00Z', 'Europe/Budapest'),
-      ),
-      segment(
-        'seg-a',
-        0,
-        zoned('2027-05-03T07:00:00Z', 'Europe/Vienna'),
-        zoned('2027-05-03T08:00:00Z', 'Europe/Vienna'),
-      ),
-    ]);
+    const snapshot = connectionSnapshot(asInstant('2027-05-03T08:05:00Z'), true);
 
     const result = findResult(runChecks(snapshot, TODAY), 'short_connection');
 
@@ -364,20 +380,7 @@ describe('runChecks', () => {
   });
 
   it('does not flag a connection of exactly 10 minutes', () => {
-    const snapshot = replaceSegments('leg-vienna-budapest', [
-      segment(
-        'seg-a',
-        0,
-        zoned('2027-05-03T07:00:00Z', 'Europe/Vienna'),
-        zoned('2027-05-03T08:00:00Z', 'Europe/Vienna'),
-      ),
-      segment(
-        'seg-b',
-        1,
-        zoned('2027-05-03T08:10:00Z', 'Europe/Budapest'),
-        zoned('2027-05-03T09:00:00Z', 'Europe/Budapest'),
-      ),
-    ]);
+    const snapshot = connectionSnapshot(asInstant('2027-05-03T08:10:00Z'));
 
     const results = runChecks(snapshot, TODAY);
 
@@ -386,20 +389,7 @@ describe('runChecks', () => {
   });
 
   it('reports impossible_connection as an error for negative connections', () => {
-    const snapshot = replaceSegments('leg-vienna-budapest', [
-      segment(
-        'seg-a',
-        0,
-        zoned('2027-05-03T07:00:00Z', 'Europe/Vienna'),
-        zoned('2027-05-03T08:00:00Z', 'Europe/Vienna'),
-      ),
-      segment(
-        'seg-b',
-        1,
-        zoned('2027-05-03T07:55:00Z', 'Europe/Budapest'),
-        zoned('2027-05-03T09:00:00Z', 'Europe/Budapest'),
-      ),
-    ]);
+    const snapshot = connectionSnapshot(asInstant('2027-05-03T07:55:00Z'));
 
     const results = allOfCode(runChecks(snapshot, TODAY), 'impossible_connection');
 
@@ -416,12 +406,17 @@ describe('runChecks', () => {
         fromStopId: 'stop-vienna',
         toStopId: 'stop-budapest',
         segments: [
-          segment('a1', 0, zoned('2027-05-03T07:00:00Z', 'Europe/Vienna'), null),
+          segment(
+            'a1',
+            0,
+            zoned(asInstant('2027-05-03T07:00:00Z'), asTimeZoneId('Europe/Vienna')),
+            null,
+          ),
           segment(
             'a2',
             1,
-            zoned('2027-05-03T08:05:00Z', 'Europe/Budapest'),
-            zoned('2027-05-03T09:00:00Z', 'Europe/Budapest'),
+            zoned(asInstant('2027-05-03T08:05:00Z'), asTimeZoneId('Europe/Budapest')),
+            zoned(asInstant('2027-05-03T09:00:00Z'), asTimeZoneId('Europe/Budapest')),
           ),
         ],
       },
@@ -433,8 +428,8 @@ describe('runChecks', () => {
           segment(
             'b1',
             0,
-            zoned('2027-05-08T07:00:00Z', 'Europe/Belgrade'),
-            zoned('2027-05-08T08:00:00Z', 'Europe/Belgrade'),
+            zoned(asInstant('2027-05-08T07:00:00Z'), asTimeZoneId('Europe/Belgrade')),
+            zoned(asInstant('2027-05-08T08:00:00Z'), asTimeZoneId('Europe/Belgrade')),
           ),
           segment('b2', 1, null, null),
         ],
@@ -469,7 +464,7 @@ describe('runChecks', () => {
     const snapshot = snapshotWith({
       planItems: [
         planItem('item-closed-monday', {
-          date: '2027-05-03',
+          date: asLocalDate('2027-05-03'),
           openingNotes: 'Closed Mondays',
         }),
       ],
@@ -480,7 +475,7 @@ describe('runChecks', () => {
     expect(result.severity).toBe('warning');
     expect(result.entityRefs).toEqual(['item-closed-monday']);
     expect(result.message).toContain('Museum');
-    expect(result.message).toContain('2027-05-03');
+    expect(result.message).toContain(asLocalDate('2027-05-03'));
   });
 
   it('ignores undated attractions, non-attractions and open weekdays', () => {
@@ -488,7 +483,7 @@ describe('runChecks', () => {
       planItems: [
         planItem('item-undated', { date: null, openingNotes: 'Closed Mondays' }),
         planItem('item-food', { kind: 'food', openingNotes: 'Closed Mondays' }),
-        planItem('item-open', { date: '2027-05-04', openingNotes: 'Closed Mondays' }),
+        planItem('item-open', { date: asLocalDate('2027-05-04'), openingNotes: 'Closed Mondays' }),
       ],
     });
 
@@ -498,18 +493,18 @@ describe('runChecks', () => {
   it('sorts unbooked required reservations by book-by date with nulls last', () => {
     const snapshot = snapshotWith({
       reservations: [
-        reservation('r-late', '2027-05-10'),
+        reservation('r-late', asLocalDate('2027-05-10')),
         reservation('r-null-a', null),
-        reservation('r-overdue', '2027-05-01'),
-        reservation('r-today', '2027-05-05'),
-        reservation('r-booked', '2027-04-01', { booked: true }),
+        reservation('r-overdue', asLocalDate('2027-05-01')),
+        reservation('r-today', asLocalDate('2027-05-05')),
+        reservation('r-booked', asLocalDate('2027-04-01'), { booked: true }),
         reservation('r-not-required', null, { required: 'no' }),
-        reservation('r-unknown', '2027-04-01', { required: 'unknown' }),
+        reservation('r-unknown', asLocalDate('2027-04-01'), { required: 'unknown' }),
         reservation('r-null-b', null),
       ],
     });
 
-    const results = runChecks(snapshot, '2027-05-05');
+    const results = runChecks(snapshot, asLocalDate('2027-05-05'));
     const reservationResults = results.filter(
       (result) => result.code === 'reservation_overdue' || result.code === 'reservation_needed',
     );
@@ -523,16 +518,16 @@ describe('runChecks', () => {
     ]);
     expect(reservationResults[0]?.severity).toBe('error');
     expect(reservationResults.slice(1).every((result) => result.severity === 'warning')).toBe(true);
-    expect(reservationResults[1]?.message).toContain('2027-05-05');
+    expect(reservationResults[1]?.message).toContain(asLocalDate('2027-05-05'));
     expect(reservationResults[3]?.message).toContain('no book-by date');
   });
 
   it('reports free_cancel_soon at the 7-day boundary in the deadline zone', () => {
     const snapshot = replaceStay('stay-vienna', {
-      freeCancelUntil: zoned('2027-05-31T22:00:00Z', 'Europe/Vienna'),
+      freeCancelUntil: zoned(asInstant('2027-05-31T22:00:00Z'), asTimeZoneId('Europe/Vienna')),
     });
 
-    const result = findResult(runChecks(snapshot, '2027-05-25'), 'free_cancel_soon');
+    const result = findResult(runChecks(snapshot, asLocalDate('2027-05-25')), 'free_cancel_soon');
 
     expect(result.severity).toBe('warning');
     expect(result.entityRefs).toEqual(['stay-vienna']);
@@ -541,10 +536,10 @@ describe('runChecks', () => {
   it('reports free_cancel_soon for considering stays', () => {
     const snapshot = replaceStay('stay-budapest', {
       status: 'considering',
-      freeCancelUntil: zoned('2027-05-27T10:00:00Z', 'Europe/Budapest'),
+      freeCancelUntil: zoned(asInstant('2027-05-27T10:00:00Z'), asTimeZoneId('Europe/Budapest')),
     });
 
-    const result = findResult(runChecks(snapshot, '2027-05-25'), 'free_cancel_soon');
+    const result = findResult(runChecks(snapshot, asLocalDate('2027-05-25')), 'free_cancel_soon');
 
     expect(result.entityRefs).toEqual(['stay-budapest']);
   });
@@ -552,18 +547,22 @@ describe('runChecks', () => {
   it('ignores rejected stays for free_cancel_soon', () => {
     const snapshot = replaceStay('stay-vienna', {
       status: 'rejected',
-      freeCancelUntil: zoned('2027-05-27T10:00:00Z', 'Europe/Vienna'),
+      freeCancelUntil: zoned(asInstant('2027-05-27T10:00:00Z'), asTimeZoneId('Europe/Vienna')),
     });
 
-    expect(allOfCode(runChecks(snapshot, '2027-05-25'), 'free_cancel_soon')).toEqual([]);
+    expect(allOfCode(runChecks(snapshot, asLocalDate('2027-05-25')), 'free_cancel_soon')).toEqual(
+      [],
+    );
   });
 
   it('ignores free cancellation deadlines more than 7 days away', () => {
     const snapshot = replaceStay('stay-vienna', {
-      freeCancelUntil: zoned('2027-05-31T22:00:01Z', 'Europe/Vienna'),
+      freeCancelUntil: zoned(asInstant('2027-05-31T22:00:01Z'), asTimeZoneId('Europe/Vienna')),
     });
 
-    expect(allOfCode(runChecks(snapshot, '2027-05-25'), 'free_cancel_soon')).toEqual([]);
+    expect(allOfCode(runChecks(snapshot, asLocalDate('2027-05-25')), 'free_cancel_soon')).toEqual(
+      [],
+    );
   });
 
   it('uses the deadline zone to decide whether today has started', () => {
@@ -572,20 +571,26 @@ describe('runChecks', () => {
         if (stay.id === 'stay-vienna') {
           return {
             ...stay,
-            freeCancelUntil: zoned('2027-05-01T03:00:00Z', 'America/New_York'),
+            freeCancelUntil: zoned(
+              asInstant('2027-05-01T03:00:00Z'),
+              asTimeZoneId('America/New_York'),
+            ),
           };
         }
         if (stay.id === 'stay-budapest') {
           return {
             ...stay,
-            freeCancelUntil: zoned('2027-05-01T03:00:00Z', 'Europe/Berlin'),
+            freeCancelUntil: zoned(
+              asInstant('2027-05-01T03:00:00Z'),
+              asTimeZoneId('Europe/Berlin'),
+            ),
           };
         }
         return stay;
       }),
     });
 
-    const results = allOfCode(runChecks(snapshot, '2027-05-01'), 'free_cancel_soon');
+    const results = allOfCode(runChecks(snapshot, asLocalDate('2027-05-01')), 'free_cancel_soon');
 
     expect(results.map((result) => result.entityRefs)).toEqual([['stay-budapest']]);
   });

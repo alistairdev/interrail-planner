@@ -1,3 +1,4 @@
+import { asLocalDate } from '../time/index.js';
 import { describe, expect, it } from 'vitest';
 import {
   addMoney,
@@ -11,6 +12,7 @@ import {
   sumMoney,
   withActualGbp,
   type CostAmounts,
+  type LocalDate,
   type Money,
 } from '../index.js';
 
@@ -50,6 +52,15 @@ describe('parseMoney', () => {
     expect(parseMoney('1\u00a0250,5', 'HUF')).toEqual({
       amountMinor: 125050,
       currency: 'HUF',
+    });
+  });
+
+  it('accepts thousands separators with a decimal fraction', () => {
+    expect(parseMoney('1,250.00', 'GBP')).toEqual({ amountMinor: 125000, currency: 'GBP' });
+    expect(parseMoney('1,250', 'EUR')).toEqual({ amountMinor: 125000, currency: 'EUR' });
+    expect(parseMoney('-1,250,000.50', 'EUR')).toEqual({
+      amountMinor: -125000050,
+      currency: 'EUR',
     });
   });
 
@@ -182,7 +193,7 @@ describe('cost amounts', () => {
   const baseCost: CostAmounts = priceCost({
     amount: { amountMinor: 1200, currency: 'EUR' },
     rate: 1.2,
-    rateDate: '2027-05-12',
+    rateDate: asLocalDate('2027-05-12'),
     rateSource: 'frankfurter',
   });
 
@@ -192,7 +203,7 @@ describe('cost amounts', () => {
       currency: 'EUR',
       gbpMinor: 1000,
       rate: 1.2,
-      rateDate: '2027-05-12',
+      rateDate: asLocalDate('2027-05-12'),
       rateSource: 'frankfurter',
     });
   });
@@ -202,7 +213,7 @@ describe('cost amounts', () => {
       priceCost({
         amount: { amountMinor: 500, currency: 'GBP' },
         rate: 1,
-        rateDate: '2027-05-13',
+        rateDate: asLocalDate('2027-05-13'),
         rateSource: 'manual',
       }),
     ).toEqual({
@@ -210,7 +221,7 @@ describe('cost amounts', () => {
       currency: 'GBP',
       gbpMinor: 500,
       rate: 1,
-      rateDate: '2027-05-13',
+      rateDate: asLocalDate('2027-05-13'),
       rateSource: 'manual',
     });
   });
@@ -220,7 +231,7 @@ describe('cost amounts', () => {
       priceCost({
         amount: { amountMinor: 500, currency: 'GBP' },
         rate: 1,
-        rateDate: '2027-02-30',
+        rateDate: '2027-02-30' as LocalDate,
         rateSource: 'manual',
       }),
     ).toThrow(/Invalid rate date/);
@@ -232,7 +243,7 @@ describe('cost amounts', () => {
       currency: 'EUR',
       gbpMinor: 987,
       rate: 1.2,
-      rateDate: '2027-05-12',
+      rateDate: asLocalDate('2027-05-12'),
       rateSource: 'actual',
     });
     expect(baseCost.gbpMinor).toBe(1000);

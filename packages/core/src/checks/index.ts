@@ -6,6 +6,7 @@ import {
   daysBetween,
   localTimeOf,
   minutesBetween,
+  asLocalDate,
   type LocalDate,
   type TimeZoneId,
 } from '../time/index.js';
@@ -45,7 +46,7 @@ const PASS_CODE_MAP: Readonly<Record<PassWarningCode, { severity: CheckSeverity;
 
 const SHORT_CONNECTION_MINUTES = 10;
 const FREE_CANCEL_WINDOW_DAYS = 7;
-const NULL_BOOK_BY_DATE: LocalDate = '9999-12-31';
+const NULL_BOOK_BY_DATE: LocalDate = asLocalDate('9999-12-31');
 const WEEKDAY_NAMES = [
   'monday',
   'tuesday',

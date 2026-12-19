@@ -1,16 +1,18 @@
 import { Temporal } from '@js-temporal/polyfill';
 import tzLookup from 'tz-lookup';
 
-export type LocalDate = string;
-export type InstantString = string;
-export type TimeZoneId = string;
+export type LocalDate = string & { readonly __brand: 'LocalDate' };
+export type LocalTime = string & { readonly __brand: 'LocalTime' };
+export type Instant = string & { readonly __brand: 'Instant' };
+export type TimeZoneId = string & { readonly __brand: 'TimeZoneId' };
 
 export interface ZonedInstant {
-  at: InstantString;
+  at: Instant;
   timeZone: TimeZoneId;
 }
 
 const LOCAL_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const LOCAL_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 const TIME_ZONE_PATTERN = /^[A-Za-z][A-Za-z0-9_+/-]*$/;
 const REFERENCE_INSTANT = Temporal.Instant.from('2020-01-01T00:00:00Z');
@@ -27,7 +29,11 @@ export function isLocalDate(value: unknown): value is LocalDate {
   }
 }
 
-export function isInstantString(value: unknown): value is InstantString {
+export function isLocalTime(value: unknown): value is LocalTime {
+  return typeof value === 'string' && LOCAL_TIME_PATTERN.test(value);
+}
+
+export function isInstant(value: unknown): value is Instant {
   if (typeof value !== 'string' || !INSTANT_PATTERN.test(value)) {
     return false;
   }
@@ -51,14 +57,42 @@ export function isTimeZoneId(value: unknown): value is TimeZoneId {
   }
 }
 
+export function asLocalDate(value: unknown): LocalDate {
+  if (!isLocalDate(value)) {
+    throw new Error(`Invalid local date: ${String(value)}`);
+  }
+  return value;
+}
+
+export function asLocalTime(value: unknown): LocalTime {
+  if (!isLocalTime(value)) {
+    throw new Error(`Invalid local time: ${String(value)}`);
+  }
+  return value;
+}
+
+export function asInstant(value: unknown): Instant {
+  if (!isInstant(value)) {
+    throw new Error(`Invalid instant: ${String(value)}`);
+  }
+  return value;
+}
+
+export function asTimeZoneId(value: unknown): TimeZoneId {
+  if (!isTimeZoneId(value)) {
+    throw new Error(`Invalid time zone: ${String(value)}`);
+  }
+  return value;
+}
+
 function assertLocalDate(value: unknown, label: string): asserts value is LocalDate {
   if (!isLocalDate(value)) {
     throw new Error(`Invalid local date (${label}): ${String(value)}`);
   }
 }
 
-function assertInstantString(value: unknown, label: string): asserts value is InstantString {
-  if (!isInstantString(value)) {
+function assertInstant(value: unknown, label: string): asserts value is Instant {
+  if (!isInstant(value)) {
     throw new Error(`Invalid instant (${label}): ${String(value)}`);
   }
 }
@@ -79,7 +113,7 @@ function parseZonedInstant(z: ZonedInstant): {
   instant: Temporal.Instant;
   zone: TimeZoneId;
 } {
-  assertInstantString(z.at, 'at');
+  assertInstant(z.at, 'at');
   assertTimeZoneId(z.timeZone, 'timeZone');
   return { instant: Temporal.Instant.from(z.at), zone: z.timeZone };
 }
@@ -90,18 +124,18 @@ function padTwo(value: number): string {
 
 export function localDateOf(z: ZonedInstant): LocalDate {
   const { instant, zone } = parseZonedInstant(z);
-  return instant.toZonedDateTimeISO(zone).toPlainDate().toString();
+  return asLocalDate(instant.toZonedDateTimeISO(zone).toPlainDate().toString());
 }
 
-export function localTimeOf(z: ZonedInstant): string {
+export function localTimeOf(z: ZonedInstant): LocalTime {
   const { instant, zone } = parseZonedInstant(z);
   const local = instant.toZonedDateTimeISO(zone);
-  return `${padTwo(local.hour)}:${padTwo(local.minute)}`;
+  return asLocalTime(`${padTwo(local.hour)}:${padTwo(local.minute)}`);
 }
 
 export function zonedInstantFromLocal(
   date: LocalDate,
-  time: string,
+  time: LocalTime,
   timeZone: TimeZoneId,
 ): ZonedInstant {
   assertLocalDate(date, 'date');
@@ -109,19 +143,19 @@ export function zonedInstantFromLocal(
   const plainDate = Temporal.PlainDate.from(date);
   const plainTime = Temporal.PlainTime.from(time);
   const instant = plainDate.toZonedDateTime({ timeZone, plainTime }).toInstant().toString();
-  return { at: instant, timeZone };
+  return { at: asInstant(instant), timeZone };
 }
 
 export function addDays(date: LocalDate, days: number): LocalDate {
   assertLocalDate(date, 'date');
   assertSafeInteger(days, 'days');
-  return Temporal.PlainDate.from(date).add({ days }).toString();
+  return asLocalDate(Temporal.PlainDate.from(date).add({ days }).toString());
 }
 
 export function addMonths(date: LocalDate, months: number): LocalDate {
   assertLocalDate(date, 'date');
   assertSafeInteger(months, 'months');
-  return Temporal.PlainDate.from(date).add({ months }).toString();
+  return asLocalDate(Temporal.PlainDate.from(date).add({ months }).toString());
 }
 
 export function compareDates(a: LocalDate, b: LocalDate): -1 | 0 | 1 {
@@ -143,9 +177,9 @@ export function daysBetween(from: LocalDate, to: LocalDate): number {
   return Temporal.PlainDate.from(from).until(to, { largestUnit: 'days' }).days;
 }
 
-export function minutesBetween(from: InstantString, to: InstantString): number {
-  assertInstantString(from, 'from');
-  assertInstantString(to, 'to');
+export function minutesBetween(from: Instant, to: Instant): number {
+  assertInstant(from, 'from');
+  assertInstant(to, 'to');
   return Temporal.Instant.from(from)
     .until(Temporal.Instant.from(to), { largestUnit: 'minutes' })
     .total('minutes');
@@ -162,7 +196,7 @@ export function localDatesSpanned(departs: ZonedInstant, arrives: ZonedInstant):
   const dates: LocalDate[] = [];
   let current = first;
   for (;;) {
-    dates.push(current.toString());
+    dates.push(asLocalDate(current.toString()));
     if (current.equals(last)) {
       break;
     }
@@ -182,5 +216,5 @@ export function timeZoneAt(lat: number, lon: number): TimeZoneId {
   ) {
     throw new Error(`Coordinates out of range: lat=${String(lat)}, lon=${String(lon)}`);
   }
-  return tzLookup(lat, lon);
+  return asTimeZoneId(tzLookup(lat, lon));
 }

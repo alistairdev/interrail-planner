@@ -77,6 +77,7 @@ export const COUNTRY_CURRENCY: Readonly<Record<string, CurrencyCode>> = {
 };
 
 const MONEY_PATTERN = /^[+-]?\d+(?:[.,]\d+)?$/;
+const GROUPED_MONEY_PATTERN = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
 const MIN_SAFE_BIGINT = BigInt(Number.MIN_SAFE_INTEGER);
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 
@@ -106,11 +107,12 @@ export function currencyForCountry(country: string): CurrencyCode {
 export function parseMoney(text: string, currency: CurrencyCode): Money {
   const decimalPlaces = minorDigits(currency);
   const cleaned = text.replace(/\s+/g, '');
-  if (!MONEY_PATTERN.test(cleaned)) {
+  const ungrouped = GROUPED_MONEY_PATTERN.test(cleaned) ? cleaned.replace(/,/g, '') : cleaned;
+  if (!MONEY_PATTERN.test(ungrouped)) {
     throw new Error(`Invalid money amount: ${text}`);
   }
 
-  let unsigned = cleaned;
+  let unsigned = ungrouped;
   let negative = false;
   if (unsigned.startsWith('-')) {
     negative = true;

@@ -33,9 +33,9 @@ export interface PassWarning {
 }
 
 export interface PassUsage {
-  travelDays: TravelDay[]; // sorted by date
+  travelDays: TravelDay[];
   estimatedDays: number; // see rule E
-  daysUsed: number; // travelDays.length + estimatedDays
+  daysUsed: number;
   daysAllowed: number;
   window: { start: LocalDate; end: LocalDate } | null;
   warnings: PassWarning[];

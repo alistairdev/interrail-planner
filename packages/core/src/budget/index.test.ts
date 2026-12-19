@@ -1,3 +1,4 @@
+import { asLocalDate } from '../time/index.js';
 import { describe, expect, it } from 'vitest';
 import { tripSnapshot } from '../plan/fixtures.js';
 import type {
@@ -9,7 +10,7 @@ import type {
 } from '../plan/types.js';
 import { computeBudget, PRICE_LEVEL_ESTIMATE_MINOR } from './index.js';
 
-const TODAY = '2027-04-20';
+const TODAY = asLocalDate('2027-04-20');
 
 function snapshotWith(overrides: Partial<PlanSnapshot>): PlanSnapshot {
   return { ...tripSnapshot, ...overrides };
@@ -264,8 +265,8 @@ describe('computeBudget', () => {
       id: 'stay-rejected',
       stopId: 'stop-vienna',
       status: 'rejected',
-      checkInDate: '2027-05-01',
-      checkOutDate: '2027-05-03',
+      checkInDate: asLocalDate('2027-05-01'),
+      checkOutDate: asLocalDate('2027-05-03'),
       freeCancelUntil: null,
     };
     const costs: CostInput[] = [
@@ -326,7 +327,7 @@ describe('computeBudget', () => {
       planItems: [],
     });
 
-    const result = computeBudget(snapshot, '2027-05-04');
+    const result = computeBudget(snapshot, asLocalDate('2027-05-04'));
 
     expect(result.stops.map((stop) => stop.remainingDays)).toEqual([0, 2, 2, 3]);
     expect(result.stops.map((stop) => stop.remainingPerDay)).toEqual([null, 0, 0, 0]);
@@ -339,7 +340,7 @@ describe('computeBudget', () => {
       planItems: [],
     });
 
-    const result = computeBudget(snapshot, '2027-05-03');
+    const result = computeBudget(snapshot, asLocalDate('2027-05-03'));
 
     expect(result.stops[0]?.remainingDays).toBe(0);
     expect(result.stops[0]?.remainingPerDay).toBeNull();
@@ -353,17 +354,17 @@ describe('computeBudget', () => {
       planItems: [],
     });
 
-    const result = computeBudget(snapshot, '2027-06-01');
+    const result = computeBudget(snapshot, asLocalDate('2027-06-01'));
 
     expect(result.stops.map((stop) => stop.allocated)).toEqual([20000, 30000, 20000, 30000]);
     expect(result.stops.map((stop) => stop.remainingDays)).toEqual([2, 3, 2, 3]);
     expect(result.stops.map((stop) => stop.remainingPerDay)).toEqual([10000, 10000, 10000, 10000]);
   });
 
-  it('carries finished stop underspend to later unfinished stops with largest remainder', () => {
+  it('carries finished stop underspend to later stops', () => {
     const snapshot = finishedViennaSnapshot(14999);
 
-    const result = computeBudget(snapshot, '2027-05-04');
+    const result = computeBudget(snapshot, asLocalDate('2027-05-04'));
 
     expect(result.stops.map((stop) => stop.allocated)).toEqual([14999, 31876, 21250, 31875]);
     expect(result.stops[0]?.remaining).toBe(0);
@@ -372,7 +373,7 @@ describe('computeBudget', () => {
   it('carries finished stop overspend as a negative adjustment', () => {
     const snapshot = finishedViennaSnapshot(25000);
 
-    const result = computeBudget(snapshot, '2027-05-04');
+    const result = computeBudget(snapshot, asLocalDate('2027-05-04'));
 
     expect(result.stops.map((stop) => stop.allocated)).toEqual([25000, 28125, 18750, 28125]);
     expect(result.stops[0]?.remaining).toBe(0);
@@ -381,7 +382,7 @@ describe('computeBudget', () => {
   it('keeps total remaining equal to pool minus projected when a carry happens', () => {
     const snapshot = finishedViennaSnapshot(14999);
 
-    const result = computeBudget(snapshot, '2027-05-04');
+    const result = computeBudget(snapshot, asLocalDate('2027-05-04'));
     const totalRemaining = result.stops.reduce((sum, stop) => sum + stop.remaining, 0);
     const totalProjected = result.stops.reduce((sum, stop) => sum + stop.projected, 0);
 
@@ -394,7 +395,7 @@ describe('computeBudget', () => {
       trip: { ...tripSnapshot.trip, budgetTotalMinor: 100000 },
     });
 
-    const result = computeBudget(snapshot, '2027-05-12');
+    const result = computeBudget(snapshot, asLocalDate('2027-05-12'));
 
     expect(result.stops.map((stop) => stop.allocated)).toEqual([20000, 30000, 20000, 30000]);
     expect(result.stops[0]?.remaining).toBe(20000);
@@ -411,7 +412,7 @@ describe('computeBudget', () => {
     });
     const snapshot = setStop('stop-belgrade', { budgetOverrideMinor: 20000 }, base);
 
-    const result = computeBudget(snapshot, '2027-05-07');
+    const result = computeBudget(snapshot, asLocalDate('2027-05-07'));
 
     expect(result.stops.map((stop) => stop.allocated)).toEqual([15000, 25000, 20000, 40000]);
   });
