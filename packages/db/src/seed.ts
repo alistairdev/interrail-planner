@@ -36,7 +36,7 @@ export async function seedTestData(db: Database, ownerId: string): Promise<void>
       lat: 47.4979,
       lon: 19.0402,
       timeZone: 'Europe/Budapest',
-      nights: 1,
+      nights: 2,
     },
     {
       city: 'Belgrade',

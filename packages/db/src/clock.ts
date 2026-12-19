@@ -1,3 +1,5 @@
+import { Temporal } from '@js-temporal/polyfill';
+
 export function nowInstant(): string {
-  return new Date().toISOString();
+  return Temporal.Now.instant().toString();
 }

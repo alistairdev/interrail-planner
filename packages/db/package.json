@@ -14,6 +14,7 @@
   "types": "./dist/index.d.ts",
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",
+    "@js-temporal/polyfill": "^0.5.1",
     "drizzle-orm": "^0.45.4",
     "postgres": "^4.3.0",
     "uuidv7": "^1.2.1"
