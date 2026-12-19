@@ -2,28 +2,19 @@
 
 Trip planner for Interrail.
 
-> [!NOTE]
-> Work in progress. See [Status](#status).
-
 ## What it does
 
 - Keeps a list of places (stays, sights, food) across trips
 - Builds a route from stops and train legs and works out the dates
 - Counts pass travel days. Night trains count once, on the departure date
+- Looks up trains, ranked by pass days used
 - Flags problems: double-booked nights, tight connections, unbooked reservations, fixed dates that don't fit
 - Tracks costs in any currency, converted to GBP at the rate on the day
 - Splits a budget across stops
+- Map, a day view for use on the trip, and a PDF of the whole trip for offline use
+- Records what actually happened: trains taken, delays, places visited, daily spend
 - Undo
-
-## Status
-
-- [x] Core logic: dates, money, pass days, checks, budget
-- [x] Database and undo
-- [ ] API and login
-- [ ] Exchange rates
-- [ ] Screens: library, plan, costs, map
-- [ ] Train lookup
-- [ ] Trip view, PDF export
+- REST API with API keys, described at `/api/v1/openapi.json`
 
 ## Stack
 
@@ -57,21 +48,32 @@ With Docker, `docker compose up db` starts Postgres on port 5432, matching the d
 
 ## Configuration
 
-| Variable           | Value                          |
-| ------------------ | ------------------------------ |
-| `PORT`             | `3000`                         |
-| `DATABASE_URL`     | `postgres://…` or `pglite://…` |
-| `ROUTING_PROVIDER` | `transitous`                   |
-| `ROUTING_BASE_URL` | Transitous API                 |
-| `ROUTING_CONTACT`  | Empty turns off train lookup   |
+See `.env.example` for every variable. The ones you need to set:
+
+| Variable                                                               | Value                                      |
+| ---------------------------------------------------------------------- | ------------------------------------------ |
+| `DATABASE_URL`                                                         | `postgres://…` or `pglite://…`             |
+| `BETTER_AUTH_SECRET`                                                   | Random string, `openssl rand -base64 32`   |
+| `APP_ORIGIN`, `BETTER_AUTH_URL`                                        | Public URL of the app                      |
+| `ROUTING_CONTACT`                                                      | URL or email; empty turns off train lookup |
+| `FILE_STORE`                                                           | `local` or `s3`                            |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | When `FILE_STORE=s3`                       |
 
 ## Deploying
 
-One Docker image serves the API and the web app. It needs a PostgreSQL 17 database; migrations run on start.
+One Docker image serves the API and the web app. It needs PostgreSQL 17 and runs migrations on start. Ticket files go to any S3-compatible store, such as Garage.
 
 ```bash
 docker compose up --build
 ```
+
+Create the first user inside the running container:
+
+```bash
+docker compose exec app node apps/server/dist/setupUser.js
+```
+
+See [docs/architecture.md](docs/architecture.md) for how it fits together.
 
 ## Data
 
