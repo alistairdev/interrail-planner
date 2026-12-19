@@ -1,3 +1,4 @@
+import { timeZoneAt } from '@interrail/core';
 import { stop, type Stop } from '@interrail/db';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { runChangeSet, updateRow } from '../changeSet.js';
@@ -19,6 +20,7 @@ export async function createStop(ctx: ServiceContext, input: unknown): Promise<S
   await assertCanAccessTrip(ctx, parsed.tripId);
   const values: InsertRow<typeof stop> = {
     ...parsed,
+    timeZone: parsed.timeZone ?? timeZoneAt(parsed.lat, parsed.lon),
     fixedArrivalDate: parsed.fixedArrivalDate ?? null,
     fixedDepartureDate: parsed.fixedDepartureDate ?? null,
     budgetOverride: parsed.budgetOverride ?? null,

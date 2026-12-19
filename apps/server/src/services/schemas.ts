@@ -140,7 +140,7 @@ const stopFields = {
   country: countryField,
   lat: coordinateLat,
   lon: coordinateLon,
-  timeZone: z.string().refine(isTimeZoneId, 'Invalid time zone'),
+  timeZone: z.string().refine(isTimeZoneId, 'Invalid time zone').optional(),
   nights: safeInt.min(0),
   fixedArrivalDate: nullableLocalDate,
   fixedDepartureDate: nullableLocalDate,

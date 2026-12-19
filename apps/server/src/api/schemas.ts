@@ -399,6 +399,7 @@ const fullTripSchema = z.object({
   checks: z.array(checkResultSchema),
   budget: budgetSchema,
   passUsage: passUsageSchema.nullable(),
+  suggestedPassStartDate: localDateSchema.nullable(),
   today: localDateSchema,
 });
 type FullTripOutput = z.output<typeof fullTripSchema>;

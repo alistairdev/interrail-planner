@@ -4,6 +4,7 @@ import {
   computeStopDates,
   runChecks,
   sortStops,
+  suggestPassStartDate,
   type BudgetResult,
   type CheckResult,
   type CostInput,
@@ -75,6 +76,7 @@ export interface FullTripResponse {
   checks: CheckResult[];
   budget: BudgetResult;
   passUsage: PassUsage | null;
+  suggestedPassStartDate: LocalDate | null;
   today: LocalDate;
 }
 
@@ -331,6 +333,8 @@ export async function loadFullTrip(
   const budget = computeBudget(snapshot, today);
   const passUsage =
     snapshot.pass === null ? null : calculatePassUsage(snapshot.pass, snapshot.legs);
+  const suggestedPassStartDate =
+    snapshot.pass === null ? null : suggestPassStartDate(snapshot.pass, snapshot.legs);
   const datesByStop = new Map(computeStopDates(snapshot).map((item) => [item.stopId, item]));
   const reservationsBySegment = new Map<string, ReservationRow[]>();
   for (const row of data.reservations) {
@@ -390,6 +394,7 @@ export async function loadFullTrip(
     checks,
     budget,
     passUsage,
+    suggestedPassStartDate,
     today,
   };
 }
