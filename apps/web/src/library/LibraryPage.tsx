@@ -263,7 +263,7 @@ export function LibraryPage({ placeSearch = searchPlaces, mapLoader }: LibraryPa
         {unsorted.length === 0 ? (
           <p>No unsorted places.</p>
         ) : (
-          <ul>
+          <ul className="place-list">
             {unsorted.map((place) => (
               <li key={place.id}>
                 <button
@@ -310,7 +310,7 @@ export function LibraryPage({ placeSearch = searchPlaces, mapLoader }: LibraryPa
         return (
           <section key={sectionKind} aria-label={title}>
             <h2>{title}</h2>
-            <ul>
+            <ul className="place-list">
               {items.map((place) => (
                 <li key={place.id}>
                   <button

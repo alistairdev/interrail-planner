@@ -247,11 +247,20 @@ td {
   gap: 0.5rem;
 }
 
+/* The map has no content width of its own, so in the wrapping field row it needs a full line. */
+.map-section {
+  flex: 1 1 100%;
+}
+
 .map-picker,
 .map-canvas {
   min-height: 220px;
   width: 100%;
   max-width: 32rem;
+}
+
+.map-canvas {
+  height: 220px;
 }
 
 .map-fallback {
@@ -268,6 +277,11 @@ td {
   width: 100%;
   height: 480px;
   border: 1px solid #c6ced6;
+}
+
+.map-instance {
+  width: 100%;
+  height: 100%;
 }
 
 .map-toggle {
@@ -322,6 +336,18 @@ td {
   padding: 0;
   color: #1e4f8f;
   text-decoration: underline;
+}
+
+.place-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 0.4rem;
+}
+
+.place-list li > span {
+  color: #525d68;
 }
 
 .unsorted,

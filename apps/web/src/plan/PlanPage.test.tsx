@@ -1777,6 +1777,17 @@ describe('plan screen', () => {
       });
     });
 
+    expect(
+      within(segDay).getByText(
+        'Reservation: Not booked, book by 2027-04-20, coach 12, seat 34, ref REF1',
+        { exact: false },
+      ),
+    ).toBeTruthy();
+    expect(within(segDay).queryByRole('form', { name: 'Edit reservation' })).toBeNull();
+    await user.click(within(segDay).getByRole('button', { name: 'Edit reservation' }));
+    await user.click(within(segDay).getByRole('button', { name: 'Cancel' }));
+    expect(within(segDay).queryByRole('form', { name: 'Edit reservation' })).toBeNull();
+    await user.click(within(segDay).getByRole('button', { name: 'Edit reservation' }));
     const reference = within(segDay).getByLabelText('Reference');
     await user.clear(reference);
     await user.type(reference, 'REF2');
@@ -1991,6 +2002,7 @@ describe('plan screen', () => {
     const segDay = within(legDay).getByRole('group', {
       name: 'Segment Wien Hbf to Budapest-Keleti',
     });
+    await user.click(within(segDay).getByRole('button', { name: 'Edit reservation' }));
     const reservationForm = within(segDay).getByRole('form', { name: 'Edit reservation' });
     await user.upload(
       within(reservationForm).getByLabelText('Ticket file'),

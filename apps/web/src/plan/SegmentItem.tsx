@@ -4,6 +4,7 @@ import type { LegRecord, SegmentRecord } from '../data/types';
 import type { RunAction } from './actions';
 import { formatZonedInstant, zonedFromColumns } from './format';
 import { ReservationForm } from './ReservationForm';
+import { ReservationItem } from './ReservationItem';
 import { SegmentEditor } from './SegmentEditor';
 
 interface SegmentItemProps {
@@ -100,13 +101,12 @@ export function SegmentItem({
             className={highlighted ? 'highlighted' : undefined}
             data-highlighted={highlighted ? 'true' : undefined}
           >
-            <ReservationForm
+            <ReservationItem
               tripId={tripId}
               legId={leg.id}
               segmentId={segment.id}
-              initial={reservation}
+              reservation={reservation}
               runAction={runAction}
-              onClose={() => undefined}
             />
           </div>
         ))}

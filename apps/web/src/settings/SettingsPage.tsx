@@ -14,7 +14,7 @@ export function SettingsPage() {
   const nameId = useId();
   const [name, setName] = useState('');
   const [readScope, setReadScope] = useState(true);
-  const [writeScope, setWriteScope] = useState(true);
+  const [writeScope, setWriteScope] = useState(false);
   const [newKey, setNewKey] = useState<CreatedApiKey | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
