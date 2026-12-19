@@ -51,6 +51,12 @@ export type JourneyOption = InferResponseType<
   Client['api']['v1']['routing']['journeys']['$get'],
   200
 >[number];
+export type Cost = InferResponseType<
+  Client['api']['v1']['trips'][':tripId']['costs'][':costId']['$patch'],
+  200
+>;
+export type FxRate = InferResponseType<Client['api']['v1']['fx']['manual']['$post'], 201>;
+export type FxRates = InferResponseType<Client['api']['v1']['fx']['rates']['$get'], 200>;
 
 interface ErrorBody {
   error: { code: string; message: string };

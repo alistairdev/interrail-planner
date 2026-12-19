@@ -1,12 +1,18 @@
 import { ApiError, apiClient } from '../api/client';
 import type {
+  ActualCostInput,
   ApiKey,
+  Cost,
   CreatedApiKey,
   DataSource,
   FullPlan,
+  FxRate,
+  FxRates,
   Leg,
   NewApiKeyInput,
+  NewCostInput,
   NewLegInput,
+  NewManualRateInput,
   NewPassInput,
   NewPlaceInput,
   NewPlanItemInput,
@@ -30,6 +36,7 @@ import type {
   Stop,
   Trip,
   UndoResult,
+  UpdateCostInput,
   UpdateLegInput,
   UpdatePassInput,
   UpdatePlaceInput,
@@ -37,6 +44,7 @@ import type {
   UpdateSegmentInput,
   UpdateStayInput,
   UpdateStopInput,
+  UpdateTripInput,
   SearchJourneysInput,
 } from './types';
 
@@ -75,6 +83,12 @@ export class ApiDataSource implements DataSource {
           budgetTotalMinor: input.budgetTotalMinor,
         },
       }),
+    );
+  }
+
+  updateTrip(tripId: string, input: UpdateTripInput): Promise<Trip> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].$patch({ param: { tripId }, json: { ...input } }),
     );
   }
 
@@ -329,6 +343,41 @@ export class ApiDataSource implements DataSource {
         param: { tripId, stopId, planItemId },
       }),
     );
+  }
+
+  createCost(tripId: string, input: NewCostInput): Promise<Cost> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].costs.$post({
+        param: { tripId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  updateCost(tripId: string, costId: string, input: UpdateCostInput): Promise<Cost> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].costs[':costId'].$patch({
+        param: { tripId, costId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  setCostActual(costId: string, input: ActualCostInput): Promise<Cost> {
+    return readJson(
+      apiClient.api.v1.costs[':costId'].actual.$patch({
+        param: { costId },
+        json: { ...input },
+      }),
+    );
+  }
+
+  getFxRates(): Promise<FxRates> {
+    return readJson(apiClient.api.v1.fx.rates.$get());
+  }
+
+  saveManualRate(input: NewManualRateInput): Promise<FxRate> {
+    return readJson(apiClient.api.v1.fx.manual.$post({ json: input }));
   }
 
   getRoutingStatus(): Promise<RoutingStatus> {

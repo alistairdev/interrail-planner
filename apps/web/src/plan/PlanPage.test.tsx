@@ -449,6 +449,30 @@ class PlanFakeDataSource implements DataSource {
     return Promise.reject(new Error('not used'));
   }
 
+  updateTrip() {
+    return Promise.reject(new Error('not used'));
+  }
+
+  createCost() {
+    return Promise.reject(new Error('not used'));
+  }
+
+  updateCost() {
+    return Promise.reject(new Error('not used'));
+  }
+
+  setCostActual() {
+    return Promise.reject(new Error('not used'));
+  }
+
+  getFxRates() {
+    return Promise.resolve({ rates: [], stale: false });
+  }
+
+  saveManualRate() {
+    return Promise.reject(new Error('not used'));
+  }
+
   createPass(tripId: string, input: NewPassInput): Promise<Pass> {
     this.createPassCalls.push({ tripId, input });
     const created: Pass = {

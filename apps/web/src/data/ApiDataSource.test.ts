@@ -22,6 +22,7 @@ const STAY_ID = '01900000-0000-7000-8000-000000000006';
 const PLAN_ITEM_ID = '01900000-0000-7000-8000-000000000007';
 const PLACE_ID = '01900000-0000-7000-8000-000000000008';
 const TOKEN_ID = '01900000-0000-7000-8000-000000000009';
+const COST_ID = '01900000-0000-7000-8000-000000000010';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -105,6 +106,7 @@ describe('ApiDataSource', () => {
     await source.updatePlace(PLACE_ID, { ...place, version: 1 });
     await source.mergePlaces(PLACE_ID, PLACE_ID);
     await source.undo();
+    await source.updateTrip(TRIP_ID, { budgetTotalMinor: 120_000, version: 1 });
     await source.listApiKeys();
     await source.createApiKey({ name: 'key', scopes: ['read'] });
     await source.disableApiKey(TOKEN_ID);
@@ -145,13 +147,28 @@ describe('ApiDataSource', () => {
     await source.deleteStay(TRIP_ID, STOP_ID, STAY_ID, true);
     await source.createPlanItem(TRIP_ID, STOP_ID, planItem);
     await source.deletePlanItem(TRIP_ID, STOP_ID, PLAN_ITEM_ID);
+    await source.createCost(TRIP_ID, {
+      stopId: null,
+      category: 'other',
+      linkedType: null,
+      linkedId: null,
+      amount: { amountMinor: 1250, currency: 'EUR' },
+    });
+    await source.updateCost(TRIP_ID, COST_ID, { status: 'booked', version: 1 });
+    await source.setCostActual(COST_ID, { gbpMinor: 1000, version: 1 });
+    await source.getFxRates();
+    await source.saveManualRate({ currency: 'RSD', rate: 140.72, date: '2027-05-01' });
 
-    expect(fetchMock).toHaveBeenCalledTimes(38);
+    expect(fetchMock).toHaveBeenCalledTimes(44);
     const urls = calledUrls(fetchMock);
     expect(urls.some((url) => url.includes('/export.pdf'))).toBe(false);
     expect(urls.some((url) => url.includes('confirm=true'))).toBe(true);
     expect(urls.some((url) => url.endsWith('/api/v1/trips'))).toBe(true);
     expect(urls.some((url) => url.endsWith(`/api/v1/legs/${LEG_ID}/segments`))).toBe(true);
+    expect(urls.some((url) => url.includes('/costs'))).toBe(true);
+    expect(urls.some((url) => url.includes('/actual'))).toBe(true);
+    expect(urls.some((url) => url.includes('/fx/rates'))).toBe(true);
+    expect(urls.some((url) => url.includes('/fx/manual'))).toBe(true);
   });
 
   it('throws ApiError with side effects when the API returns a locked conflict', async () => {

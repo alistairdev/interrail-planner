@@ -13,7 +13,8 @@ import type { PlaceSearchFn } from './library/placeSearch';
 import { Layout } from './layout/Layout';
 import type { LoadMapFn } from './map/loadMap';
 import { MapPage } from './map/MapPage';
-import { CostsPage, TodayPage } from './pages/Pages';
+import { CostsPage } from './costs/CostsPage';
+import { TodayPage } from './pages/Pages';
 import { PlanPage } from './plan/PlanPage';
 import { SettingsPage } from './settings/SettingsPage';
 

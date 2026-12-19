@@ -378,6 +378,10 @@ class FakeDataSource implements DataSource {
     return Promise.resolve(this.trips);
   }
 
+  updateTrip() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
   createTrip(input: NewTripInput): Promise<Trip> {
     this.createTripCalls.push(input);
     const trip: Trip = {
@@ -603,6 +607,26 @@ class FakeDataSource implements DataSource {
   }
 
   deletePlanItem() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  createCost() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  updateCost() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  setCostActual() {
+    return Promise.reject(new Error('not implemented'));
+  }
+
+  getFxRates() {
+    return Promise.resolve({ rates: [], stale: false });
+  }
+
+  saveManualRate() {
     return Promise.reject(new Error('not implemented'));
   }
 

@@ -1,7 +1,10 @@
 import type {
   ApiKey,
+  Cost,
   CreatedApiKey,
   FullPlan,
+  FxRate,
+  FxRates,
   JourneyOption,
   Leg,
   Pass,
@@ -19,8 +22,11 @@ import type {
 
 export type {
   ApiKey,
+  Cost,
   CreatedApiKey,
   FullPlan,
+  FxRate,
+  FxRates,
   Leg,
   LockedSideEffects,
   Pass,
@@ -57,6 +63,8 @@ export interface NewTripInput {
   budgetTotalMinor: number;
 }
 
+export type UpdateTripInput = Partial<NewTripInput> & { version?: number };
+
 export interface NewApiKeyInput {
   name: string;
   scopes: ('read' | 'write')[];
@@ -68,6 +76,33 @@ export type SegmentRecord = LegRecord['segments'][number];
 export type ReservationRecord = SegmentRecord['reservations'][number];
 export type StayRecord = FullPlan['stays'][number];
 export type PlanItemRecord = FullPlan['planItems'][number];
+export type CostRecord = Cost;
+export type BudgetStopRecord = FullPlan['budget']['stops'][number];
+
+export interface NewCostInput {
+  stopId: string | null;
+  category: CostRecord['category'];
+  linkedType: string | null;
+  linkedId: string | null;
+  amount: { amountMinor: number; currency: string };
+  status?: CostRecord['status'];
+  rate?: number;
+  rateDate?: string;
+  rateSource?: 'manual' | 'frankfurter';
+}
+
+export type UpdateCostInput = Partial<NewCostInput> & { version?: number };
+
+export interface ActualCostInput {
+  gbpMinor: number;
+  version?: number;
+}
+
+export interface NewManualRateInput {
+  currency: string;
+  rate: number;
+  date: string;
+}
 
 export interface NearPoint {
   lat: number;
@@ -181,6 +216,7 @@ export interface NewPlanItemInput {
 export interface DataSource {
   listTrips(): Promise<Trip[]>;
   createTrip(input: NewTripInput): Promise<Trip>;
+  updateTrip(tripId: string, input: UpdateTripInput): Promise<Trip>;
   getFullPlan(tripId: string): Promise<FullPlan>;
   listPlaces(): Promise<Place[]>;
   createPlace(input: NewPlaceInput): Promise<PlaceRecord>;
@@ -239,6 +275,11 @@ export interface DataSource {
   deleteStay(tripId: string, stopId: string, stayId: string, confirm?: boolean): Promise<Stay>;
   createPlanItem(tripId: string, stopId: string, input: NewPlanItemInput): Promise<PlanItem>;
   deletePlanItem(tripId: string, stopId: string, planItemId: string): Promise<PlanItem>;
+  createCost(tripId: string, input: NewCostInput): Promise<CostRecord>;
+  updateCost(tripId: string, costId: string, input: UpdateCostInput): Promise<CostRecord>;
+  setCostActual(costId: string, input: ActualCostInput): Promise<CostRecord>;
+  getFxRates(): Promise<FxRates>;
+  saveManualRate(input: NewManualRateInput): Promise<FxRate>;
   getRoutingStatus(): Promise<RoutingStatus>;
   searchStations(query: string, near?: NearPoint): Promise<RoutingStation[]>;
   searchJourneys(input: SearchJourneysInput): Promise<JourneyOption[]>;

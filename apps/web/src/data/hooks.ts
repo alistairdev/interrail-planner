@@ -8,6 +8,7 @@ const queryKeys = {
   places: ['places'] as const,
   apiKeys: ['apiKeys'] as const,
   routingStatus: ['routing', 'status'] as const,
+  fxRates: ['fx', 'rates'] as const,
 };
 
 export function useTrips() {
@@ -130,5 +131,13 @@ export function useRoutingStatus() {
   return useQuery({
     queryKey: queryKeys.routingStatus,
     queryFn: () => dataSource.getRoutingStatus(),
+  });
+}
+
+export function useFxRates() {
+  const dataSource = useDataSource();
+  return useQuery({
+    queryKey: queryKeys.fxRates,
+    queryFn: () => dataSource.getFxRates(),
   });
 }

@@ -11,3 +11,11 @@ export function poundsToPence(value: string): number | null {
   const total = pence + minor;
   return Number.isSafeInteger(total) ? total : null;
 }
+
+export function penceToPounds(minor: number): string {
+  const sign = minor < 0 ? '-' : '';
+  const absolute = Math.abs(minor);
+  const whole = Math.floor(absolute / 100);
+  const pence = absolute % 100;
+  return `${sign}${String(whole)}.${String(pence).padStart(2, '0')}`;
+}
