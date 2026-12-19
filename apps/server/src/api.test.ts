@@ -2,7 +2,16 @@ import { asInstant, asLocalDate, asTimeZoneId, type Instant } from '@interrail/c
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { changeLog, createDb, fxRates, runMigrations, seedTestData, user } from '@interrail/db';
+import {
+  changeLog,
+  createDb,
+  fxRates,
+  manualFxRate,
+  reservation,
+  runMigrations,
+  seedTestData,
+  user,
+} from '@interrail/db';
 import { eq } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import { RoutingLimitError, routingAttribution, type RoutingProvider } from '@interrail/routing';
@@ -927,6 +936,52 @@ describe('API CRUD, locking, versions and ownership', () => {
     clock.set(asInstant('2027-05-02T10:00:00Z'));
   });
 
+  it('locks PATCH and DELETE segment on a booked leg', async () => {
+    const { cookie, tripId, stopId } = await setupTrip();
+    const secondStop = await addStop(app, cookie, tripId, 1, 1);
+    const leg = await json<IdRow>(
+      await authCall(app, cookie, 'POST', `/api/v1/trips/${tripId}/legs`, {
+        fromStopId: stopId,
+        toStopId: secondStop.id,
+        status: 'booked',
+      }),
+    );
+    const segment = await json<IdRow>(
+      await authCall(
+        app,
+        cookie,
+        'POST',
+        `/api/v1/trips/${tripId}/legs/${leg.id}/segments`,
+        STANDARD_SEGMENT,
+      ),
+    );
+    const segPath = `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}`;
+    const patchDry = await authCall(app, cookie, 'PATCH', segPath, {
+      operator: 'Changed Rail',
+      version: 1,
+    });
+    expect(patchDry.status).toBe(409);
+    expect((await json<ErrorBody>(patchDry)).error.code).toBe('locked');
+    const unchanged = await json<{ operator: string | null; version: number }>(
+      await authCall(app, cookie, 'GET', segPath),
+    );
+    expect(unchanged.operator).toBeNull();
+    expect(unchanged.version).toBe(1);
+
+    const patchConfirm = await authCall(app, cookie, 'PATCH', `${segPath}?confirm=true`, {
+      operator: 'Changed Rail',
+      version: 1,
+    });
+    expect(patchConfirm.status).toBe(200);
+    const deleteDry = await authCall(app, cookie, 'DELETE', segPath);
+    expect(deleteDry.status).toBe(409);
+    expect((await json<ErrorBody>(deleteDry)).error.code).toBe('locked');
+    const deleteConfirm = await authCall(app, cookie, 'DELETE', `${segPath}?confirm=true`);
+    expect(deleteConfirm.status).toBe(200);
+    const deleted = await authCall(app, cookie, 'GET', segPath);
+    expect(deleted.status).toBe(404);
+  });
+
   it('returns 404 for another user on every verb and does not leak records', async () => {
     const owner = await setupTrip();
     const other = await makeUser(app);
@@ -1219,6 +1274,15 @@ describe('places planned flag and merge', () => {
       },
     );
     const stay = await json<IdRow>(stayRes);
+    const visitRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/actuals/place-visited`,
+      { placeId: merged.id },
+    );
+    expect(visitRes.status).toBe(201);
+    const visit = await json<IdRow>(visitRes);
 
     const selfMerge = await authCall(app, cookie, 'POST', `/api/v1/places/${keep.id}/merge`, {
       mergeId: keep.id,
@@ -1283,6 +1347,10 @@ describe('places planned flag and merge', () => {
     );
     const stays = await json<(IdRow & { placeId: string })[]>(stayList);
     expect(stays.find((row) => row.id === stay.id)?.placeId).toBe(keep.id);
+    const mergedVisit = await json<{ linkedId: string }>(
+      await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/actuals/${visit.id}`),
+    );
+    expect(mergedVisit.linkedId).toBe(keep.id);
 
     const undo = await authCall(app, cookie, 'POST', '/api/v1/undo');
     expect(undo.status).toBe(200);
@@ -1320,6 +1388,10 @@ describe('places planned flag and merge', () => {
     );
     const restoredStayBody = await json<{ placeId: string }>(restoredStay);
     expect(restoredStayBody.placeId).toBe(merged.id);
+    const restoredVisit = await json<{ linkedId: string }>(
+      await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/actuals/${visit.id}`),
+    );
+    expect(restoredVisit.linkedId).toBe(merged.id);
   });
 });
 
@@ -1363,6 +1435,7 @@ describe('file uploads and downloads', () => {
     expect(download.status).toBe(200);
     expect(download.headers.get('content-type')).toBe('application/pdf');
     expect(download.headers.get('content-disposition')).toMatch(/^inline;/);
+    expect(download.headers.get('x-content-type-options')).toBe('nosniff');
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(bytes);
 
     const foreign = await authCall(app, other.cookie, 'GET', `/api/v1/files/${record.id}`);
@@ -1388,6 +1461,25 @@ describe('file uploads and downloads', () => {
     expect(oversize.status).toBe(400);
     const oversizeBody = await json<ErrorBody>(oversize);
     expect(oversizeBody.error.message).toContain('15 MB');
+
+    const mismatched = await uploadFile(
+      cookie,
+      new Uint8Array([1, 2, 3, 4]),
+      'fake.pdf',
+      'application/pdf',
+    );
+    expect(mismatched.status).toBe(400);
+    expect((await json<ErrorBody>(mismatched)).error.code).toBe('validation');
+  });
+
+  it('rejects a request whose body is far over the upload limit with 413', async () => {
+    const { cookie } = await makeUser(app);
+    const huge = new Uint8Array(17 * 1024 * 1024);
+    const oversize = await uploadFile(cookie, huge, 'huge.pdf', 'application/pdf');
+    expect(oversize.status).toBe(413);
+    const body = await json<ErrorBody>(oversize);
+    expect(body.error.code).toBeTruthy();
+    expect(typeof body.error.message).toBe('string');
   });
 
   it('attaches an uploaded file to a stay and rejects another user file', async () => {
@@ -1395,7 +1487,7 @@ describe('file uploads and downloads', () => {
     const other = await makeUser(app);
     const uploaded = await uploadFile(
       owner.cookie,
-      new Uint8Array([137, 80, 78, 71]),
+      new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
       'booking.png',
       'image/png',
     );
@@ -1424,7 +1516,7 @@ describe('file uploads and downloads', () => {
 
     const otherUpload = await uploadFile(
       other.cookie,
-      new Uint8Array([137, 80, 78, 71]),
+      new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
       'other.png',
       'image/png',
     );
@@ -1481,8 +1573,8 @@ describe('FX rates API and costs without a supplied rate', () => {
     expect(cost.gbpMinor).toBe(7);
   });
 
-  it('rejects invalid manual rates and overwrites a fetched row as manual', async () => {
-    const { cookie } = await makeUser(app);
+  it('rejects invalid manual rates and stores valid ones separately from fetched rates', async () => {
+    const { cookie, userId } = await makeUser(app);
     const rejected = [
       { currency: 'GBP', rate: 1, date: asLocalDate('2027-05-01') },
       { currency: 'EUR', rate: 0, date: asLocalDate('2027-05-01') },
@@ -1502,20 +1594,77 @@ describe('FX rates API and costs without a supplied rate', () => {
       rate: '1.0',
       source: 'frankfurter',
     });
-    const overwrite = await authCall(app, cookie, 'POST', '/api/v1/fx/manual', {
+    const manual = await authCall(app, cookie, 'POST', '/api/v1/fx/manual', {
       currency: 'CHF',
       rate: 1.234,
       date: asLocalDate('2027-05-01'),
     });
-    expect(overwrite.status).toBe(201);
-    const rows = await db.select().from(fxRates).where(eq(fxRates.currency, 'CHF'));
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ rate: '1.234', source: 'manual' });
+    expect(manual.status).toBe(201);
+    const fetchedRows = await db.select().from(fxRates).where(eq(fxRates.currency, 'CHF'));
+    expect(fetchedRows).toHaveLength(1);
+    expect(fetchedRows[0]).toMatchObject({ rate: '1.0', source: 'frankfurter' });
+    const manualRows = await db.select().from(manualFxRate).where(eq(manualFxRate.ownerId, userId));
+    expect(manualRows).toHaveLength(1);
+    expect(manualRows[0]).toMatchObject({ currency: 'CHF', rate: '1.234' });
+  });
+
+  it('keeps manual rates per owner and undoes them', async () => {
+    const alice = await makeUser(app);
+    const bob = await makeUser(app);
+    const aliceTrip = await json<IdRow>(
+      await authCall(app, alice.cookie, 'POST', '/api/v1/trips', { name: 'Alice FX Trip' }),
+    );
+    const bobTrip = await json<IdRow>(
+      await authCall(app, bob.cookie, 'POST', '/api/v1/trips', { name: 'Bob FX Trip' }),
+    );
+    const manual = await authCall(app, alice.cookie, 'POST', '/api/v1/fx/manual', {
+      currency: 'EUR',
+      rate: 1.25,
+      date: asLocalDate('2027-05-02'),
+    });
+    expect(manual.status).toBe(201);
+
+    const bobCost = await authCall(app, bob.cookie, 'POST', `/api/v1/trips/${bobTrip.id}/costs`, {
+      category: 'food',
+      amount: { amountMinor: 1000, currency: 'EUR' },
+    });
+    expect(bobCost.status).toBe(400);
+    expect((await json<ErrorBody>(bobCost)).error.code).toBe('rate_needed');
+
+    const aliceCost = await authCall(
+      app,
+      alice.cookie,
+      'POST',
+      `/api/v1/trips/${aliceTrip.id}/costs`,
+      {
+        category: 'food',
+        amount: { amountMinor: 1000, currency: 'EUR' },
+      },
+    );
+    expect(aliceCost.status).toBe(201);
+    expect((await json<{ rateSource: string }>(aliceCost)).rateSource).toBe('manual');
+
+    expect((await authCall(app, alice.cookie, 'POST', '/api/v1/undo')).status).toBe(200);
+    expect((await authCall(app, alice.cookie, 'POST', '/api/v1/undo')).status).toBe(200);
+    const afterUndo = await authCall(
+      app,
+      alice.cookie,
+      'POST',
+      `/api/v1/trips/${aliceTrip.id}/costs`,
+      {
+        category: 'food',
+        amount: { amountMinor: 1000, currency: 'EUR' },
+      },
+    );
+    expect(afterUndo.status).toBe(400);
+    expect((await json<ErrorBody>(afterUndo)).error.code).toBe('rate_needed');
   });
 
   it('returns the latest rate per currency and marks stale frankfurter rates', async () => {
     clock.set(asInstant('2027-05-02T10:00:00Z'));
     const { cookie } = await makeUser(app);
+    // Fetched rates are shared by every user, so clear rows left by earlier tests.
+    await db.delete(fxRates);
     await db.insert(fxRates).values([
       {
         date: asLocalDate('2027-04-20'),
@@ -2240,13 +2389,15 @@ describe('replace leg segments', () => {
         toStopId: stopB.id,
       }),
     );
-    await authCall(app, cookie, 'POST', `/api/v1/trips/${trip.id}/legs/${leg.id}/segments`, {
-      position: 0,
-      fromStation: 'Original A',
-      toStation: 'Original B',
-      usesPass: true,
-    });
-    return { tripId: trip.id, legId: leg.id, legVersion: leg.version };
+    const segment = await json<IdRow>(
+      await authCall(app, cookie, 'POST', `/api/v1/trips/${trip.id}/legs/${leg.id}/segments`, {
+        position: 0,
+        fromStation: 'Original A',
+        toStation: 'Original B',
+        usesPass: true,
+      }),
+    );
+    return { tripId: trip.id, legId: leg.id, segmentId: segment.id, legVersion: leg.version };
   }
 
   const replacementSegments = [
@@ -2293,6 +2444,63 @@ describe('replace leg segments', () => {
     expect(restored.map((row) => [row.fromStation, row.toStation])).toEqual([
       ['Original A', 'Original B'],
     ]);
+  });
+
+  it('soft-deletes reservations with replaced segments and keeps taken actuals flagged', async () => {
+    const { cookie } = await makeUser(app);
+    const { tripId, legId, segmentId } = await makeLegWithOriginal(cookie, 'orphans');
+    const reservationRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/legs/${legId}/segments/${segmentId}/reservations`,
+      { required: 'yes', booked: false, bookByDate: asLocalDate('2027-04-20') },
+    );
+    expect(reservationRes.status).toBe(201);
+    const reservationRow = await json<IdRow>(reservationRes);
+    const actualRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/actuals/segment-taken`,
+      { segmentId },
+    );
+    expect(actualRes.status).toBe(201);
+
+    const replaceRes = await authCall(app, cookie, 'PUT', `/api/v1/legs/${legId}/segments`, {
+      segments: replacementSegments,
+    });
+    expect(replaceRes.status).toBe(200);
+    const storedReservation = await db
+      .select()
+      .from(reservation)
+      .where(eq(reservation.id, reservationRow.id));
+    expect(storedReservation[0]?.deletedAt).not.toBeNull();
+
+    const fullRes = await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/full`);
+    const full = await json<{
+      actuals: { linkedId: string; segmentDeleted: boolean }[];
+      legs: { segments: { id: string; reservations: unknown[] }[] }[];
+    }>(fullRes);
+    const actual = full.actuals.find((row) => row.linkedId === segmentId);
+    expect(actual?.segmentDeleted).toBe(true);
+    expect(full.legs.flatMap((leg) => leg.segments).flatMap((seg) => seg.reservations)).toEqual([]);
+
+    expect((await authCall(app, cookie, 'POST', '/api/v1/undo')).status).toBe(200);
+    const restoredReservation = await db
+      .select()
+      .from(reservation)
+      .where(eq(reservation.id, reservationRow.id));
+    expect(restoredReservation[0]?.deletedAt).toBeNull();
+    const restoredFull = await json<{
+      actuals: { linkedId: string; segmentDeleted: boolean }[];
+      legs: { segments: { id: string; reservations: unknown[] }[] }[];
+    }>(await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/full`));
+    const restoredActual = restoredFull.actuals.find((row) => row.linkedId === segmentId);
+    expect(restoredActual?.segmentDeleted).toBe(false);
+    expect(
+      restoredFull.legs.flatMap((leg) => leg.segments).flatMap((seg) => seg.reservations),
+    ).toHaveLength(1);
   });
 
   it('requires confirm for a replacement on a booked leg', async () => {

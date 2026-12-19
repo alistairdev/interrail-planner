@@ -10,6 +10,7 @@ import {
   createLeg,
   createPass,
   createPlace,
+  createReservation,
   createSegment,
   createStop,
   createTrip,
@@ -23,6 +24,7 @@ import {
   getLeg,
   getPass,
   getPlace,
+  getReservation,
   getSegment,
   getStop,
   getTrip,
@@ -30,6 +32,7 @@ import {
   listOwned,
   listPasses,
   listPlaces,
+  listReservations,
   listSegments,
   listStops,
   listTrips,
@@ -255,6 +258,51 @@ describe('entity services and undo', () => {
     await undoLatest(ctx);
     await expect(getStop(ctx, stop.id)).rejects.toBeInstanceOf(NotFoundError);
     await undoLatest(ctx);
+    await expect(getTrip(ctx, tripId)).rejects.toBeInstanceOf(NotFoundError);
+    expect(await undoLatest(ctx)).toBeNull();
+  });
+
+  it('soft-deletes reservations with their segment and restores them on undo', async () => {
+    const { ctx } = await nextUser();
+    const tripId = await makeTrip(ctx);
+    const fromStop = await makeStop(ctx, tripId, { position: 0 });
+    const toStop = await makeStop(ctx, tripId, { position: 1 });
+    const leg = await makeLeg(ctx, tripId, fromStop.id, toStop.id);
+    const segment = await createSegment(ctx, segmentInput(leg.id, 0));
+    const reservation = await createReservation(ctx, {
+      segmentId: segment.id,
+      required: 'yes',
+      booked: false,
+    });
+
+    await deleteSegment(ctx, segment.id);
+    await expect(getReservation(ctx, reservation.id)).rejects.toBeInstanceOf(NotFoundError);
+    expect(await listReservations(ctx)).toHaveLength(0);
+    await undoLatest(ctx);
+    expect((await getReservation(ctx, reservation.id)).id).toBe(reservation.id);
+    expect(await listReservations(ctx, segment.id)).toHaveLength(1);
+
+    const otherSegment = await createSegment(ctx, segmentInput(leg.id, 1));
+    const otherReservation = await createReservation(ctx, {
+      segmentId: otherSegment.id,
+      required: 'no',
+      booked: false,
+    });
+    await deleteLeg(ctx, leg.id);
+    await expect(getReservation(ctx, otherReservation.id)).rejects.toBeInstanceOf(NotFoundError);
+    await undoLatest(ctx);
+    expect((await getReservation(ctx, otherReservation.id)).id).toBe(otherReservation.id);
+  });
+
+  it('runs concurrent undos without double-applying a change set', async () => {
+    const { ctx } = await nextUser();
+    const tripId = await makeTrip(ctx);
+    const stop = await makeStop(ctx, tripId);
+    const [first, second] = await Promise.all([undoLatest(ctx), undoLatest(ctx)]);
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    expect(first).not.toBe(second);
+    await expect(getStop(ctx, stop.id)).rejects.toBeInstanceOf(NotFoundError);
     await expect(getTrip(ctx, tripId)).rejects.toBeInstanceOf(NotFoundError);
     expect(await undoLatest(ctx)).toBeNull();
   });

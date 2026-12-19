@@ -68,6 +68,20 @@ interface TripData {
   places: Map<string, PlaceRow>;
 }
 
+// A taken train stays on record after its planned segment is replaced or deleted; the flag lets
+// the page show it without a live segment to hang it on.
+function flagDeletedSegments(
+  actuals: ActualRow[],
+  segments: SegmentRow[],
+): (ActualRow & { segmentDeleted: boolean })[] {
+  const liveSegmentIds = new Set(segments.map((row) => row.id));
+  return actuals.map((row) => ({
+    ...row,
+    segmentDeleted:
+      row.type === 'segment_taken' && row.linkedId !== null && !liveSegmentIds.has(row.linkedId),
+  }));
+}
+
 export interface FullTripResponse {
   trip: TripRow & { startDate: LocalDate | null };
   pass: (PassRow & { startDate: LocalDate | null }) | null;
@@ -84,7 +98,7 @@ export interface FullTripResponse {
   })[];
   planItems: (PlanItemRow & { place: PlaceRow; date: LocalDate | null })[];
   costs: CostRow[];
-  actuals: ActualRow[];
+  actuals: (ActualRow & { segmentDeleted: boolean })[];
   checks: CheckResult[];
   budget: BudgetResult;
   passUsage: PassUsage | null;
@@ -428,7 +442,7 @@ export async function loadFullTrip(
     stays,
     planItems,
     costs: data.costs,
-    actuals: data.actuals,
+    actuals: flagDeletedSegments(data.actuals, data.segments),
     checks,
     budget,
     passUsage,

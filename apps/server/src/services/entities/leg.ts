@@ -6,6 +6,7 @@ import { getRequired, insertInChangeSet, updateInChangeSet } from '../entityHelp
 import { assertCanAccessTrip } from '../ownership.js';
 import { listOwned } from '../reads.js';
 import { assertStopInTrip } from '../relations.js';
+import { softDeleteSegmentInTx } from './segment.js';
 import { createLegSchema, parseInput, updateLegSchema } from '../schemas.js';
 import type { InsertRow, UpdateRow } from '../tables.js';
 
@@ -48,7 +49,7 @@ export async function deleteLeg(ctx: ServiceContext, id: string): Promise<Leg> {
         and(eq(segment.ownerId, tx.ownerId), eq(segment.legId, id), isNull(segment.deletedAt)),
       );
     for (const child of children) {
-      await softDeleteRow(tx, segment, child.id);
+      await softDeleteSegmentInTx(tx, child.id);
     }
     return softDeleteRow(tx, leg, id);
   });

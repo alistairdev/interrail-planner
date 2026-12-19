@@ -1,3 +1,4 @@
+import { bodyLimit } from 'hono/body-limit';
 import { Readable } from 'node:stream';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { normalizeTimestamps } from '../instant.js';
@@ -90,6 +91,7 @@ import type { StayCancelInfo } from '../plan/lockEffects.js';
 import type { Clock } from '../clock.js';
 import { newId } from '../services/ids.js';
 import { loadFullTrip } from '../plan/snapshot.js';
+import { ALLOWED_FILE_TYPES, MAX_FILE_BYTES, matchesDeclaredType } from '../files/fileType.js';
 import { attachmentDisposition, inlineDisposition, tripPdfFilename } from '../pdf/filename.js';
 import { registerPdfFonts } from '../pdf/fonts.js';
 import { renderTripPdf } from '../pdf/render.js';
@@ -430,21 +432,20 @@ const exportTripPdfRoute = createRoute({
   },
 });
 
-const MAX_FILE_BYTES = 15 * 1024 * 1024;
-const ALLOWED_FILE_TYPES = new Set([
-  'application/pdf',
-  'image/png',
-  'image/jpeg',
-  'image/heic',
-  'image/heif',
-  'image/webp',
-]);
+// Leaves room for the multipart boundaries and headers around a maximum-size file.
+const UPLOAD_BODY_LIMIT = MAX_FILE_BYTES + 64 * 1024;
+
+const uploadSizeLimit = bodyLimit({
+  maxSize: UPLOAD_BODY_LIMIT,
+  onError: (c) =>
+    c.json({ error: { code: 'too_large', message: 'File must be 15 MB or smaller' } }, 413),
+});
 
 const createFileRoute = createRoute({
   method: 'post',
   path: '/api/v1/files',
   tags: ['files'],
-  middleware: [requireAuth],
+  middleware: [requireAuth, uploadSizeLimit],
   responses: { 201: createdResponse(fileResponse), ...fileErrorResponses },
 });
 
@@ -715,7 +716,7 @@ const getSegmentRoute = createRoute({
   path: '/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}',
   tags: ['segments'],
   middleware: [requireAuth],
-  request: { params: segmentParams },
+  request: { params: segmentParams, query: confirmQuery },
   responses: { 200: okResponse(segmentResponse), ...errorResponses },
 });
 
@@ -726,6 +727,7 @@ const updateSegmentRoute = createRoute({
   middleware: [requireAuth],
   request: {
     params: segmentParams,
+    query: confirmQuery,
     body: { content: { 'application/json': { schema: updateSegmentBody } }, required: true },
   },
   responses: { 200: okResponse(segmentResponse), ...errorResponses },
@@ -749,7 +751,7 @@ const deleteSegmentRoute = createRoute({
   path: '/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}',
   tags: ['segments'],
   middleware: [requireAuth],
-  request: { params: segmentParams },
+  request: { params: segmentParams, query: confirmQuery },
   responses: { 200: okResponse(segmentResponse), ...errorResponses },
 });
 
@@ -1241,6 +1243,9 @@ export function createApiApp(deps: ApiDeps) {
         throw new ValidationError('Unsupported file type');
       }
       const bytes = new Uint8Array(await uploaded.arrayBuffer());
+      if (!matchesDeclaredType(bytes, mime)) {
+        throw new ValidationError('File contents do not match its type');
+      }
       const storageKey = newId();
       const fileStore = c.var.deps.fileStore;
       await fileStore.put(storageKey, bytes, mime);
@@ -1264,6 +1269,7 @@ export function createApiApp(deps: ApiDeps) {
       return c.body(Readable.toWeb(stream), 200, {
         'Content-Type': row.mime,
         'Content-Disposition': inlineDisposition(row.filename),
+        'X-Content-Type-Options': 'nosniff',
       });
     })
     .openapi(undoRoute, async (c) => {
@@ -1502,12 +1508,16 @@ export function createApiApp(deps: ApiDeps) {
     .openapi(updateSegmentRoute, async (c) => {
       const { tripId, legId, segmentId } = c.req.valid('param');
       const body = c.req.valid('json');
+      const leg = await requireLegInTrip(c.var.serviceContext, tripId, legId);
       const current = await requireSegmentInLeg(c.var.serviceContext, tripId, legId, segmentId);
       assertVersion(body.version, current);
-      return c.json(
-        responseBody(segmentResponse, await updateSegment(c.var.serviceContext, segmentId, body)),
-        200,
-      );
+      const updated = await runLockable(c, {
+        locked: leg.status === 'booked',
+        tripId,
+        stay: null,
+        mutate: (ctx) => updateSegment(ctx, segmentId, body),
+      });
+      return c.json(responseBody(segmentResponse, updated), 200);
     })
     .openapi(replaceSegmentsRoute, async (c) => {
       const { legId } = c.req.valid('param');
@@ -1523,11 +1533,15 @@ export function createApiApp(deps: ApiDeps) {
     })
     .openapi(deleteSegmentRoute, async (c) => {
       const { tripId, legId, segmentId } = c.req.valid('param');
+      const leg = await requireLegInTrip(c.var.serviceContext, tripId, legId);
       await requireSegmentInLeg(c.var.serviceContext, tripId, legId, segmentId);
-      return c.json(
-        responseBody(segmentResponse, await deleteSegment(c.var.serviceContext, segmentId)),
-        200,
-      );
+      const deleted = await runLockable(c, {
+        locked: leg.status === 'booked',
+        tripId,
+        stay: null,
+        mutate: (ctx) => deleteSegment(ctx, segmentId),
+      });
+      return c.json(responseBody(segmentResponse, deleted), 200);
     })
     .openapi(listReservationsRoute, async (c) => {
       const { tripId, legId, segmentId } = c.req.valid('param');
@@ -1866,7 +1880,7 @@ export function createApiApp(deps: ApiDeps) {
       c.json(
         responseBody(
           fxRateResponse,
-          await saveManualRate(c.var.serviceContext.db, c.req.valid('json')),
+          await saveManualRate(c.var.serviceContext, c.req.valid('json')),
         ),
         201,
       ),

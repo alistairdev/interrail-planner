@@ -1,6 +1,7 @@
 import {
   asTimeZoneId,
   calculatePassUsage,
+  compareDates,
   computeStopDates,
   localDateOf,
   minutesBetween,
@@ -42,10 +43,19 @@ export interface StayCancelInfo {
   freeCancelUntilTz: string | null;
 }
 
+// "Today" is the date where the traveller is. Use the UTC date to find the stop they are at,
+// then that stop's zone; before or after the trip, use the first stop's zone.
 export function todayForSnapshot(snapshot: PlanSnapshot, clock: Clock): LocalDate {
-  const firstStop = sortStops(snapshot.stops)[0];
-  const timeZone = firstStop?.timeZone ?? asTimeZoneId('Europe/London');
-  return localDateOf({ at: clock.now(), timeZone });
+  const now = clock.now();
+  const utcDate = localDateOf({ at: now, timeZone: asTimeZoneId('UTC') });
+  const current = computeStopDates(snapshot).find(
+    (dates) =>
+      compareDates(dates.arrivalDate, utcDate) <= 0 &&
+      compareDates(utcDate, dates.departureDate) < 0,
+  );
+  const stops = sortStops(snapshot.stops);
+  const stop = stops.find((candidate) => candidate.id === current?.stopId) ?? stops[0];
+  return localDateOf({ at: now, timeZone: stop?.timeZone ?? asTimeZoneId('Europe/London') });
 }
 
 function passUsageOf(snapshot: PlanSnapshot): PassUsage | null {

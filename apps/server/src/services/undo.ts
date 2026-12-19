@@ -1,4 +1,4 @@
-import { changeLog, nowInstant } from '@interrail/db';
+import { changeLog, nowInstant, user } from '@interrail/db';
 import { and, asc, desc, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { appendChangeLog, runUndoChangeSet, softDeleteRow } from './changeSet.js';
@@ -89,39 +89,43 @@ async function reverseEntry(tx: ChangeSetTx, entry: ChangeLogRow): Promise<void>
   await appendChangeLog(tx, table, entry.entityId, current, updated);
 }
 
-export async function undoLatest(ctx: ServiceContext): Promise<string | null> {
-  const latestRows = await ctx.db
-    .select()
+async function latestChangeSetId(tx: ChangeSetTx): Promise<string | null> {
+  const rows = await tx.db
+    .select({ changeSetId: changeLog.changeSetId })
     .from(changeLog)
     .where(
       and(
-        eq(changeLog.ownerId, ctx.ownerId),
+        eq(changeLog.ownerId, tx.ownerId),
         eq(changeLog.isUndo, false),
         isNull(changeLog.undoneAt),
       ),
     )
     .orderBy(desc(changeLog.at), desc(changeLog.id))
     .limit(1);
-  const latest = latestRows[0];
-  if (latest === undefined) {
-    return null;
-  }
+  return rows[0]?.changeSetId ?? null;
+}
 
-  const entries = await ctx.db
-    .select()
-    .from(changeLog)
-    .where(
-      and(
-        eq(changeLog.ownerId, ctx.ownerId),
-        eq(changeLog.changeSetId, latest.changeSetId),
-        eq(changeLog.isUndo, false),
-      ),
-    )
-    .orderBy(asc(changeLog.id));
-
-  await runUndoChangeSet(ctx, async (tx) => {
-    const reversed = [...entries].reverse();
-    for (const entry of reversed) {
+export async function undoLatest(ctx: ServiceContext): Promise<string | null> {
+  return runUndoChangeSet(ctx, async (tx) => {
+    // Lock the user's row so two undos at once run one after the other: the second then sees
+    // the first one's change set as undone and takes the next one.
+    await tx.db.select({ id: user.id }).from(user).where(eq(user.id, tx.ownerId)).for('update');
+    const changeSetId = await latestChangeSetId(tx);
+    if (changeSetId === null) {
+      return null;
+    }
+    const entries = await tx.db
+      .select()
+      .from(changeLog)
+      .where(
+        and(
+          eq(changeLog.ownerId, tx.ownerId),
+          eq(changeLog.changeSetId, changeSetId),
+          eq(changeLog.isUndo, false),
+        ),
+      )
+      .orderBy(asc(changeLog.id));
+    for (const entry of [...entries].reverse()) {
       await reverseEntry(tx, entry);
     }
     const now = nowInstant();
@@ -134,13 +138,12 @@ export async function undoLatest(ctx: ServiceContext): Promise<string | null> {
       })
       .where(
         and(
-          eq(changeLog.ownerId, ctx.ownerId),
-          eq(changeLog.changeSetId, latest.changeSetId),
+          eq(changeLog.ownerId, tx.ownerId),
+          eq(changeLog.changeSetId, changeSetId),
           eq(changeLog.isUndo, false),
           isNull(changeLog.undoneAt),
         ),
       );
+    return changeSetId;
   });
-
-  return latest.changeSetId;
 }

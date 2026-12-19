@@ -1,10 +1,10 @@
+import { RATE_SOURCES } from '../fx/resolveRate.js';
 import { z } from '@hono/zod-openapi';
 import {
   ACTUAL_TYPES,
   COST_CATEGORIES,
   COST_RATE_SOURCES,
   COST_STATUSES,
-  FX_RATE_SOURCES,
   LEG_MODES,
   LEG_PAYMENTS,
   LEG_STATUSES,
@@ -442,7 +442,7 @@ const fullTripSchema = z.object({
   stays: z.array(stayWithPlaceSchema),
   planItems: z.array(planItemSchema.extend({ place: placeSchema })),
   costs: z.array(costSchema),
-  actuals: z.array(actualSchema),
+  actuals: z.array(actualSchema.extend({ segmentDeleted: z.boolean() })),
   checks: z.array(checkResultSchema),
   budget: budgetSchema,
   passUsage: passUsageSchema.nullable(),
@@ -462,7 +462,7 @@ const fxRateSchema = z.object({
   base: currencySchema,
   currency: currencySchema,
   rate: z.string(),
-  source: z.enum(FX_RATE_SOURCES),
+  source: z.enum(RATE_SOURCES),
 });
 type FxRateOutput = z.output<typeof fxRateSchema>;
 export const fxRateResponse: z.ZodType<FxRateOutput> = fxRateSchema;

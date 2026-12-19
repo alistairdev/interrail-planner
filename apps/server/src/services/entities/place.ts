@@ -1,5 +1,6 @@
 import { timeZoneAt } from '@interrail/core';
 import {
+  actual,
   place,
   placeLink,
   planItem,
@@ -250,6 +251,20 @@ async function repointPlaceReferences(
     .where(and(eq(stay.ownerId, tx.ownerId), eq(stay.placeId, mergeId), isNull(stay.deletedAt)));
   for (const row of stays) {
     await updateRow(tx, stay, row.id, { placeId: keepId });
+  }
+  const visits = await tx.db
+    .select()
+    .from(actual)
+    .where(
+      and(
+        eq(actual.ownerId, tx.ownerId),
+        eq(actual.type, 'place_visited'),
+        eq(actual.linkedId, mergeId),
+        isNull(actual.deletedAt),
+      ),
+    );
+  for (const row of visits) {
+    await updateRow(tx, actual, row.id, { linkedId: keepId });
   }
 }
 

@@ -1,13 +1,8 @@
-import { segment, type Segment } from '@interrail/db';
+import { reservation, segment, type Segment } from '@interrail/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import { insertRow, runChangeSet, softDeleteRow } from '../changeSet.js';
-import type { ServiceContext } from '../context.js';
-import {
-  deleteInChangeSet,
-  getRequired,
-  insertInChangeSet,
-  updateInChangeSet,
-} from '../entityHelpers.js';
+import type { ChangeSetTx, ServiceContext } from '../context.js';
+import { getRequired, insertInChangeSet, updateInChangeSet } from '../entityHelpers.js';
 import { assertCanAccessLeg } from '../ownership.js';
 import { listOwned } from '../reads.js';
 import {
@@ -47,10 +42,29 @@ export async function updateSegment(
   return updateInChangeSet(ctx, segment, id, patch);
 }
 
+// A reservation belongs to one segment, so it goes with it, in the same change set so one undo
+// brings both back.
+export async function softDeleteSegmentInTx(tx: ChangeSetTx, id: string): Promise<Segment> {
+  const reservations = await tx.db
+    .select({ id: reservation.id })
+    .from(reservation)
+    .where(
+      and(
+        eq(reservation.ownerId, tx.ownerId),
+        eq(reservation.segmentId, id),
+        isNull(reservation.deletedAt),
+      ),
+    );
+  for (const row of reservations) {
+    await softDeleteRow(tx, reservation, row.id);
+  }
+  return softDeleteRow(tx, segment, id);
+}
+
 export async function deleteSegment(ctx: ServiceContext, id: string): Promise<Segment> {
   const existing = await getRequired(ctx, segment, id);
   await assertLegAccess(ctx, existing.legId);
-  return deleteInChangeSet(ctx, segment, id);
+  return runChangeSet(ctx, (tx) => softDeleteSegmentInTx(tx, id));
 }
 
 export async function replaceSegments(
@@ -68,7 +82,7 @@ export async function replaceSegments(
         and(eq(segment.ownerId, tx.ownerId), eq(segment.legId, legId), isNull(segment.deletedAt)),
       );
     for (const row of existing) {
-      await softDeleteRow(tx, segment, row.id);
+      await softDeleteSegmentInTx(tx, row.id);
     }
     const created: Segment[] = [];
     for (const [position, item] of parsed.segments.entries()) {
