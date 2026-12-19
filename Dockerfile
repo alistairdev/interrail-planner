@@ -32,6 +32,8 @@ WORKDIR /app
 COPY --from=prod-deps /app ./
 COPY --from=build /app/packages/core/dist ./packages/core/dist
 COPY --from=build /app/packages/db/dist ./packages/db/dist
+# The server runs migrations on start and reads them from here.
+COPY --from=build /app/packages/db/migrations ./packages/db/migrations
 COPY --from=build /app/packages/routing/dist ./packages/routing/dist
 COPY --from=build /app/apps/server/dist ./apps/server/dist
 COPY --from=build /app/apps/server/assets ./apps/server/assets
