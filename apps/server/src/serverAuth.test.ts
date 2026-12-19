@@ -1,4 +1,4 @@
-import { createDb, runMigrations, trip, user } from '@interrail/db';
+import { createDb, planItem, reservation, runMigrations, stay, trip, user } from '@interrail/db';
 import { describe, expect, it } from 'vitest';
 import { createAuth } from './auth/createAuth.js';
 import { normalizeInstant, normalizeTimestamps } from './instant.js';
@@ -72,5 +72,8 @@ describe('setup user', () => {
     await seedTestDatabase(db, AUTH_CONFIG);
     expect(await db.select().from(user)).toHaveLength(1);
     expect(await db.select().from(trip)).toHaveLength(1);
+    expect(await db.select().from(stay)).toHaveLength(4);
+    expect(await db.select().from(reservation)).toHaveLength(3);
+    expect(await db.select().from(planItem)).toHaveLength(4);
   });
 });

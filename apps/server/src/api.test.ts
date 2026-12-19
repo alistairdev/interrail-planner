@@ -1003,6 +1003,7 @@ describe('API CRUD, locking, versions and ownership', () => {
       ['/api/v1/trips/{tripId}', 'patch'],
       ['/api/v1/trips/{tripId}', 'delete'],
       ['/api/v1/trips/{tripId}/full', 'get'],
+      ['/api/v1/trips/{tripId}/export.pdf', 'get'],
       ['/api/v1/undo', 'post'],
       ['/api/v1/trips/{tripId}/pass', 'get'],
       ['/api/v1/trips/{tripId}/pass', 'post'],
@@ -1237,5 +1238,30 @@ describe('full trip on the seeded fixture', () => {
     expect(full.budget.totals.pool).toBe(150000);
     expect(full.budget.stops).toHaveLength(4);
     expect(full.checks.some((check) => check.code === 'pass_no_start_date')).toBe(true);
+  });
+
+  it('exports the trip PDF for the owner and hides it from other users', async () => {
+    const res = await authCall(app, cookie, 'GET', '/api/v1/trips');
+    const trips = await json<IdRow[]>(res);
+    const tripId = trips[0]?.id;
+    expect(tripId).toBeDefined();
+    const exportPath = `/api/v1/trips/${String(tripId)}/export.pdf`;
+
+    const pdfRes = await authCall(app, cookie, 'GET', exportPath);
+    expect(pdfRes.status).toBe(200);
+    expect(pdfRes.headers.get('content-type')).toBe('application/pdf');
+    expect(pdfRes.headers.get('content-disposition')).toContain('attachment;');
+    expect(pdfRes.headers.get('content-disposition')).toContain('Test Trip.pdf');
+    const bytes = new Uint8Array(await pdfRes.arrayBuffer());
+    expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-');
+
+    const otherAuth = makeSignupAuth(db);
+    await otherAuth.api.signUpEmail({
+      body: { email: 'other-pdf@example.com', password: PASSWORD, name: 'Other User' },
+    });
+    const otherLogin = await login(app, 'other-pdf@example.com');
+    expect(otherLogin.res.status).toBe(200);
+    const foreign = await authCall(app, otherLogin.cookie, 'GET', exportPath);
+    expect(foreign.status).toBe(404);
   });
 });
