@@ -18,8 +18,10 @@
     "dup": "jscpd",
     "check": "pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm knip && pnpm dup",
     "db:generate": "pnpm --filter @interrail/db db:generate",
-    "db:migrate": "tsc -b packages/db && node packages/db/dist/migrate.js",
-    "db:seed": "tsc -b && node apps/server/dist/seed.js"
+    "db:migrate": "tsc -b packages/db && node --env-file-if-exists=.env packages/db/dist/migrate.js",
+    "db:seed": "tsc -b && node --env-file-if-exists=.env apps/server/dist/seed.js",
+    "dev": "pnpm --parallel --filter @interrail/web --filter @interrail/server run dev",
+    "setup-user": "tsc -b && node --env-file-if-exists=.env apps/server/dist/setupUser.js"
   },
   "devDependencies": {
     "@types/node": "^22",

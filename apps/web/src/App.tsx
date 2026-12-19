@@ -1,59 +1,72 @@
-import { useEffect, useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { authClient as defaultAuthClient, type AuthClient } from './auth/client';
+import { AuthProvider, useAuth } from './auth/context';
+import { SignInPage } from './auth/SignInPage';
+import { ApiDataSource } from './data/ApiDataSource';
+import { DataSourceProvider } from './data/context';
+import type { DataSource } from './data/types';
+import { Layout } from './layout/Layout';
+import { CostsPage, LibraryPage, MapPage, PlanPage, TodayPage } from './pages/Pages';
+import { SettingsPage } from './settings/SettingsPage';
 
-export interface Health {
-  status: string;
-  db: string;
+const defaultDataSource = new ApiDataSource();
+
+export interface AppProps {
+  dataSource?: DataSource;
+  auth?: AuthClient;
+  queryClient?: QueryClient;
 }
 
-export function healthLabel(health: Health | null): string {
-  if (health === null) {
-    return 'Checking health...';
+function AppRoutes() {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <main>
+        <p>Loading...</p>
+      </main>
+    );
   }
-  return `Service: ${health.status}, database: ${health.db}`;
-}
+  if (user === null) {
+    return <SignInPage />;
+  }
 
-export function HealthStatus({ health }: { health: Health | null }) {
-  return <p>{healthLabel(health)}</p>;
-}
-
-function isHealth(value: unknown): value is Health {
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    'status' in value &&
-    typeof value.status === 'string' &&
-    'db' in value &&
-    typeof value.db === 'string'
+    <Routes>
+      <Route path="/" element={<Layout />}>
+        <Route index element={<Navigate to="/library" replace />} />
+        <Route path="library" element={<LibraryPage />} />
+        <Route path="trips/:tripId/plan" element={<PlanPage />} />
+        <Route path="trips/:tripId/costs" element={<CostsPage />} />
+        <Route path="trips/:tripId/map" element={<MapPage />} />
+        <Route path="trips/:tripId/today" element={<TodayPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route path="*" element={<Navigate to="/library" replace />} />
+      </Route>
+    </Routes>
   );
 }
 
-export async function fetchHealth(): Promise<Health> {
-  try {
-    const response = await fetch('/api/v1/health');
-    const body: unknown = await response.json();
-    if (isHealth(body)) {
-      return body;
-    }
-    return { status: 'error', db: 'unknown' };
-  } catch {
-    return { status: 'error', db: 'unknown' };
-  }
-}
-
-export function loadHealth(setHealth: (health: Health) => void): void {
-  void fetchHealth().then(setHealth);
-}
-
-export function App() {
-  const [health, setHealth] = useState<Health | null>(null);
-  useEffect(() => {
-    loadHealth(setHealth);
-  }, []);
+export function App({ dataSource, auth, queryClient }: AppProps = {}) {
+  const [client] = useState(
+    () =>
+      queryClient ??
+      new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      }),
+  );
 
   return (
-    <main>
-      <h1>Interrail Planner</h1>
-      <HealthStatus health={health} />
-    </main>
+    <QueryClientProvider client={client}>
+      <DataSourceProvider dataSource={dataSource ?? defaultDataSource}>
+        <AuthProvider client={auth ?? defaultAuthClient}>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </AuthProvider>
+      </DataSourceProvider>
+    </QueryClientProvider>
   );
 }

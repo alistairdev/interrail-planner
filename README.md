@@ -39,18 +39,17 @@ packages/routing  Timetable lookup
 
 ## Running locally
 
-Needs Node 22+ and pnpm (`corepack enable`). Docker is optional: set `DATABASE_URL=pglite://./.data/dev` to use an embedded Postgres instead.
+Needs Node 22+ and pnpm (`corepack enable`). Docker is optional: set `DATABASE_URL=pglite://./.data/dev` in `.env` to use an embedded Postgres instead. Set `BETTER_AUTH_SECRET` to a random string in `.env` too.
 
 ```bash
 pnpm install
 cp .env.example .env
 pnpm db:migrate
-pnpm db:seed      # sample data
-pnpm build
-node --env-file=.env apps/server/dist/index.js
+pnpm setup-user
+pnpm dev
 ```
 
-Then open http://localhost:3000.
+`pnpm setup-user` asks for an email, name and password. Then open http://localhost:5173.
 
 With Docker, `docker compose up db` starts Postgres on port 5432, matching the default `DATABASE_URL`.
 
