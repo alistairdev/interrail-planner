@@ -6,6 +6,13 @@ import type { Clock } from '../clock.js';
 
 export function createUsageStore(db: Database): UsageStore {
   return {
+    async get(day: string): Promise<number> {
+      const rows = await db
+        .select({ count: routingUsage.count })
+        .from(routingUsage)
+        .where(eq(routingUsage.day, day));
+      return rows[0]?.count ?? 0;
+    },
     async increment(day: string): Promise<number> {
       const rows = await db
         .insert(routingUsage)

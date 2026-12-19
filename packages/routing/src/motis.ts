@@ -124,13 +124,12 @@ const RAIL_MODES = new Set([
   'REGIONAL_FAST_RAIL',
   'REGIONAL_RAIL',
   'SUBURBAN',
-  'TRAM',
-  'SUBWAY',
-  'FUNICULAR',
-  'METRO',
 ]);
 
-const RAIL_TRANSIT_MODES = [...RAIL_MODES, 'NIGHT_RAIL'];
+// City transport is allowed as a connection in a trains-only search, but never uses the pass.
+const CITY_RAIL_MODES = ['TRAM', 'SUBWAY', 'FUNICULAR', 'METRO'];
+
+const RAIL_TRANSIT_MODES = [...RAIL_MODES, ...CITY_RAIL_MODES, 'NIGHT_RAIL'];
 
 function mapMode(rawMode: string): ModeMapping {
   if (RAIL_MODES.has(rawMode)) {
@@ -303,8 +302,11 @@ export class MotisProvider implements RoutingProvider {
         // Ignore malformed cache entries and fetch a fresh response.
       }
     }
-    const count = await this.deps.usage.increment(utcDay());
-    if (count > this.config.dailyLimit) {
+    const day = utcDay();
+    // Only searches that reach the provider and come back usable count. Checking first and
+    // counting after can let a burst of parallel searches go a few over; the limit is a courtesy
+    // to the provider, not a hard quota.
+    if ((await this.deps.usage.get(day)) >= this.config.dailyLimit) {
       throw new RoutingLimitError(this.config.dailyLimit);
     }
     const url = new URL(`${this.config.apiVersion}/plan`, this.baseUrl);
@@ -318,6 +320,7 @@ export class MotisProvider implements RoutingProvider {
     }
     const payload = await this.request(url);
     const options = parsePlanResponse(payload, maxResults);
+    await this.deps.usage.increment(day);
     await this.deps.cache.set(cacheKey, payload);
     return options;
   }

@@ -52,13 +52,20 @@ function makeFetch(payload: unknown, calls: RecordedCall[]): RoutingFetch {
 
 function makeUsage(count = 1) {
   const increments: string[] = [];
+  const reads: string[] = [];
+  let current = count;
   const usage: UsageStore = {
+    get: vi.fn<UsageStore['get']>((day) => {
+      reads.push(day);
+      return Promise.resolve(current);
+    }),
     increment: vi.fn<UsageStore['increment']>((day) => {
       increments.push(day);
-      return Promise.resolve(count);
+      current += 1;
+      return Promise.resolve(current);
     }),
   };
-  return { usage, increments };
+  return { usage, increments, reads };
 }
 
 function makeCache(initial: Record<string, unknown> = {}) {
@@ -358,10 +365,50 @@ describe('MotisProvider journey search', () => {
       isNight: false,
     });
     expect(options[3]?.segments[0]).toMatchObject({
-      mode: 'train',
-      isTrain: true,
+      mode: 'other',
+      isTrain: false,
       isNight: false,
     });
+  });
+
+  it('only counts rail modes for the pass and maps city modes to other', async () => {
+    const fixture = cloneFixture('plan-vienna-rome-night.json');
+    const itineraries = fixture.itineraries as Record<string, unknown>[];
+    const firstLegs = itineraries[0]?.legs as Record<string, unknown>[];
+    const templateLeg = firstLegs[0];
+    if (templateLeg === undefined) {
+      throw new Error('Expected template leg');
+    }
+    const railModes = [
+      'RAIL',
+      'HIGHSPEED_RAIL',
+      'LONG_DISTANCE',
+      'REGIONAL_FAST_RAIL',
+      'REGIONAL_RAIL',
+      'SUBURBAN',
+      'NIGHT_RAIL',
+    ];
+    const cityModes = ['TRAM', 'SUBWAY', 'METRO', 'FUNICULAR'];
+    const modes = [...railModes, ...cityModes];
+    fixture.itineraries = modes.map((mode, index) => ({
+      id: `mode-${String(index)}`,
+      legs: [{ ...templateLeg, mode }],
+    }));
+    const testDeps = makeDeps(fixture);
+    const options = await provider(testDeps.deps).searchJourneys({ ...QUERY, maxResults: 20 });
+    expect(options).toHaveLength(modes.length);
+    for (const [index, mode] of modes.entries()) {
+      const segment = options[index]?.segments[0];
+      if (railModes.includes(mode)) {
+        expect(segment).toMatchObject({
+          mode: 'train',
+          isTrain: true,
+          isNight: mode === 'NIGHT_RAIL',
+        });
+      } else {
+        expect(segment).toMatchObject({ mode: 'other', isTrain: false, isNight: false });
+      }
+    }
   });
 
   it('falls back to the coordinate time zone when plan places have no zone', async () => {
@@ -455,14 +502,37 @@ describe('MotisProvider journey search', () => {
     expect(testDeps.calls[0]?.url).toContain('toPlace=45%2C12');
   });
 
-  it('throws RoutingLimitError when the UTC day count is over the limit', async () => {
+  it('throws RoutingLimitError at the limit without fetching or incrementing', async () => {
     const fixture = loadFixture('plan-vienna-rome-night.json');
-    const testDeps = makeDeps(fixture, { count: 721 });
+    const testDeps = makeDeps(fixture, { count: 720 });
     const motis = provider(testDeps.deps, { dailyLimit: 720 });
     await expect(motis.searchJourneys(QUERY)).rejects.toBeInstanceOf(RoutingLimitError);
     await expect(motis.searchJourneys(QUERY)).rejects.toThrow('720');
     expect(testDeps.fetchFn).not.toHaveBeenCalled();
     expect(testDeps.cache.sets).toHaveLength(0);
+    expect(testDeps.increments).toEqual([]);
+  });
+
+  it('does not increment usage when the upstream response fails', async () => {
+    const errorFetch = vi.fn<RoutingFetch>().mockResolvedValue(fixtureResponse({}, 500));
+    const { usage, increments } = makeUsage(0);
+    const deps: RoutingDeps = { fetch: errorFetch, usage, cache: makeCache().cache };
+    await expect(provider(deps).searchJourneys(QUERY)).rejects.toThrow('500');
+    expect(increments).toEqual([]);
+
+    const badJsonFetch = vi
+      .fn<RoutingFetch>()
+      .mockResolvedValue(new Response('{bad', { status: 200 }));
+    const badJson = makeUsage(0);
+    const badDeps: RoutingDeps = {
+      fetch: badJsonFetch,
+      usage: badJson.usage,
+      cache: makeCache().cache,
+    };
+    await expect(provider(badDeps).searchJourneys(QUERY)).rejects.toThrow(
+      'Invalid routing response JSON',
+    );
+    expect(badJson.increments).toEqual([]);
   });
 
   it('rejects invalid plan responses', async () => {

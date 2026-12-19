@@ -52,6 +52,7 @@ export interface RoutingProvider {
 }
 
 export interface UsageStore {
+  get(day: string): Promise<number>;
   increment(day: string): Promise<number>;
 }
 

@@ -69,6 +69,7 @@ function defaultDeps(): RoutingDeps {
   return {
     fetch: (url, init) => fetch(url, init),
     usage: {
+      get: (day) => Promise.resolve(counts.get(day) ?? 0),
       increment: (day) => {
         const next = (counts.get(day) ?? 0) + 1;
         counts.set(day, next);
