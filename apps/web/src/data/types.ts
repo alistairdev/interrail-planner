@@ -293,8 +293,14 @@ export interface DataSource {
     legId: string,
     segmentId: string,
     input: UpdateSegmentInput,
+    confirm?: boolean,
   ): Promise<Segment>;
-  deleteSegment(tripId: string, legId: string, segmentId: string): Promise<Segment>;
+  deleteSegment(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    confirm?: boolean,
+  ): Promise<Segment>;
   createReservation(
     tripId: string,
     legId: string,

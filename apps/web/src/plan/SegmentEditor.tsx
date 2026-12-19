@@ -53,7 +53,9 @@ export function SegmentEditor({
       );
     } else {
       const update: UpdateSegmentInput = { ...fields, version: initial.version };
-      result = await runAction(() => dataSource.updateSegment(tripId, leg.id, initial.id, update));
+      result = await runAction((confirm) =>
+        dataSource.updateSegment(tripId, leg.id, initial.id, update, confirm),
+      );
     }
     if (result !== 'error') {
       onClose();

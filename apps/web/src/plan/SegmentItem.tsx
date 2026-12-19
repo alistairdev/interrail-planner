@@ -70,7 +70,9 @@ export function SegmentItem({
         <button
           type="button"
           onClick={() => {
-            void runAction(() => dataSource.deleteSegment(tripId, leg.id, segment.id));
+            void runAction((confirm) =>
+              dataSource.deleteSegment(tripId, leg.id, segment.id, confirm),
+            );
           }}
         >
           Delete segment

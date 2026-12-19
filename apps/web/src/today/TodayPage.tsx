@@ -118,7 +118,30 @@ function tripDates(plan: FullPlan): LocalDate[] {
   return result;
 }
 
-function formatCountdown(minutes: number): string {
+type SegmentDayState = 'normal' | 'departing' | 'continuing' | 'arriving';
+
+function segmentDayState(
+  date: LocalDate,
+  departureDate: LocalDate,
+  arrivalDate: LocalDate,
+): SegmentDayState {
+  if (departureDate === arrivalDate) {
+    return 'normal';
+  }
+  if (date === departureDate) {
+    return 'departing';
+  }
+  return date === arrivalDate ? 'arriving' : 'continuing';
+}
+
+const SEGMENT_DAY_LABELS: Record<Exclude<SegmentDayState, 'normal'>, string> = {
+  departing: 'Departs tonight',
+  continuing: 'Continuing',
+  arriving: 'Arriving',
+};
+
+function formatCountdown(exactMinutes: number): string {
+  const minutes = Math.floor(exactMinutes);
   if (minutes < 60) {
     return `${String(minutes)}m`;
   }
@@ -227,7 +250,7 @@ interface TimelineSegment {
   segment: SegmentRecord;
   departs: ZonedInstant;
   arrives: ZonedInstant;
-  state: 'normal' | 'continuing' | 'arriving';
+  state: SegmentDayState;
 }
 
 interface TimelinePlanItem {
@@ -254,12 +277,7 @@ function segmentEntries(plan: FullPlan, date: LocalDate): TimelineSegment[] {
       }
       const departureDate = localDateOf(departs);
       const arrivalDate = localDateOf(arrives);
-      const state =
-        departureDate === date && arrivalDate === date
-          ? 'normal'
-          : arrivalDate === date
-            ? 'arriving'
-            : 'continuing';
+      const state = segmentDayState(date, departureDate, arrivalDate);
       const sortZoned = state === 'arriving' ? arrives : departs;
       entries.push({
         kind: 'segment',
@@ -378,10 +396,7 @@ function TimelineItem({ entry, tripId, date, actuals }: TimelineItemProps) {
         {timeLabel(entry.departs)} to {timeLabel(entry.arrives)}
       </span>
       {entry.state !== 'normal' && (
-        <span className="timeline-state">
-          {' '}
-          — {entry.state === 'continuing' ? 'Continuing' : 'Arriving'}
-        </span>
+        <span className="timeline-state"> — {SEGMENT_DAY_LABELS[entry.state]}</span>
       )}
       <SegmentActualControls
         tripId={tripId}

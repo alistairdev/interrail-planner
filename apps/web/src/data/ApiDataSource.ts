@@ -266,19 +266,27 @@ export class ApiDataSource implements DataSource {
     legId: string,
     segmentId: string,
     input: UpdateSegmentInput,
+    confirm = false,
   ): Promise<Segment> {
     return readJson(
       apiClient.api.v1.trips[':tripId'].legs[':legId'].segments[':segmentId'].$patch({
         param: { tripId, legId, segmentId },
+        query: confirm ? { confirm: 'true' } : {},
         json: { ...input },
       }),
     );
   }
 
-  deleteSegment(tripId: string, legId: string, segmentId: string): Promise<Segment> {
+  deleteSegment(
+    tripId: string,
+    legId: string,
+    segmentId: string,
+    confirm = false,
+  ): Promise<Segment> {
     return readJson(
       apiClient.api.v1.trips[':tripId'].legs[':legId'].segments[':segmentId'].$delete({
         param: { tripId, legId, segmentId },
+        query: confirm ? { confirm: 'true' } : {},
       }),
     );
   }

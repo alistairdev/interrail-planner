@@ -351,7 +351,11 @@ function resolveFound<T>(item: T | undefined, label: string): Promise<T> {
   return Promise.resolve(item);
 }
 
-function makeActual(id: string, type: ActualRecord['type'], linkedId: string): ActualRecord {
+function makeActual(
+  id: string,
+  type: ActualRecord['type'],
+  linkedId: string,
+): ActualRecord & { segmentDeleted: boolean } {
   return {
     ...AUDIT,
     id,
@@ -371,6 +375,7 @@ function makeActual(id: string, type: ActualRecord['type'], linkedId: string): A
     differentDepartsTz: null,
     differentArrivesAt: null,
     differentArrivesTz: null,
+    segmentDeleted: false,
   };
 }
 
@@ -535,7 +540,7 @@ class PlanFakeDataSource implements DataSource {
       actual.differentArrivesAt = asInstant(input.differentTrain.arrives.at);
       actual.differentArrivesTz = asTimeZoneId(input.differentTrain.arrives.timeZone);
     }
-    this.plan.actuals.push(actual);
+    this.plan.actuals.push({ ...actual, segmentDeleted: false });
     return Promise.resolve(actual);
   }
 
@@ -549,7 +554,7 @@ class PlanFakeDataSource implements DataSource {
     actual.rating = input.rating ?? null;
     actual.note = input.note ?? null;
     actual.photoFileId = input.photoFileId ?? null;
-    this.plan.actuals.push(actual);
+    this.plan.actuals.push({ ...actual, segmentDeleted: false });
     return Promise.resolve(actual);
   }
 
@@ -560,7 +565,7 @@ class PlanFakeDataSource implements DataSource {
       'day_spend',
       'cost-new',
     );
-    this.plan.actuals.push(actual);
+    this.plan.actuals.push({ ...actual, segmentDeleted: false });
     return Promise.resolve(actual);
   }
 
@@ -964,7 +969,8 @@ describe('today page', () => {
     expect(
       within(timeline).getByText('Test Night Rail TN 200: Budapest-Keleti to Beograd Centar'),
     ).toBeTruthy();
-    expect(within(timeline).getByText(/Continuing/)).toBeTruthy();
+    expect(within(timeline).getByText(/Departs tonight/)).toBeTruthy();
+    expect(within(timeline).queryByText(/Continuing/)).toBeNull();
 
     await user.click(screen.getByRole('button', { name: asLocalDate('2027-05-06') }));
     await waitFor(() => {
@@ -982,12 +988,12 @@ describe('today page', () => {
 
   it('uses plan.now and shows the next fixed-time plan item', async () => {
     const dataSource = new PlanFakeDataSource();
-    dataSource.plan.now = asInstant('2027-05-01T10:00:00Z');
+    dataSource.plan.now = asInstant('2027-05-01T10:03:27.123Z');
     renderToday(dataSource);
     expect(await screen.findByText(asLocalDate('2027-05-01'))).toBeTruthy();
     const next = await screen.findByRole('region', { name: 'Next item' });
     expect(within(next).getByText('Plan item: Test Museum')).toBeTruthy();
-    expect(within(next).getByText(/in 22h/)).toBeTruthy();
+    expect(within(next).getByText(/in 21h 56m$/)).toBeTruthy();
     const timeline = screen.getByRole('region', { name: 'Timeline' });
     expect(within(timeline).getByText('Nothing planned for this day.')).toBeTruthy();
   });
