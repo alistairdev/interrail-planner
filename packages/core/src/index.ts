@@ -5,3 +5,4 @@ export * from './plan/types.js';
 export * from './plan/dates.js';
 export * from './checks/index.js';
 export * from './budget/index.js';
+export * from './places/duplicates.js';
