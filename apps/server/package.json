@@ -17,6 +17,7 @@
     "zod": "^4.6.7"
   },
   "scripts": {
-    "setup-user": "tsc -b && cd ../.. && node apps/server/dist/setupUser.js"
+    "setup-user": "tsc -b && cd ../.. && node --env-file-if-exists=.env apps/server/dist/setupUser.js",
+    "dev": "tsc -b --watch --preserveWatchOutput & cd ../.. && node --watch --env-file-if-exists=.env apps/server/dist/index.js"
   }
 }

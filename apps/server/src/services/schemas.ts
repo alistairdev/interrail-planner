@@ -23,21 +23,25 @@ import { ValidationError } from './errors.js';
 import { UUIDV7_PATTERN } from './ids.js';
 
 const optionalId = z.string().regex(UUIDV7_PATTERN, 'Invalid id').optional();
-const nullableText = z.string().nullable().optional();
+const nullableStringSchema = z.string().nullable();
+export const localDateSchema = z.string().refine(isLocalDate, 'Invalid local date');
+export const instantSchema = z.string().refine(isInstantString, 'Invalid instant');
+export const timeZoneSchema = z.string().refine(isTimeZoneId, 'Invalid time zone');
+export const currencySchema = z.string().regex(/^[A-Z]{3}$/, 'Invalid currency');
+export const countrySchema = z.string().regex(/^[A-Z]{2}$/, 'Invalid country');
+export const safeIntSchema = z.number().int().refine(Number.isSafeInteger, 'Invalid integer');
+
+const nullableText = nullableStringSchema.optional();
 const nullableId = z.string().regex(UUIDV7_PATTERN, 'Invalid id').nullable().optional();
-const requiredLocalDate = z.string().refine(isLocalDate, 'Invalid local date');
+const requiredLocalDate = localDateSchema;
 const rateNumber = z.number().positive();
-const nullableInstant = z.string().refine(isInstantString, 'Invalid instant').nullable().optional();
-const nullableLocalDate = z
-  .string()
-  .refine(isLocalDate, 'Invalid local date')
-  .nullable()
-  .optional();
-const nullableTimeZone = z.string().refine(isTimeZoneId, 'Invalid time zone').nullable().optional();
-const currencyField = z.string().regex(/^[A-Z]{3}$/, 'Invalid currency');
-const countryField = z.string().regex(/^[A-Z]{2}$/, 'Invalid country');
-const safeInt = z.number().int().refine(Number.isSafeInteger, 'Invalid integer');
-const nullableInt = safeInt.nullable().optional();
+const nullableInstant = instantSchema.nullable().optional();
+const nullableLocalDate = localDateSchema.nullable().optional();
+const nullableTimeZone = timeZoneSchema.nullable().optional();
+const currencyField = currencySchema;
+const countryField = countrySchema;
+const safeInt = safeIntSchema;
+const nullableInt = safeIntSchema.nullable().optional();
 const coordinateLat = z.number().min(-90).max(90);
 const coordinateLon = z.number().min(-180).max(180);
 const nullableCoordinate = z.number().nullable().optional();

@@ -8,7 +8,6 @@ import {
   costIdParams,
   costParams,
   createCostBody,
-  createdResponse,
   createLegBody,
   createManualRateBody,
   createPassBody,
@@ -22,8 +21,28 @@ import {
   createTripBody,
   confirmQuery,
   errorResponses,
+  fullTripResponse,
+  fxRateResponse,
+  fxRatesResponse,
+  apiKeyCreatedResponse,
+  apiKeyResponse,
+  costResponse,
+  createdResponse,
+  healthSchema,
   jsonResponse,
   legParams,
+  legResponse,
+  openApiSchema,
+  passResponse,
+  placeResponse,
+  placeWithLinksResponse,
+  planItemResponse,
+  reservationResponse,
+  segmentResponse,
+  stayResponse,
+  stopResponse,
+  tripResponse,
+  undoResponse,
   moveStopBody,
   okResponse,
   placeParams,
@@ -235,13 +254,20 @@ async function maybeLocked<T>(
   return dryRunLockedChange(ctx, call.tripId, clock, call.mutate, call.stay);
 }
 
+function responseBody<TSchema extends z.ZodType>(
+  schema: TSchema,
+  value: unknown,
+): z.output<TSchema> {
+  return schema.parse(normalizeTimestamps(value));
+}
+
 const healthRoute = createRoute({
   method: 'get',
   path: '/api/v1/health',
   tags: ['health'],
   responses: {
-    200: jsonResponse('Service is healthy', z.object({ status: z.string(), db: z.string() })),
-    503: jsonResponse('Service is unhealthy', z.object({ status: z.string(), db: z.string() })),
+    200: jsonResponse('Service is healthy', healthSchema),
+    503: jsonResponse('Service is unhealthy', healthSchema),
   },
 });
 
@@ -249,7 +275,7 @@ const openapiRoute = createRoute({
   method: 'get',
   path: '/api/v1/openapi.json',
   tags: ['openapi'],
-  responses: { 200: okResponse },
+  responses: { 200: okResponse(openApiSchema), ...errorResponses },
 });
 
 const listTokensRoute = createRoute({
@@ -257,7 +283,7 @@ const listTokensRoute = createRoute({
   path: '/api/v1/tokens',
   tags: ['tokens'],
   middleware: [requireAuth, requireSession],
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(z.array(apiKeyResponse)), ...errorResponses },
 });
 
 const createTokenRoute = createRoute({
@@ -268,7 +294,7 @@ const createTokenRoute = createRoute({
   request: {
     body: { content: { 'application/json': { schema: createTokenBody } }, required: true },
   },
-  responses: { 201: createdResponse, ...errorResponses },
+  responses: { 201: createdResponse(apiKeyCreatedResponse), ...errorResponses },
 });
 
 const revokeTokenRoute = createRoute({
@@ -277,7 +303,7 @@ const revokeTokenRoute = createRoute({
   tags: ['tokens'],
   middleware: [requireAuth, requireSession],
   request: { params: tokenIdParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(apiKeyResponse), ...errorResponses },
 });
 
 const listTripsRoute = createRoute({
@@ -285,7 +311,7 @@ const listTripsRoute = createRoute({
   path: '/api/v1/trips',
   tags: ['trips'],
   middleware: [requireAuth],
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(z.array(tripResponse)), ...errorResponses },
 });
 
 const createTripRoute = createRoute({
@@ -296,7 +322,7 @@ const createTripRoute = createRoute({
   request: {
     body: { content: { 'application/json': { schema: createTripBody } }, required: true },
   },
-  responses: { 201: createdResponse, ...errorResponses },
+  responses: { 201: createdResponse(tripResponse), ...errorResponses },
 });
 
 const getTripRoute = createRoute({
@@ -305,7 +331,7 @@ const getTripRoute = createRoute({
   tags: ['trips'],
   middleware: [requireAuth],
   request: { params: tripParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(tripResponse), ...errorResponses },
 });
 
 const updateTripRoute = createRoute({
@@ -317,7 +343,7 @@ const updateTripRoute = createRoute({
     params: tripParams,
     body: { content: { 'application/json': { schema: updateTripBody } }, required: true },
   },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(tripResponse), ...errorResponses },
 });
 
 const deleteTripRoute = createRoute({
@@ -326,7 +352,7 @@ const deleteTripRoute = createRoute({
   tags: ['trips'],
   middleware: [requireAuth],
   request: { params: tripParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(tripResponse), ...errorResponses },
 });
 
 const fullTripRoute = createRoute({
@@ -335,7 +361,7 @@ const fullTripRoute = createRoute({
   tags: ['trips'],
   middleware: [requireAuth],
   request: { params: tripParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(fullTripResponse), ...errorResponses },
 });
 
 const undoRoute = createRoute({
@@ -343,7 +369,7 @@ const undoRoute = createRoute({
   path: '/api/v1/undo',
   tags: ['undo'],
   middleware: [requireAuth],
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(undoResponse), ...errorResponses },
 });
 
 const getPassRoute = createRoute({
@@ -352,7 +378,7 @@ const getPassRoute = createRoute({
   tags: ['pass'],
   middleware: [requireAuth],
   request: { params: tripParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(passResponse), ...errorResponses },
 });
 
 const createPassRoute = createRoute({
@@ -364,7 +390,7 @@ const createPassRoute = createRoute({
     params: tripParams,
     body: { content: { 'application/json': { schema: createPassBody } }, required: true },
   },
-  responses: { 201: createdResponse, ...errorResponses },
+  responses: { 201: createdResponse(passResponse), ...errorResponses },
 });
 
 const updatePassRoute = createRoute({
@@ -376,7 +402,7 @@ const updatePassRoute = createRoute({
     params: tripParams,
     body: { content: { 'application/json': { schema: updatePassBody } }, required: true },
   },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(passResponse), ...errorResponses },
 });
 
 const deletePassRoute = createRoute({
@@ -385,7 +411,7 @@ const deletePassRoute = createRoute({
   tags: ['pass'],
   middleware: [requireAuth],
   request: { params: tripParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(passResponse), ...errorResponses },
 });
 
 const listPlacesRoute = createRoute({
@@ -393,7 +419,7 @@ const listPlacesRoute = createRoute({
   path: '/api/v1/places',
   tags: ['places'],
   middleware: [requireAuth],
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(z.array(placeWithLinksResponse)), ...errorResponses },
 });
 
 const createPlaceRoute = createRoute({
@@ -404,7 +430,7 @@ const createPlaceRoute = createRoute({
   request: {
     body: { content: { 'application/json': { schema: createPlaceBody } }, required: true },
   },
-  responses: { 201: createdResponse, ...errorResponses },
+  responses: { 201: createdResponse(placeWithLinksResponse), ...errorResponses },
 });
 
 const getPlaceRoute = createRoute({
@@ -413,7 +439,7 @@ const getPlaceRoute = createRoute({
   tags: ['places'],
   middleware: [requireAuth],
   request: { params: placeParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(placeWithLinksResponse), ...errorResponses },
 });
 
 const updatePlaceRoute = createRoute({
@@ -425,7 +451,7 @@ const updatePlaceRoute = createRoute({
     params: placeParams,
     body: { content: { 'application/json': { schema: updatePlaceBody } }, required: true },
   },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(placeWithLinksResponse), ...errorResponses },
 });
 
 const deletePlaceRoute = createRoute({
@@ -434,7 +460,7 @@ const deletePlaceRoute = createRoute({
   tags: ['places'],
   middleware: [requireAuth],
   request: { params: placeParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(placeResponse), ...errorResponses },
 });
 
 const listStopsRoute = createRoute({
@@ -443,7 +469,7 @@ const listStopsRoute = createRoute({
   tags: ['stops'],
   middleware: [requireAuth],
   request: { params: tripParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(z.array(stopResponse)), ...errorResponses },
 });
 
 const createStopRoute = createRoute({
@@ -455,7 +481,7 @@ const createStopRoute = createRoute({
     params: tripParams,
     body: { content: { 'application/json': { schema: createStopBody } }, required: true },
   },
-  responses: { 201: createdResponse, ...errorResponses },
+  responses: { 201: createdResponse(stopResponse), ...errorResponses },
 });
 
 const getStopRoute = createRoute({
@@ -464,7 +490,7 @@ const getStopRoute = createRoute({
   tags: ['stops'],
   middleware: [requireAuth],
   request: { params: stopParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(stopResponse), ...errorResponses },
 });
 
 const updateStopRoute = createRoute({
@@ -476,7 +502,7 @@ const updateStopRoute = createRoute({
     params: stopParams,
     body: { content: { 'application/json': { schema: updateStopBody } }, required: true },
   },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(stopResponse), ...errorResponses },
 });
 
 const deleteStopRoute = createRoute({
@@ -485,7 +511,7 @@ const deleteStopRoute = createRoute({
   tags: ['stops'],
   middleware: [requireAuth],
   request: { params: stopParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(stopResponse), ...errorResponses },
 });
 
 const moveStopRoute = createRoute({
@@ -497,7 +523,7 @@ const moveStopRoute = createRoute({
     params: stopParams,
     body: { content: { 'application/json': { schema: moveStopBody } }, required: true },
   },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(stopResponse), ...errorResponses },
 });
 
 const listLegsRoute = createRoute({
@@ -506,7 +532,7 @@ const listLegsRoute = createRoute({
   tags: ['legs'],
   middleware: [requireAuth],
   request: { params: tripParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(z.array(legResponse)), ...errorResponses },
 });
 
 const createLegRoute = createRoute({
@@ -518,7 +544,7 @@ const createLegRoute = createRoute({
     params: tripParams,
     body: { content: { 'application/json': { schema: createLegBody } }, required: true },
   },
-  responses: { 201: createdResponse, ...errorResponses },
+  responses: { 201: createdResponse(legResponse), ...errorResponses },
 });
 
 const getLegRoute = createRoute({
@@ -527,7 +553,7 @@ const getLegRoute = createRoute({
   tags: ['legs'],
   middleware: [requireAuth],
   request: { params: legParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(legResponse), ...errorResponses },
 });
 
 const updateLegRoute = createRoute({
@@ -540,7 +566,7 @@ const updateLegRoute = createRoute({
     query: confirmQuery,
     body: { content: { 'application/json': { schema: updateLegBody } }, required: true },
   },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(legResponse), ...errorResponses },
 });
 
 const deleteLegRoute = createRoute({
@@ -549,7 +575,7 @@ const deleteLegRoute = createRoute({
   tags: ['legs'],
   middleware: [requireAuth],
   request: { params: legParams, query: confirmQuery },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(legResponse), ...errorResponses },
 });
 
 const listSegmentsRoute = createRoute({
@@ -558,7 +584,7 @@ const listSegmentsRoute = createRoute({
   tags: ['segments'],
   middleware: [requireAuth],
   request: { params: legParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(z.array(segmentResponse)), ...errorResponses },
 });
 
 const createSegmentRoute = createRoute({
@@ -570,7 +596,7 @@ const createSegmentRoute = createRoute({
     params: legParams,
     body: { content: { 'application/json': { schema: createSegmentBody } }, required: true },
   },
-  responses: { 201: createdResponse, ...errorResponses },
+  responses: { 201: createdResponse(segmentResponse), ...errorResponses },
 });
 
 const getSegmentRoute = createRoute({
@@ -579,7 +605,7 @@ const getSegmentRoute = createRoute({
   tags: ['segments'],
   middleware: [requireAuth],
   request: { params: segmentParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(segmentResponse), ...errorResponses },
 });
 
 const updateSegmentRoute = createRoute({
@@ -591,7 +617,7 @@ const updateSegmentRoute = createRoute({
     params: segmentParams,
     body: { content: { 'application/json': { schema: updateSegmentBody } }, required: true },
   },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(segmentResponse), ...errorResponses },
 });
 
 const deleteSegmentRoute = createRoute({
@@ -600,7 +626,7 @@ const deleteSegmentRoute = createRoute({
   tags: ['segments'],
   middleware: [requireAuth],
   request: { params: segmentParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(segmentResponse), ...errorResponses },
 });
 
 const listReservationsRoute = createRoute({
@@ -609,7 +635,7 @@ const listReservationsRoute = createRoute({
   tags: ['reservations'],
   middleware: [requireAuth],
   request: { params: segmentParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(z.array(reservationResponse)), ...errorResponses },
 });
 
 const createReservationRoute = createRoute({
@@ -621,7 +647,7 @@ const createReservationRoute = createRoute({
     params: segmentParams,
     body: { content: { 'application/json': { schema: createReservationBody } }, required: true },
   },
-  responses: { 201: createdResponse, ...errorResponses },
+  responses: { 201: createdResponse(reservationResponse), ...errorResponses },
 });
 
 const getReservationRoute = createRoute({
@@ -630,7 +656,7 @@ const getReservationRoute = createRoute({
   tags: ['reservations'],
   middleware: [requireAuth],
   request: { params: reservationParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(reservationResponse), ...errorResponses },
 });
 
 const updateReservationRoute = createRoute({
@@ -646,7 +672,7 @@ const updateReservationRoute = createRoute({
       required: true,
     },
   },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(reservationResponse), ...errorResponses },
 });
 
 const deleteReservationRoute = createRoute({
@@ -655,7 +681,7 @@ const deleteReservationRoute = createRoute({
   tags: ['reservations'],
   middleware: [requireAuth],
   request: { params: reservationParams, query: confirmQuery },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(reservationResponse), ...errorResponses },
 });
 
 const listStaysRoute = createRoute({
@@ -664,7 +690,7 @@ const listStaysRoute = createRoute({
   tags: ['stays'],
   middleware: [requireAuth],
   request: { params: stopParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(z.array(stayResponse)), ...errorResponses },
 });
 
 const createStayRoute = createRoute({
@@ -676,7 +702,7 @@ const createStayRoute = createRoute({
     params: stopParams,
     body: { content: { 'application/json': { schema: createStayBody } }, required: true },
   },
-  responses: { 201: createdResponse, ...errorResponses },
+  responses: { 201: createdResponse(stayResponse), ...errorResponses },
 });
 
 const getStayRoute = createRoute({
@@ -685,7 +711,7 @@ const getStayRoute = createRoute({
   tags: ['stays'],
   middleware: [requireAuth],
   request: { params: stayParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(stayResponse), ...errorResponses },
 });
 
 const updateStayRoute = createRoute({
@@ -698,7 +724,7 @@ const updateStayRoute = createRoute({
     query: confirmQuery,
     body: { content: { 'application/json': { schema: updateStayBody } }, required: true },
   },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(stayResponse), ...errorResponses },
 });
 
 const deleteStayRoute = createRoute({
@@ -707,7 +733,7 @@ const deleteStayRoute = createRoute({
   tags: ['stays'],
   middleware: [requireAuth],
   request: { params: stayParams, query: confirmQuery },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(stayResponse), ...errorResponses },
 });
 
 const listPlanItemsRoute = createRoute({
@@ -716,7 +742,7 @@ const listPlanItemsRoute = createRoute({
   tags: ['plan-items'],
   middleware: [requireAuth],
   request: { params: stopParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(z.array(planItemResponse)), ...errorResponses },
 });
 
 const createPlanItemRoute = createRoute({
@@ -728,7 +754,7 @@ const createPlanItemRoute = createRoute({
     params: stopParams,
     body: { content: { 'application/json': { schema: createPlanItemBody } }, required: true },
   },
-  responses: { 201: createdResponse, ...errorResponses },
+  responses: { 201: createdResponse(planItemResponse), ...errorResponses },
 });
 
 const getPlanItemRoute = createRoute({
@@ -737,7 +763,7 @@ const getPlanItemRoute = createRoute({
   tags: ['plan-items'],
   middleware: [requireAuth],
   request: { params: planItemParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(planItemResponse), ...errorResponses },
 });
 
 const updatePlanItemRoute = createRoute({
@@ -749,7 +775,7 @@ const updatePlanItemRoute = createRoute({
     params: planItemParams,
     body: { content: { 'application/json': { schema: updatePlanItemBody } }, required: true },
   },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(planItemResponse), ...errorResponses },
 });
 
 const deletePlanItemRoute = createRoute({
@@ -758,7 +784,7 @@ const deletePlanItemRoute = createRoute({
   tags: ['plan-items'],
   middleware: [requireAuth],
   request: { params: planItemParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(planItemResponse), ...errorResponses },
 });
 
 const listCostsRoute = createRoute({
@@ -767,7 +793,7 @@ const listCostsRoute = createRoute({
   tags: ['costs'],
   middleware: [requireAuth],
   request: { params: tripParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(z.array(costResponse)), ...errorResponses },
 });
 
 const createCostRoute = createRoute({
@@ -779,7 +805,7 @@ const createCostRoute = createRoute({
     params: tripParams,
     body: { content: { 'application/json': { schema: createCostBody } }, required: true },
   },
-  responses: { 201: createdResponse, ...errorResponses },
+  responses: { 201: createdResponse(costResponse), ...errorResponses },
 });
 
 const getCostRoute = createRoute({
@@ -788,7 +814,7 @@ const getCostRoute = createRoute({
   tags: ['costs'],
   middleware: [requireAuth],
   request: { params: costParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(costResponse), ...errorResponses },
 });
 
 const updateCostRoute = createRoute({
@@ -800,7 +826,7 @@ const updateCostRoute = createRoute({
     params: costParams,
     body: { content: { 'application/json': { schema: updateCostBody } }, required: true },
   },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(costResponse), ...errorResponses },
 });
 
 const deleteCostRoute = createRoute({
@@ -809,7 +835,7 @@ const deleteCostRoute = createRoute({
   tags: ['costs'],
   middleware: [requireAuth],
   request: { params: costParams },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(costResponse), ...errorResponses },
 });
 
 const costActualRoute = createRoute({
@@ -821,7 +847,7 @@ const costActualRoute = createRoute({
     params: costIdParams,
     body: { content: { 'application/json': { schema: costActualBody } }, required: true },
   },
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(costResponse), ...errorResponses },
 });
 
 const getFxRatesRoute = createRoute({
@@ -829,7 +855,7 @@ const getFxRatesRoute = createRoute({
   path: '/api/v1/fx/rates',
   tags: ['fx'],
   middleware: [requireAuth],
-  responses: { 200: okResponse, ...errorResponses },
+  responses: { 200: okResponse(fxRatesResponse), ...errorResponses },
 });
 
 const createManualRateRoute = createRoute({
@@ -840,7 +866,7 @@ const createManualRateRoute = createRoute({
   request: {
     body: { content: { 'application/json': { schema: createManualRateBody } }, required: true },
   },
-  responses: { 201: createdResponse, ...errorResponses },
+  responses: { 201: createdResponse(fxRateResponse), ...errorResponses },
 });
 
 export function createApiApp(deps: ApiDeps) {
@@ -875,16 +901,20 @@ export function createApiApp(deps: ApiDeps) {
     })
     .openapi(openapiRoute, (c) =>
       c.json(
-        app.getOpenAPIDocument({
-          openapi: '3.0.0',
-          info: { title: 'Interrail Planner API', version: '1.0.0' },
-        }),
+        responseBody(
+          openApiSchema,
+          app.getOpenAPIDocument({
+            openapi: '3.0.0',
+            info: { title: 'Interrail Planner API', version: '1.0.0' },
+          }),
+        ),
         200,
       ),
     )
     .openapi(listTokensRoute, async (c) =>
       c.json(
-        normalizeTimestamps(
+        responseBody(
+          z.array(apiKeyResponse),
           (await c.var.deps.auth.api.listApiKeys({ headers: c.req.raw.headers })).apiKeys,
         ),
         200,
@@ -900,7 +930,7 @@ export function createApiApp(deps: ApiDeps) {
         },
       });
       const { key, ...rest } = created;
-      return c.json(normalizeTimestamps({ token: key, ...rest }), 201);
+      return c.json(responseBody(apiKeyCreatedResponse, { token: key, ...rest }), 201);
     })
     .openapi(revokeTokenRoute, async (c) => {
       const { tokenId } = c.req.valid('param');
@@ -909,7 +939,7 @@ export function createApiApp(deps: ApiDeps) {
           body: { keyId: tokenId, enabled: false },
           headers: c.req.raw.headers,
         });
-        return c.json(normalizeTimestamps(updated), 200);
+        return c.json(responseBody(apiKeyResponse, updated), 200);
       } catch (error) {
         if (
           error instanceof APIError &&
@@ -921,14 +951,20 @@ export function createApiApp(deps: ApiDeps) {
       }
     })
     .openapi(listTripsRoute, async (c) =>
-      c.json(normalizeTimestamps(await listTrips(c.var.serviceContext)), 200),
+      c.json(responseBody(z.array(tripResponse), await listTrips(c.var.serviceContext)), 200),
     )
     .openapi(createTripRoute, async (c) =>
-      c.json(normalizeTimestamps(await createTrip(c.var.serviceContext, c.req.valid('json'))), 201),
+      c.json(
+        responseBody(tripResponse, await createTrip(c.var.serviceContext, c.req.valid('json'))),
+        201,
+      ),
     )
     .openapi(getTripRoute, async (c) =>
       c.json(
-        normalizeTimestamps(await getTrip(c.var.serviceContext, c.req.valid('param').tripId)),
+        responseBody(
+          tripResponse,
+          await getTrip(c.var.serviceContext, c.req.valid('param').tripId),
+        ),
         200,
       ),
     )
@@ -937,17 +973,24 @@ export function createApiApp(deps: ApiDeps) {
       const body = c.req.valid('json');
       const current = await getTrip(c.var.serviceContext, tripId);
       assertVersion(body.version, current);
-      return c.json(normalizeTimestamps(await updateTrip(c.var.serviceContext, tripId, body)), 200);
+      return c.json(
+        responseBody(tripResponse, await updateTrip(c.var.serviceContext, tripId, body)),
+        200,
+      );
     })
     .openapi(deleteTripRoute, async (c) =>
       c.json(
-        normalizeTimestamps(await deleteTrip(c.var.serviceContext, c.req.valid('param').tripId)),
+        responseBody(
+          tripResponse,
+          await deleteTrip(c.var.serviceContext, c.req.valid('param').tripId),
+        ),
         200,
       ),
     )
     .openapi(fullTripRoute, async (c) =>
       c.json(
-        normalizeTimestamps(
+        responseBody(
+          fullTripResponse,
           await loadFullTrip(c.var.serviceContext, c.req.valid('param').tripId, c.var.deps.clock),
         ),
         200,
@@ -962,7 +1005,8 @@ export function createApiApp(deps: ApiDeps) {
     })
     .openapi(getPassRoute, async (c) =>
       c.json(
-        normalizeTimestamps(
+        responseBody(
+          passResponse,
           await requirePassForTrip(c.var.serviceContext, c.req.valid('param').tripId),
         ),
         200,
@@ -971,7 +1015,8 @@ export function createApiApp(deps: ApiDeps) {
     .openapi(createPassRoute, async (c) => {
       const { tripId } = c.req.valid('param');
       return c.json(
-        normalizeTimestamps(
+        responseBody(
+          passResponse,
           await createPass(c.var.serviceContext, { ...c.req.valid('json'), tripId }),
         ),
         201,
@@ -983,26 +1028,38 @@ export function createApiApp(deps: ApiDeps) {
       const current = await requirePassForTrip(c.var.serviceContext, tripId);
       assertVersion(body.version, current);
       return c.json(
-        normalizeTimestamps(await updatePass(c.var.serviceContext, current.id, body)),
+        responseBody(passResponse, await updatePass(c.var.serviceContext, current.id, body)),
         200,
       );
     })
     .openapi(deletePassRoute, async (c) => {
       const current = await requirePassForTrip(c.var.serviceContext, c.req.valid('param').tripId);
-      return c.json(normalizeTimestamps(await deletePass(c.var.serviceContext, current.id)), 200);
+      return c.json(
+        responseBody(passResponse, await deletePass(c.var.serviceContext, current.id)),
+        200,
+      );
     })
     .openapi(listPlacesRoute, async (c) =>
-      c.json(normalizeTimestamps(await listPlaces(c.var.serviceContext)), 200),
+      c.json(
+        responseBody(z.array(placeWithLinksResponse), await listPlaces(c.var.serviceContext)),
+        200,
+      ),
     )
     .openapi(createPlaceRoute, async (c) =>
       c.json(
-        normalizeTimestamps(await createPlace(c.var.serviceContext, c.req.valid('json'))),
+        responseBody(
+          placeWithLinksResponse,
+          await createPlace(c.var.serviceContext, c.req.valid('json')),
+        ),
         201,
       ),
     )
     .openapi(getPlaceRoute, async (c) =>
       c.json(
-        normalizeTimestamps(await getPlace(c.var.serviceContext, c.req.valid('param').placeId)),
+        responseBody(
+          placeWithLinksResponse,
+          await getPlace(c.var.serviceContext, c.req.valid('param').placeId),
+        ),
         200,
       ),
     )
@@ -1012,26 +1069,36 @@ export function createApiApp(deps: ApiDeps) {
       const current = await getPlace(c.var.serviceContext, placeId);
       assertVersion(body.version, current);
       return c.json(
-        normalizeTimestamps(await updatePlace(c.var.serviceContext, placeId, body)),
+        responseBody(
+          placeWithLinksResponse,
+          await updatePlace(c.var.serviceContext, placeId, body),
+        ),
         200,
       );
     })
     .openapi(deletePlaceRoute, async (c) =>
       c.json(
-        normalizeTimestamps(await deletePlace(c.var.serviceContext, c.req.valid('param').placeId)),
+        responseBody(
+          placeResponse,
+          await deletePlace(c.var.serviceContext, c.req.valid('param').placeId),
+        ),
         200,
       ),
     )
     .openapi(listStopsRoute, async (c) =>
       c.json(
-        normalizeTimestamps(await listStops(c.var.serviceContext, c.req.valid('param').tripId)),
+        responseBody(
+          z.array(stopResponse),
+          await listStops(c.var.serviceContext, c.req.valid('param').tripId),
+        ),
         200,
       ),
     )
     .openapi(createStopRoute, async (c) => {
       const { tripId } = c.req.valid('param');
       return c.json(
-        normalizeTimestamps(
+        responseBody(
+          stopResponse,
           await createStop(c.var.serviceContext, { ...c.req.valid('json'), tripId }),
         ),
         201,
@@ -1040,7 +1107,7 @@ export function createApiApp(deps: ApiDeps) {
     .openapi(getStopRoute, async (c) => {
       const { tripId, stopId } = c.req.valid('param');
       return c.json(
-        normalizeTimestamps(await requireStopInTrip(c.var.serviceContext, tripId, stopId)),
+        responseBody(stopResponse, await requireStopInTrip(c.var.serviceContext, tripId, stopId)),
         200,
       );
     })
@@ -1049,18 +1116,25 @@ export function createApiApp(deps: ApiDeps) {
       const body = c.req.valid('json');
       const current = await requireStopInTrip(c.var.serviceContext, tripId, stopId);
       assertVersion(body.version, current);
-      return c.json(normalizeTimestamps(await updateStop(c.var.serviceContext, stopId, body)), 200);
+      return c.json(
+        responseBody(stopResponse, await updateStop(c.var.serviceContext, stopId, body)),
+        200,
+      );
     })
     .openapi(deleteStopRoute, async (c) => {
       const { tripId, stopId } = c.req.valid('param');
       await requireStopInTrip(c.var.serviceContext, tripId, stopId);
-      return c.json(normalizeTimestamps(await deleteStop(c.var.serviceContext, stopId)), 200);
+      return c.json(
+        responseBody(stopResponse, await deleteStop(c.var.serviceContext, stopId)),
+        200,
+      );
     })
     .openapi(moveStopRoute, async (c) => {
       const { tripId, stopId } = c.req.valid('param');
       await requireStopInTrip(c.var.serviceContext, tripId, stopId);
       return c.json(
-        normalizeTimestamps(
+        responseBody(
+          stopResponse,
           await moveStop(c.var.serviceContext, stopId, c.req.valid('json').position),
         ),
         200,
@@ -1068,14 +1142,18 @@ export function createApiApp(deps: ApiDeps) {
     })
     .openapi(listLegsRoute, async (c) =>
       c.json(
-        normalizeTimestamps(await listLegs(c.var.serviceContext, c.req.valid('param').tripId)),
+        responseBody(
+          z.array(legResponse),
+          await listLegs(c.var.serviceContext, c.req.valid('param').tripId),
+        ),
         200,
       ),
     )
     .openapi(createLegRoute, async (c) => {
       const { tripId } = c.req.valid('param');
       return c.json(
-        normalizeTimestamps(
+        responseBody(
+          legResponse,
           await createLeg(c.var.serviceContext, { ...c.req.valid('json'), tripId }),
         ),
         201,
@@ -1084,7 +1162,7 @@ export function createApiApp(deps: ApiDeps) {
     .openapi(getLegRoute, async (c) => {
       const { tripId, legId } = c.req.valid('param');
       return c.json(
-        normalizeTimestamps(await requireLegInTrip(c.var.serviceContext, tripId, legId)),
+        responseBody(legResponse, await requireLegInTrip(c.var.serviceContext, tripId, legId)),
         200,
       );
     })
@@ -1099,7 +1177,7 @@ export function createApiApp(deps: ApiDeps) {
         stay: null,
         mutate: (ctx) => updateLeg(ctx, legId, body),
       });
-      return c.json(normalizeTimestamps(updated), 200);
+      return c.json(responseBody(legResponse, updated), 200);
     })
     .openapi(deleteLegRoute, async (c) => {
       const { tripId, legId } = c.req.valid('param');
@@ -1110,18 +1188,22 @@ export function createApiApp(deps: ApiDeps) {
         stay: null,
         mutate: (ctx) => deleteLeg(ctx, legId),
       });
-      return c.json(normalizeTimestamps(deleted), 200);
+      return c.json(responseBody(legResponse, deleted), 200);
     })
     .openapi(listSegmentsRoute, async (c) => {
       const { tripId, legId } = c.req.valid('param');
       await requireLegInTrip(c.var.serviceContext, tripId, legId);
-      return c.json(normalizeTimestamps(await listSegments(c.var.serviceContext, legId)), 200);
+      return c.json(
+        responseBody(z.array(segmentResponse), await listSegments(c.var.serviceContext, legId)),
+        200,
+      );
     })
     .openapi(createSegmentRoute, async (c) => {
       const { tripId, legId } = c.req.valid('param');
       await requireLegInTrip(c.var.serviceContext, tripId, legId);
       return c.json(
-        normalizeTimestamps(
+        responseBody(
+          segmentResponse,
           await createSegment(c.var.serviceContext, { ...c.req.valid('json'), legId }),
         ),
         201,
@@ -1130,7 +1212,8 @@ export function createApiApp(deps: ApiDeps) {
     .openapi(getSegmentRoute, async (c) => {
       const { tripId, legId, segmentId } = c.req.valid('param');
       return c.json(
-        normalizeTimestamps(
+        responseBody(
+          segmentResponse,
           await requireSegmentInLeg(c.var.serviceContext, tripId, legId, segmentId),
         ),
         200,
@@ -1142,20 +1225,26 @@ export function createApiApp(deps: ApiDeps) {
       const current = await requireSegmentInLeg(c.var.serviceContext, tripId, legId, segmentId);
       assertVersion(body.version, current);
       return c.json(
-        normalizeTimestamps(await updateSegment(c.var.serviceContext, segmentId, body)),
+        responseBody(segmentResponse, await updateSegment(c.var.serviceContext, segmentId, body)),
         200,
       );
     })
     .openapi(deleteSegmentRoute, async (c) => {
       const { tripId, legId, segmentId } = c.req.valid('param');
       await requireSegmentInLeg(c.var.serviceContext, tripId, legId, segmentId);
-      return c.json(normalizeTimestamps(await deleteSegment(c.var.serviceContext, segmentId)), 200);
+      return c.json(
+        responseBody(segmentResponse, await deleteSegment(c.var.serviceContext, segmentId)),
+        200,
+      );
     })
     .openapi(listReservationsRoute, async (c) => {
       const { tripId, legId, segmentId } = c.req.valid('param');
       await requireSegmentInLeg(c.var.serviceContext, tripId, legId, segmentId);
       return c.json(
-        normalizeTimestamps(await listReservations(c.var.serviceContext, segmentId)),
+        responseBody(
+          z.array(reservationResponse),
+          await listReservations(c.var.serviceContext, segmentId),
+        ),
         200,
       );
     })
@@ -1163,7 +1252,8 @@ export function createApiApp(deps: ApiDeps) {
       const { tripId, legId, segmentId } = c.req.valid('param');
       await requireSegmentInLeg(c.var.serviceContext, tripId, legId, segmentId);
       return c.json(
-        normalizeTimestamps(
+        responseBody(
+          reservationResponse,
           await createReservation(c.var.serviceContext, {
             ...c.req.valid('json'),
             segmentId,
@@ -1175,7 +1265,8 @@ export function createApiApp(deps: ApiDeps) {
     .openapi(getReservationRoute, async (c) => {
       const params = c.req.valid('param');
       return c.json(
-        normalizeTimestamps(
+        responseBody(
+          reservationResponse,
           await requireReservationInSegment(
             c.var.serviceContext,
             params.tripId,
@@ -1204,7 +1295,7 @@ export function createApiApp(deps: ApiDeps) {
         stay: null,
         mutate: (ctx) => updateReservation(ctx, params.reservationId, body),
       });
-      return c.json(normalizeTimestamps(updated), 200);
+      return c.json(responseBody(reservationResponse, updated), 200);
     })
     .openapi(deleteReservationRoute, async (c) => {
       const params = c.req.valid('param');
@@ -1221,18 +1312,22 @@ export function createApiApp(deps: ApiDeps) {
         stay: null,
         mutate: (ctx) => deleteReservation(ctx, params.reservationId),
       });
-      return c.json(normalizeTimestamps(deleted), 200);
+      return c.json(responseBody(reservationResponse, deleted), 200);
     })
     .openapi(listStaysRoute, async (c) => {
       const { tripId, stopId } = c.req.valid('param');
       await requireStopInTrip(c.var.serviceContext, tripId, stopId);
-      return c.json(normalizeTimestamps(await listStays(c.var.serviceContext, stopId)), 200);
+      return c.json(
+        responseBody(z.array(stayResponse), await listStays(c.var.serviceContext, stopId)),
+        200,
+      );
     })
     .openapi(createStayRoute, async (c) => {
       const { tripId, stopId } = c.req.valid('param');
       await requireStopInTrip(c.var.serviceContext, tripId, stopId);
       return c.json(
-        normalizeTimestamps(
+        responseBody(
+          stayResponse,
           await createStay(c.var.serviceContext, { ...c.req.valid('json'), stopId }),
         ),
         201,
@@ -1241,7 +1336,8 @@ export function createApiApp(deps: ApiDeps) {
     .openapi(getStayRoute, async (c) => {
       const params = c.req.valid('param');
       return c.json(
-        normalizeTimestamps(
+        responseBody(
+          stayResponse,
           await requireStayInStop(
             c.var.serviceContext,
             params.tripId,
@@ -1268,7 +1364,7 @@ export function createApiApp(deps: ApiDeps) {
         stay: current,
         mutate: (ctx) => updateStay(ctx, params.stayId, body),
       });
-      return c.json(normalizeTimestamps(updated), 200);
+      return c.json(responseBody(stayResponse, updated), 200);
     })
     .openapi(deleteStayRoute, async (c) => {
       const params = c.req.valid('param');
@@ -1284,18 +1380,22 @@ export function createApiApp(deps: ApiDeps) {
         stay: current,
         mutate: (ctx) => deleteStay(ctx, params.stayId),
       });
-      return c.json(normalizeTimestamps(deleted), 200);
+      return c.json(responseBody(stayResponse, deleted), 200);
     })
     .openapi(listPlanItemsRoute, async (c) => {
       const { tripId, stopId } = c.req.valid('param');
       await requireStopInTrip(c.var.serviceContext, tripId, stopId);
-      return c.json(normalizeTimestamps(await listPlanItems(c.var.serviceContext, stopId)), 200);
+      return c.json(
+        responseBody(z.array(planItemResponse), await listPlanItems(c.var.serviceContext, stopId)),
+        200,
+      );
     })
     .openapi(createPlanItemRoute, async (c) => {
       const { tripId, stopId } = c.req.valid('param');
       await requireStopInTrip(c.var.serviceContext, tripId, stopId);
       return c.json(
-        normalizeTimestamps(
+        responseBody(
+          planItemResponse,
           await createPlanItem(c.var.serviceContext, { ...c.req.valid('json'), stopId }),
         ),
         201,
@@ -1304,7 +1404,8 @@ export function createApiApp(deps: ApiDeps) {
     .openapi(getPlanItemRoute, async (c) => {
       const params = c.req.valid('param');
       return c.json(
-        normalizeTimestamps(
+        responseBody(
+          planItemResponse,
           await requirePlanItemInStop(
             c.var.serviceContext,
             params.tripId,
@@ -1326,7 +1427,10 @@ export function createApiApp(deps: ApiDeps) {
       );
       assertVersion(body.version, current);
       return c.json(
-        normalizeTimestamps(await updatePlanItem(c.var.serviceContext, params.planItemId, body)),
+        responseBody(
+          planItemResponse,
+          await updatePlanItem(c.var.serviceContext, params.planItemId, body),
+        ),
         200,
       );
     })
@@ -1339,20 +1443,27 @@ export function createApiApp(deps: ApiDeps) {
         params.planItemId,
       );
       return c.json(
-        normalizeTimestamps(await deletePlanItem(c.var.serviceContext, params.planItemId)),
+        responseBody(
+          planItemResponse,
+          await deletePlanItem(c.var.serviceContext, params.planItemId),
+        ),
         200,
       );
     })
     .openapi(listCostsRoute, async (c) =>
       c.json(
-        normalizeTimestamps(await listCosts(c.var.serviceContext, c.req.valid('param').tripId)),
+        responseBody(
+          z.array(costResponse),
+          await listCosts(c.var.serviceContext, c.req.valid('param').tripId),
+        ),
         200,
       ),
     )
     .openapi(createCostRoute, async (c) => {
       const { tripId } = c.req.valid('param');
       return c.json(
-        normalizeTimestamps(
+        responseBody(
+          costResponse,
           await createCost(c.var.serviceContext, { ...c.req.valid('json'), tripId }),
         ),
         201,
@@ -1361,7 +1472,7 @@ export function createApiApp(deps: ApiDeps) {
     .openapi(getCostRoute, async (c) => {
       const { tripId, costId } = c.req.valid('param');
       return c.json(
-        normalizeTimestamps(await requireCostInTrip(c.var.serviceContext, tripId, costId)),
+        responseBody(costResponse, await requireCostInTrip(c.var.serviceContext, tripId, costId)),
         200,
       );
     })
@@ -1370,12 +1481,18 @@ export function createApiApp(deps: ApiDeps) {
       const body = c.req.valid('json');
       const current = await requireCostInTrip(c.var.serviceContext, tripId, costId);
       assertVersion(body.version, current);
-      return c.json(normalizeTimestamps(await updateCost(c.var.serviceContext, costId, body)), 200);
+      return c.json(
+        responseBody(costResponse, await updateCost(c.var.serviceContext, costId, body)),
+        200,
+      );
     })
     .openapi(deleteCostRoute, async (c) => {
       const { tripId, costId } = c.req.valid('param');
       await requireCostInTrip(c.var.serviceContext, tripId, costId);
-      return c.json(normalizeTimestamps(await deleteCost(c.var.serviceContext, costId)), 200);
+      return c.json(
+        responseBody(costResponse, await deleteCost(c.var.serviceContext, costId)),
+        200,
+      );
     })
     .openapi(costActualRoute, async (c) => {
       const { costId } = c.req.valid('param');
@@ -1383,16 +1500,25 @@ export function createApiApp(deps: ApiDeps) {
       const current = await getCost(c.var.serviceContext, costId);
       assertVersion(body.version, current);
       return c.json(
-        normalizeTimestamps(await setCostActual(c.var.serviceContext, costId, body.gbpMinor)),
+        responseBody(
+          costResponse,
+          await setCostActual(c.var.serviceContext, costId, body.gbpMinor),
+        ),
         200,
       );
     })
     .openapi(getFxRatesRoute, async (c) =>
-      c.json(normalizeTimestamps(await getFxRates(c.var.serviceContext.db, c.var.deps.clock)), 200),
+      c.json(
+        responseBody(fxRatesResponse, await getFxRates(c.var.serviceContext.db, c.var.deps.clock)),
+        200,
+      ),
     )
     .openapi(createManualRateRoute, async (c) =>
       c.json(
-        normalizeTimestamps(await saveManualRate(c.var.serviceContext.db, c.req.valid('json'))),
+        responseBody(
+          fxRateResponse,
+          await saveManualRate(c.var.serviceContext.db, c.req.valid('json')),
+        ),
         201,
       ),
     );
