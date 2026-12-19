@@ -525,6 +525,17 @@ export const fxRates = pgTable(
   ],
 );
 
+export const routingUsage = pgTable('routing_usage', {
+  day: localDate('day').primaryKey(),
+  count: integer('count').notNull(),
+});
+
+export const routingCache = pgTable('routing_cache', {
+  key: text('key').primaryKey(),
+  response: jsonb('response').$type<unknown>().notNull(),
+  fetchedAt: timestamptz('fetched_at').notNull(),
+});
+
 export const changeLog = pgTable(
   'change_log',
   {
@@ -567,6 +578,8 @@ export const schema = {
   actual,
   fxRates,
   changeLog,
+  routingUsage,
+  routingCache,
 };
 
 export type User = typeof user.$inferSelect;

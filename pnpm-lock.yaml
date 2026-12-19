@@ -236,6 +236,9 @@ importers:
       '@interrail/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@interrail/routing':
+        specifier: workspace:*
+        version: link:../../packages/routing
       '@react-pdf/renderer':
         specifier: ^4.9.2
         version: 4.9.2(react@19.3.1)
@@ -352,7 +355,14 @@ importers:
         specifier: ^0.31.11
         version: 0.31.11
 
-  packages/routing: {}
+  packages/routing:
+    dependencies:
+      '@interrail/core':
+        specifier: workspace:*
+        version: link:../core
+      '@js-temporal/polyfill':
+        specifier: ^0.5.1
+        version: 0.5.1
 
 packages:
 

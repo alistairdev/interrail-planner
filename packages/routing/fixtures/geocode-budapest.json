@@ -1,0 +1,257 @@
+[
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "Budapest-Déli",
+    "id": "hu-mav_1:005501016",
+    "lat": 47.49889,
+    "lon": 19.025,
+    "country": "HU",
+    "zip": "1012",
+    "tz": "Europe/Budapest",
+    "areas": [
+      {
+        "name": "Hungary",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Budapest",
+        "adminLevel": 6,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Budapest",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      },
+      {
+        "name": "1st district",
+        "adminLevel": 9,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Krisztinaváros",
+        "adminLevel": 10,
+        "matched": false,
+        "unique": false,
+        "default": false
+      }
+    ],
+    "score": -18.986539840698242,
+    "modes": ["LONG_DISTANCE", "REGIONAL_RAIL"],
+    "importance": 0.007515186909586191
+  },
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "Budapest-Keleti",
+    "id": "at-Railway-Current-Reference-Data-2026_hu:14216:27001535:27001419",
+    "lat": 47.50042,
+    "lon": 19.084618,
+    "country": "HU",
+    "zip": "1087",
+    "tz": "Europe/Budapest",
+    "areas": [
+      {
+        "name": "Hungary",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Budapest",
+        "adminLevel": 6,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Budapest",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      },
+      {
+        "name": "8th district",
+        "adminLevel": 9,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Kerepesdűlő",
+        "adminLevel": 10,
+        "matched": false,
+        "unique": false,
+        "default": false
+      }
+    ],
+    "score": -18.681631088256836,
+    "modes": ["HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "REGIONAL_RAIL"],
+    "importance": 0.010638328269124031
+  },
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "Budapest-Nyugati",
+    "id": "de-DELFI_000005500728",
+    "lat": 47.510708,
+    "lon": 19.057467000000003,
+    "country": "HU",
+    "zip": "1062",
+    "tz": "Europe/Budapest",
+    "areas": [
+      {
+        "name": "Hungary",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Budapest",
+        "adminLevel": 6,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Budapest",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      },
+      {
+        "name": "6th district",
+        "adminLevel": 9,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Terézváros",
+        "adminLevel": 10,
+        "matched": false,
+        "unique": false,
+        "default": false
+      }
+    ],
+    "score": -18.342802047729492,
+    "modes": ["HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "REGIONAL_RAIL"],
+    "importance": 0.009034632705152035
+  },
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "Budapest-Kelenföld",
+    "id": "at-Railway-Current-Reference-Data-2026_hu:14216:27001704:27001419",
+    "lat": 47.463737,
+    "lon": 19.021215,
+    "country": "HU",
+    "zip": "1115",
+    "tz": "Europe/Budapest",
+    "areas": [
+      {
+        "name": "Hungary",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Budapest",
+        "adminLevel": 6,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Budapest",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      },
+      {
+        "name": "11th district",
+        "adminLevel": 9,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Kelenföld",
+        "adminLevel": 10,
+        "matched": false,
+        "unique": false,
+        "default": false
+      }
+    ],
+    "score": -18.175134658813477,
+    "modes": ["HIGHSPEED_RAIL", "LONG_DISTANCE", "COACH", "NIGHT_RAIL", "REGIONAL_RAIL"],
+    "importance": 0.01666550152003765
+  },
+  {
+    "type": "STOP",
+    "tokens": [[0, 8]],
+    "name": "Budapest, Lőtér",
+    "id": "hu-volan-helykozi_hkir:hkir_773635_1",
+    "lat": 47.415585,
+    "lon": 18.972988,
+    "country": "HU",
+    "zip": "1224",
+    "tz": "Europe/Budapest",
+    "areas": [
+      {
+        "name": "Hungary",
+        "adminLevel": 2,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Budapest",
+        "adminLevel": 6,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Budapest",
+        "adminLevel": 8,
+        "matched": false,
+        "unique": true,
+        "default": true
+      },
+      {
+        "name": "22nd district",
+        "adminLevel": 9,
+        "matched": false,
+        "unique": false,
+        "default": false
+      },
+      {
+        "name": "Nagytétény",
+        "adminLevel": 10,
+        "matched": false,
+        "unique": false,
+        "default": false
+      }
+    ],
+    "score": -17.649999618530273,
+    "modes": ["COACH"],
+    "importance": 0.0011739239562302828
+  }
+]

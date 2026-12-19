@@ -21,7 +21,8 @@
     "db:migrate": "tsc -b packages/db && node --env-file-if-exists=.env packages/db/dist/migrate.js",
     "db:seed": "tsc -b && node --env-file-if-exists=.env apps/server/dist/seed.js",
     "dev": "pnpm --parallel --filter @interrail/web --filter @interrail/server run dev",
-    "setup-user": "tsc -b && node --env-file-if-exists=.env apps/server/dist/setupUser.js"
+    "setup-user": "tsc -b && node --env-file-if-exists=.env apps/server/dist/setupUser.js",
+    "routing:coverage": "tsc -b packages/core packages/routing && tsc -p packages/routing/scripts/tsconfig.json && node --env-file-if-exists=.env packages/routing/dist/scripts/coverage.js"
   },
   "devDependencies": {
     "@types/node": "^22",

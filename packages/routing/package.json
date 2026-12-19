@@ -11,5 +11,9 @@
     }
   },
   "main": "./dist/index.js",
-  "types": "./dist/index.d.ts"
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "@interrail/core": "workspace:*",
+    "@js-temporal/polyfill": "^0.5.1"
+  }
 }
