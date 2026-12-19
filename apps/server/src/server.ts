@@ -1,7 +1,9 @@
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
+import { systemClock } from './clock.js';
 import { checkDatabase, openDatabase } from './database.js';
 import { loadEnv } from './env.js';
+import { startFxJob } from './fx/index.js';
 
 export async function startServer(source: Record<string, string | undefined>): Promise<void> {
   const env = loadEnv(source);
@@ -15,5 +17,10 @@ export async function startServer(source: Record<string, string | undefined>): P
     nodeEnv: env.NODE_ENV,
   });
 
+  void startFxJob({
+    db,
+    clock: systemClock,
+    fxFetch: env.FX_FETCH,
+  });
   serve({ fetch: app.fetch, port: env.PORT });
 }

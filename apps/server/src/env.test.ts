@@ -18,6 +18,7 @@ describe('loadEnv', () => {
       NODE_ENV: 'development',
       BETTER_AUTH_SECRET: SECRET,
       BETTER_AUTH_URL: 'http://localhost:3000',
+      FX_FETCH: 'on',
     });
   });
 
@@ -31,6 +32,7 @@ describe('loadEnv', () => {
       NODE_ENV: 'development',
       BETTER_AUTH_SECRET: SECRET,
       BETTER_AUTH_URL: 'http://localhost:3000',
+      FX_FETCH: 'on',
     });
   });
 
@@ -60,5 +62,19 @@ describe('loadEnv', () => {
     expect(env.APP_ORIGIN).toBe('https://planner.example.test');
     expect(env.BETTER_AUTH_URL).toBe('https://planner.example.test');
     expect(env.NODE_ENV).toBe('production');
+    expect(env.FX_FETCH).toBe('on');
+  });
+
+  it('reads FX_FETCH and defaults it to on', () => {
+    expect(
+      loadEnv({ DATABASE_URL: 'postgres://localhost/test', BETTER_AUTH_SECRET: SECRET }).FX_FETCH,
+    ).toBe('on');
+    expect(
+      loadEnv({
+        DATABASE_URL: 'postgres://localhost/test',
+        BETTER_AUTH_SECRET: SECRET,
+        FX_FETCH: 'off',
+      }).FX_FETCH,
+    ).toBe('off');
   });
 });

@@ -55,6 +55,7 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     db: c.var.deps.db,
     ownerId: auth.userId,
     actor: auth.actor,
+    clock: c.var.deps.clock,
   });
   await next();
 };

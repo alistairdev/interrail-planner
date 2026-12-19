@@ -8,6 +8,13 @@
       "when": 1797684097356,
       "tag": "0000_fine_bulldozer",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797684630208,
+      "tag": "0001_faithful_maginty",
+      "breakpoints": true
     }
   ]
 }

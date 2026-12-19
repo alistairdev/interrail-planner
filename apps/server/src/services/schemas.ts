@@ -256,11 +256,17 @@ const costFields = {
   linkedType: nullableText,
   linkedId: nullableId,
   amount: moneySchema,
-  rate: rateNumber,
-  rateDate: requiredLocalDate,
-  rateSource: z.enum(['manual', 'frankfurter']),
+  rate: rateNumber.optional(),
+  rateDate: requiredLocalDate.optional(),
+  rateSource: z.enum(['manual', 'frankfurter']).optional(),
   status: z.enum(COST_STATUSES).optional(),
 };
 
 export const createCostSchema = z.object({ id: optionalId, ...costFields });
 export const updateCostSchema = z.object(costFields).omit({ tripId: true }).partial();
+
+export const manualRateSchema = z.object({
+  currency: currencyField,
+  rate: rateNumber,
+  date: requiredLocalDate,
+});

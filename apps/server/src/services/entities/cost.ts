@@ -11,6 +11,7 @@ import {
   type Money,
 } from '@interrail/core';
 import { eq } from 'drizzle-orm';
+import { resolveRate as lookupRate, todayInLondon, type ResolvedRate } from '../../fx/index.js';
 import type { ServiceContext } from '../context.js';
 import {
   deleteInChangeSet,
@@ -18,7 +19,7 @@ import {
   insertInChangeSet,
   updateInChangeSet,
 } from '../entityHelpers.js';
-import { ValidationError } from '../errors.js';
+import { RateNeededError, ValidationError } from '../errors.js';
 import { assertCanAccessTrip } from '../ownership.js';
 import { listOwned } from '../reads.js';
 import { assertStopInTrip as assertStopBelongsToTrip } from '../relations.js';
@@ -26,20 +27,12 @@ import { createCostSchema, parseInput, updateCostSchema } from '../schemas.js';
 import type { InsertRow, UpdateRow } from '../tables.js';
 
 interface RateInput {
-  amount: Money;
   rate: number;
   rateDate: LocalDate;
   rateSource: 'manual' | 'frankfurter';
 }
 
-interface ResolvedRate {
-  rate: number;
-  rateDate: LocalDate;
-  rateSource: 'manual' | 'frankfurter';
-}
-
-// Task 7 will replace the direct pass-through with fx_rates lookup for frankfurter rates.
-function resolveRate(input: RateInput): ResolvedRate {
+function validateRateInput(input: RateInput): ResolvedRate {
   if (!Number.isFinite(input.rate) || input.rate <= 0) {
     throw new ValidationError('Invalid exchange rate');
   }
@@ -75,6 +68,38 @@ async function assertStopInTrip(
   await assertStopBelongsToTrip(ctx, tripId, stopId);
 }
 
+interface CostRateRequest {
+  currency: string;
+  rate: number | undefined;
+  rateDate: LocalDate | undefined;
+  rateSource: 'manual' | 'frankfurter' | undefined;
+}
+
+async function resolveCostRate(
+  ctx: ServiceContext,
+  request: CostRateRequest,
+): Promise<ResolvedRate> {
+  if (request.rate !== undefined) {
+    if (request.rateDate === undefined) {
+      throw new ValidationError('Invalid rate date');
+    }
+    if (request.rateSource === undefined) {
+      throw new ValidationError('Invalid rate source');
+    }
+    return validateRateInput({
+      rate: request.rate,
+      rateDate: request.rateDate,
+      rateSource: request.rateSource,
+    });
+  }
+  const onDate = request.rateDate ?? todayInLondon(ctx.clock);
+  const found = await lookupRate(ctx.db, request.currency, onDate);
+  if (found === null) {
+    throw new RateNeededError(request.currency);
+  }
+  return found;
+}
+
 function pricedFields(amount: Money, resolved: ResolvedRate) {
   const priced = priceCost({
     amount,
@@ -96,8 +121,8 @@ export async function createCost(ctx: ServiceContext, input: unknown): Promise<C
   const parsed = parseInput(createCostSchema, input);
   await assertCanAccessTrip(ctx, parsed.tripId);
   await assertStopInTrip(ctx, parsed.tripId, parsed.stopId);
-  const resolved = resolveRate({
-    amount: parsed.amount,
+  const resolved = await resolveCostRate(ctx, {
+    currency: parsed.amount.currency,
     rate: parsed.rate,
     rateDate: parsed.rateDate,
     rateSource: parsed.rateSource,
@@ -150,12 +175,19 @@ export async function updateCost(ctx: ServiceContext, id: string, input: unknown
     const existingSource = parseRateSource(existing.rateSource);
     const rateSource =
       parsed.rateSource ?? (existingSource === 'actual' ? 'manual' : existingSource);
-    const resolved = resolveRate({
-      amount,
-      rate: parsed.rate ?? parseStoredRate(existing.rate),
-      rateDate: parsed.rateDate ?? existing.rateDate,
-      rateSource,
-    });
+    const resolved =
+      parsed.rate !== undefined
+        ? validateRateInput({
+            rate: parsed.rate,
+            rateDate: parsed.rateDate ?? existing.rateDate,
+            rateSource,
+          })
+        : await resolveCostRate(ctx, {
+            currency: amount.currency,
+            rate: undefined,
+            rateDate: parsed.rateDate ?? existing.rateDate,
+            rateSource: undefined,
+          });
     Object.assign(patch, pricedFields(amount, resolved));
   }
   return updateInChangeSet(ctx, cost, id, patch);

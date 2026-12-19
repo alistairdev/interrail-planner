@@ -13,6 +13,7 @@ import {
   ForbiddenError,
   LockedError,
   NotFoundError,
+  RateNeededError,
   UnauthorizedError,
   ValidationError,
   VersionConflictError,
@@ -41,6 +42,9 @@ function errorBody(code: string, message: string, details?: unknown) {
 function handleError(error: Error, c: Context<AppEnv>) {
   if (error instanceof NotFoundError) {
     return c.json(errorBody('not_found', error.message), 404);
+  }
+  if (error instanceof RateNeededError) {
+    return c.json(errorBody('rate_needed', error.message), 400);
   }
   if (error instanceof ValidationError) {
     return c.json(errorBody('validation', error.message), 400);

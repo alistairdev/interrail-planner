@@ -1,4 +1,4 @@
-import { changeLog, createDb, runMigrations, seedTestData, user } from '@interrail/db';
+import { changeLog, createDb, fxRates, runMigrations, seedTestData, user } from '@interrail/db';
 import { eq } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -1059,10 +1059,122 @@ describe('API CRUD, locking, versions and ownership', () => {
       ['/api/v1/trips/{tripId}/costs/{costId}', 'patch'],
       ['/api/v1/trips/{tripId}/costs/{costId}', 'delete'],
       ['/api/v1/costs/{costId}/actual', 'patch'],
+      ['/api/v1/fx/rates', 'get'],
+      ['/api/v1/fx/manual', 'post'],
     ];
     for (const [path, method] of expected) {
       expect(spec.paths[path]?.[method], `${method} ${path}`).toBeDefined();
     }
+  });
+});
+
+describe('FX rates API and costs without a supplied rate', () => {
+  it('requires a rate for RSD, then succeeds with a manual rate', async () => {
+    const { cookie } = await makeUser(app);
+    const tripRes = await authCall(app, cookie, 'POST', '/api/v1/trips', { name: 'FX Trip' });
+    const trip = await json<IdRow>(tripRes);
+    const costPath = `/api/v1/trips/${trip.id}/costs`;
+    const costBody = {
+      category: 'activity',
+      amount: { amountMinor: 1000, currency: 'RSD' },
+    };
+
+    const missing = await authCall(app, cookie, 'POST', costPath, costBody);
+    expect(missing.status).toBe(400);
+    const missingBody = await json<ErrorBody>(missing);
+    expect(missingBody.error.code).toBe('rate_needed');
+    expect(missingBody.error.message).toContain('RSD');
+
+    const manual = await authCall(app, cookie, 'POST', '/api/v1/fx/manual', {
+      currency: 'RSD',
+      rate: 140.72,
+      date: '2027-05-01',
+    });
+    expect(manual.status).toBe(201);
+    const manualBody = await json<{ source: string; rate: string }>(manual);
+    expect(manualBody.source).toBe('manual');
+    expect(manualBody.rate).toBe('140.72');
+
+    const created = await authCall(app, cookie, 'POST', costPath, costBody);
+    expect(created.status).toBe(201);
+    const cost = await json<{
+      rateSource: string;
+      rateDate: string;
+      gbpMinor: number;
+      rate: string;
+    }>(created);
+    expect(cost.rateSource).toBe('manual');
+    expect(cost.rateDate).toBe('2027-05-01');
+    expect(cost.rate).toBe('140.72');
+    expect(cost.gbpMinor).toBe(7);
+  });
+
+  it('rejects invalid manual rates and overwrites a fetched row as manual', async () => {
+    const { cookie } = await makeUser(app);
+    const rejected = [
+      { currency: 'GBP', rate: 1, date: '2027-05-01' },
+      { currency: 'EUR', rate: 0, date: '2027-05-01' },
+      { currency: 'EUR', rate: -1.2, date: '2027-05-01' },
+      { currency: 'USD', rate: 1.2, date: '2027-05-01' },
+      { currency: 'EUR', rate: 1.2, date: '2027-02-30' },
+    ];
+    for (const body of rejected) {
+      const res = await authCall(app, cookie, 'POST', '/api/v1/fx/manual', body);
+      expect(res.status).toBe(400);
+    }
+
+    await db.insert(fxRates).values({
+      date: '2027-05-01',
+      base: 'GBP',
+      currency: 'CHF',
+      rate: '1.0',
+      source: 'frankfurter',
+    });
+    const overwrite = await authCall(app, cookie, 'POST', '/api/v1/fx/manual', {
+      currency: 'CHF',
+      rate: 1.234,
+      date: '2027-05-01',
+    });
+    expect(overwrite.status).toBe(201);
+    const rows = await db.select().from(fxRates).where(eq(fxRates.currency, 'CHF'));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ rate: '1.234', source: 'manual' });
+  });
+
+  it('returns the latest rate per currency and marks stale frankfurter rates', async () => {
+    clock.set('2027-05-02T10:00:00Z');
+    const { cookie } = await makeUser(app);
+    await db.insert(fxRates).values([
+      {
+        date: '2027-04-20',
+        base: 'GBP',
+        currency: 'CZK',
+        rate: '28.0',
+        source: 'frankfurter',
+      },
+      {
+        date: '2027-04-27',
+        base: 'GBP',
+        currency: 'CZK',
+        rate: '29.0',
+        source: 'frankfurter',
+      },
+    ]);
+    const res = await authCall(app, cookie, 'GET', '/api/v1/fx/rates');
+    expect(res.status).toBe(200);
+    const body = await json<{
+      stale: boolean;
+      rates: { currency: string; date: string; source: string; rate: string }[];
+    }>(res);
+    expect(body.stale).toBe(true);
+    const czk = body.rates.find((row) => row.currency === 'CZK');
+    expect(czk).toEqual({
+      date: '2027-04-27',
+      base: 'GBP',
+      currency: 'CZK',
+      rate: '29.0',
+      source: 'frankfurter',
+    });
   });
 });
 

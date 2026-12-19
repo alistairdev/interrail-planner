@@ -32,6 +32,7 @@ describe('startServer', () => {
       PORT: '4321',
       DATABASE_URL: 'pglite://memory',
       BETTER_AUTH_SECRET: 'test-secret-that-is-at-least-32-chars',
+      FX_FETCH: 'off',
     });
 
     expect(mocks.openDatabase).toHaveBeenCalledWith('pglite://memory');

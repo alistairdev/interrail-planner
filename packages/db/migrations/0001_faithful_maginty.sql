@@ -1,0 +1,2 @@
+ALTER TABLE "fx_rates" ADD COLUMN "source" text NOT NULL;--> statement-breakpoint
+ALTER TABLE "fx_rates" ADD CONSTRAINT "fx_rates_source_check" CHECK ("fx_rates"."source" in ('frankfurter', 'manual'));

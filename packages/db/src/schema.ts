@@ -47,6 +47,7 @@ export const COST_CATEGORIES = [
 export const COST_RATE_SOURCES = ['frankfurter', 'manual', 'actual'] as const;
 export const COST_STATUSES = ['estimate', 'planned', 'booked', 'spent'] as const;
 export const ACTUAL_TYPES = ['segment_taken', 'place_visited', 'day_spend'] as const;
+export const FX_RATE_SOURCES = ['frankfurter', 'manual'] as const;
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true, mode: 'string' });
 const localDate = (name: string) => date(name, { mode: 'string' });
@@ -516,8 +517,12 @@ export const fxRates = pgTable(
     base: char('base', { length: 3 }).notNull(),
     currency: char('currency', { length: 3 }).notNull(),
     rate: numeric('rate', { mode: 'string' }).notNull(),
+    source: text('source').notNull(),
   },
-  (t) => [primaryKey({ columns: [t.date, t.base, t.currency] })],
+  (t) => [
+    primaryKey({ columns: [t.date, t.base, t.currency] }),
+    check('fx_rates_source_check', textIn(t.source, FX_RATE_SOURCES)),
+  ],
 );
 
 export const changeLog = pgTable(

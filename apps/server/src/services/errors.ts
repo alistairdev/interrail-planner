@@ -12,6 +12,13 @@ export class ValidationError extends Error {
   }
 }
 
+export class RateNeededError extends ValidationError {
+  constructor(currency: string) {
+    super(`No exchange rate available for ${currency}`);
+    this.name = 'RateNeededError';
+  }
+}
+
 export class UnauthorizedError extends Error {
   constructor(message = 'Unauthorized') {
     super(message);

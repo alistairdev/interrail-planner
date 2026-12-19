@@ -10,6 +10,7 @@ import {
   createCostBody,
   createdResponse,
   createLegBody,
+  createManualRateBody,
   createPassBody,
   createPlaceBody,
   createPlanItemBody,
@@ -46,6 +47,7 @@ import {
 } from './schemas.js';
 import type { StayCancelInfo } from '../plan/lockEffects.js';
 import { loadFullTrip } from '../plan/snapshot.js';
+import { getFxRates, saveManualRate } from '../fx/index.js';
 import { APIError } from 'better-auth';
 import { NotFoundError, VersionConflictError } from '../services/errors.js';
 import type { ServiceContext } from '../services/context.js';
@@ -822,6 +824,25 @@ const costActualRoute = createRoute({
   responses: { 200: okResponse, ...errorResponses },
 });
 
+const getFxRatesRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/fx/rates',
+  tags: ['fx'],
+  middleware: [requireAuth],
+  responses: { 200: okResponse, ...errorResponses },
+});
+
+const createManualRateRoute = createRoute({
+  method: 'post',
+  path: '/api/v1/fx/manual',
+  tags: ['fx'],
+  middleware: [requireAuth],
+  request: {
+    body: { content: { 'application/json': { schema: createManualRateBody } }, required: true },
+  },
+  responses: { 201: createdResponse, ...errorResponses },
+});
+
 export function createApiApp(deps: ApiDeps) {
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
@@ -1365,5 +1386,14 @@ export function createApiApp(deps: ApiDeps) {
         normalizeTimestamps(await setCostActual(c.var.serviceContext, costId, body.gbpMinor)),
         200,
       );
-    });
+    })
+    .openapi(getFxRatesRoute, async (c) =>
+      c.json(normalizeTimestamps(await getFxRates(c.var.serviceContext.db, c.var.deps.clock)), 200),
+    )
+    .openapi(createManualRateRoute, async (c) =>
+      c.json(
+        normalizeTimestamps(await saveManualRate(c.var.serviceContext.db, c.req.valid('json'))),
+        201,
+      ),
+    );
 }

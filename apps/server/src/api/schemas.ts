@@ -12,6 +12,7 @@ import {
   stayUpdateObject,
   createStopSchema,
   createTripSchema,
+  manualRateSchema,
   updateCostSchema,
   updateLegSchema,
   updatePassSchema,
@@ -63,6 +64,7 @@ export const costActualBody = z.object({
   gbpMinor: z.number().int().refine(Number.isSafeInteger, 'Invalid amount'),
   version: versionField,
 });
+export const createManualRateBody = manualRateSchema;
 export const createPlaceBody = createPlaceSchema;
 export const updatePlaceBody = updatePlaceSchema.extend({ version: versionField });
 
