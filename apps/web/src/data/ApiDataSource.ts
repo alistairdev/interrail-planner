@@ -463,6 +463,7 @@ export class ApiDataSource implements DataSource {
           from: input.from,
           to: input.to,
           departAfter: input.departAfter,
+          trainsOnly: input.trainsOnly === false ? 'false' : 'true',
         },
       }),
     );

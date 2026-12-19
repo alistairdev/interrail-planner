@@ -1,3 +1,4 @@
+import { asInstant, asLocalDate, asTimeZoneId, type LocalDate } from '@interrail/core';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -192,12 +193,12 @@ function makeTrip(id: string, name: string): Trip {
   return {
     id,
     ownerId: 'user-1',
-    createdAt: '2027-01-01T00:00:00Z',
-    updatedAt: '2027-01-01T00:00:00Z',
+    createdAt: asInstant('2027-01-01T00:00:00Z'),
+    updatedAt: asInstant('2027-01-01T00:00:00Z'),
     deletedAt: null,
     version: 1,
     name,
-    startDate: '2027-05-01',
+    startDate: asLocalDate('2027-05-01'),
     baseCurrency: 'GBP',
     budgetTotalMinor: 150_000,
     homeCountry: 'GB',
@@ -221,15 +222,15 @@ function makeFullPlan(trip: Trip): FullPlan {
     },
     passUsage: null,
     suggestedPassStartDate: null,
-    today: '2027-05-01',
-    now: '2027-05-01T10:00:00Z',
+    today: asLocalDate('2027-05-01'),
+    now: asInstant('2027-05-01T10:00:00Z'),
   };
 }
 
 const MAP_AUDIT = {
   ownerId: 'user-1',
-  createdAt: '2027-01-01T00:00:00Z',
-  updatedAt: '2027-01-01T00:00:00Z',
+  createdAt: asInstant('2027-01-01T00:00:00Z'),
+  updatedAt: asInstant('2027-01-01T00:00:00Z'),
   deletedAt: null,
   version: 1,
 };
@@ -240,8 +241,8 @@ function makeMapStop(
   city: string,
   lat: number,
   lon: number,
-  arrivalDate: string,
-  departureDate: string,
+  arrivalDate: LocalDate,
+  departureDate: LocalDate,
 ): FullPlan['stops'][number] {
   return {
     ...MAP_AUDIT,
@@ -252,7 +253,7 @@ function makeMapStop(
     country: 'AT',
     lat,
     lon,
-    timeZone: 'Europe/Vienna',
+    timeZone: asTimeZoneId('Europe/Vienna'),
     nights: 1,
     fixedArrivalDate: null,
     fixedDepartureDate: null,
@@ -267,8 +268,24 @@ function makeMapPlan(trip: Trip): FullPlan {
   return {
     ...makeFullPlan(trip),
     stops: [
-      makeMapStop('stop-vienna', 0, 'Vienna', 48.2082, 16.3738, '2027-05-01', '2027-05-03'),
-      makeMapStop('stop-budapest', 1, 'Budapest', 47.4979, 19.0402, '2027-05-03', '2027-05-06'),
+      makeMapStop(
+        'stop-vienna',
+        0,
+        'Vienna',
+        48.2082,
+        16.3738,
+        asLocalDate('2027-05-01'),
+        asLocalDate('2027-05-03'),
+      ),
+      makeMapStop(
+        'stop-budapest',
+        1,
+        'Budapest',
+        47.4979,
+        19.0402,
+        asLocalDate('2027-05-03'),
+        asLocalDate('2027-05-06'),
+      ),
     ],
     legs: [
       {
@@ -296,10 +313,10 @@ function makeMapPlan(trip: Trip): FullPlan {
             fromLon: null,
             toLat: null,
             toLon: null,
-            departsAt: '2027-05-03T08:00:00Z',
-            departsTz: 'Europe/Vienna',
-            arrivesAt: '2027-05-03T10:30:00Z',
-            arrivesTz: 'Europe/Budapest',
+            departsAt: asInstant('2027-05-03T08:00:00Z'),
+            departsTz: asTimeZoneId('Europe/Vienna'),
+            arrivesAt: asInstant('2027-05-03T10:30:00Z'),
+            arrivesTz: asTimeZoneId('Europe/Budapest'),
             usesPass: true,
             isNight: false,
             geometry: null,
@@ -331,8 +348,8 @@ function makeApiKey(id: string, name: string, enabled: boolean): ApiKey {
     remaining: null,
     lastRequest: null,
     expiresAt: null,
-    createdAt: '2027-01-01T00:00:00Z',
-    updatedAt: '2027-01-01T00:00:00Z',
+    createdAt: asInstant('2027-01-01T00:00:00Z'),
+    updatedAt: asInstant('2027-01-01T00:00:00Z'),
     permissions: { api: ['read', 'write'] },
     metadata: null,
   };
@@ -393,12 +410,12 @@ class FakeDataSource implements DataSource {
     const trip: Trip = {
       id: `trip-${String(this.trips.length + 1)}`,
       ownerId: 'user-1',
-      createdAt: '2027-01-01T00:00:00Z',
-      updatedAt: '2027-01-01T00:00:00Z',
+      createdAt: asInstant('2027-01-01T00:00:00Z'),
+      updatedAt: asInstant('2027-01-01T00:00:00Z'),
       deletedAt: null,
       version: 1,
       name: input.name,
-      startDate: input.startDate,
+      startDate: input.startDate === null ? null : asLocalDate(input.startDate),
       baseCurrency: 'GBP',
       budgetTotalMinor: input.budgetTotalMinor,
       homeCountry: 'GB',
@@ -424,8 +441,8 @@ class FakeDataSource implements DataSource {
     const record: Place = {
       id,
       ownerId: 'user-1',
-      createdAt: '2027-01-01T00:00:00Z',
-      updatedAt: '2027-01-01T00:00:00Z',
+      createdAt: asInstant('2027-01-01T00:00:00Z'),
+      updatedAt: asInstant('2027-01-01T00:00:00Z'),
       deletedAt: null,
       version: 1,
       ...input,
@@ -434,8 +451,8 @@ class FakeDataSource implements DataSource {
       links: input.links.map((link, index) => ({
         id: `${id}-link-${String(index)}`,
         ownerId: 'user-1',
-        createdAt: '2027-01-01T00:00:00Z',
-        updatedAt: '2027-01-01T00:00:00Z',
+        createdAt: asInstant('2027-01-01T00:00:00Z'),
+        updatedAt: asInstant('2027-01-01T00:00:00Z'),
         deletedAt: null,
         version: 1,
         placeId: id,
@@ -465,8 +482,8 @@ class FakeDataSource implements DataSource {
           : links.map((link, linkIndex) => ({
               id: `${placeId}-link-new-${String(linkIndex)}`,
               ownerId: 'user-1',
-              createdAt: '2027-01-01T00:00:00Z',
-              updatedAt: '2027-01-01T00:00:00Z',
+              createdAt: asInstant('2027-01-01T00:00:00Z'),
+              updatedAt: asInstant('2027-01-01T00:00:00Z'),
               deletedAt: null,
               version: 1,
               placeId,
@@ -677,8 +694,8 @@ function signedInAuth(): FakeAuth {
 function makePlace(overrides: Partial<Place> & Pick<Place, 'id' | 'name' | 'kind'>): Place {
   return {
     ownerId: 'user-1',
-    createdAt: '2027-01-01T00:00:00Z',
-    updatedAt: '2027-01-01T00:00:00Z',
+    createdAt: asInstant('2027-01-01T00:00:00Z'),
+    updatedAt: asInstant('2027-01-01T00:00:00Z'),
     deletedAt: null,
     version: 1,
     subtype: null,
@@ -838,14 +855,14 @@ describe('web app foundation', () => {
   it('creates a trip with the budget converted from pounds to pence', async () => {
     const { user, dataSource } = await setupLibraryTripForm();
     fireEvent.change(screen.getByLabelText('Start date'), {
-      target: { value: '2027-05-01' },
+      target: { value: asLocalDate('2027-05-01') },
     });
     await user.type(screen.getByLabelText('Budget (£)'), '1500.50');
     await user.click(screen.getByRole('button', { name: 'Create trip' }));
 
     await waitFor(() => {
       expect(dataSource.createTripCalls).toEqual([
-        { name: 'Iberia', startDate: '2027-05-01', budgetTotalMinor: 150_050 },
+        { name: 'Iberia', startDate: asLocalDate('2027-05-01'), budgetTotalMinor: 150_050 },
       ]);
     });
     expect(await screen.findByRole('heading', { name: 'Plan' })).toBeTruthy();
@@ -1272,7 +1289,7 @@ function setupMapDataSource(): FakeDataSource {
 }
 
 describe('map page', () => {
-  it('shows the fallback stop and leg list when loadMap throws, while the app still works', async () => {
+  it('shows fallback stops and legs when the map fails', async () => {
     const user = userEvent.setup();
     const dataSource = setupMapDataSource();
     const failingLoader: LoadMapFn = () => Promise.reject(new Error('No WebGL'));
@@ -1420,8 +1437,8 @@ function routeFeaturesFixture(): MapFeatureCollection {
       name: 'Vienna',
       number: 1,
       dates: '2027-05-01 to 2027-05-03',
-      arrivalDate: '2027-05-01',
-      departureDate: '2027-05-03',
+      arrivalDate: asLocalDate('2027-05-01'),
+      departureDate: asLocalDate('2027-05-03'),
     },
   };
   const line: MapFeature = {
@@ -1604,7 +1621,7 @@ describe('library form editing and checks', () => {
         country: 'AT',
         lat: 48.2,
         lon: 16.37,
-        timeZone: 'Europe/Vienna',
+        timeZone: asTimeZoneId('Europe/Vienna'),
         address: 'Street 1',
         priority: 'must',
         status: 'saved',
@@ -1617,14 +1634,14 @@ describe('library form editing and checks', () => {
         timeNeededMinutes: 45,
         bookingNeeded: true,
         openingNotes: 'Closed Mondays',
-        openingCheckedAt: '2027-04-01T10:00:00Z',
+        openingCheckedAt: asInstant('2027-04-01T10:00:00Z'),
         planned: true,
         links: [
           {
             id: 'l1',
             ownerId: 'user-1',
-            createdAt: '2027-01-01T00:00:00Z',
-            updatedAt: '2027-01-01T00:00:00Z',
+            createdAt: asInstant('2027-01-01T00:00:00Z'),
+            updatedAt: asInstant('2027-01-01T00:00:00Z'),
             deletedAt: null,
             version: 1,
             placeId: 'p1',
@@ -1634,8 +1651,8 @@ describe('library form editing and checks', () => {
           {
             id: 'l2',
             ownerId: 'user-1',
-            createdAt: '2027-01-01T00:00:00Z',
-            updatedAt: '2027-01-01T00:00:00Z',
+            createdAt: asInstant('2027-01-01T00:00:00Z'),
+            updatedAt: asInstant('2027-01-01T00:00:00Z'),
             deletedAt: null,
             version: 1,
             placeId: 'p1',
@@ -1703,7 +1720,7 @@ describe('library form editing and checks', () => {
         timeNeededMinutes: 30,
         bookingNeeded: true,
         openingNotes: 'Closed Mondays',
-        openingCheckedAt: '2027-04-01T10:00:00Z',
+        openingCheckedAt: asInstant('2027-04-01T10:00:00Z'),
         links: [{ url: 'https://a.test', label: 'A' }],
       },
     });

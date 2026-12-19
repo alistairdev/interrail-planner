@@ -1,3 +1,4 @@
+import { asInstant, asLocalDate, asTimeZoneId } from '@interrail/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import { ApiDataSource } from './ApiDataSource';
@@ -78,7 +79,7 @@ describe('ApiDataSource', () => {
       openingCheckedAt: null,
       links: [],
     };
-    const pass: NewPassInput = { startDate: '2027-05-01' };
+    const pass: NewPassInput = { startDate: asLocalDate('2027-05-01') };
     const stop: NewStopInput = {
       position: 0,
       city: 'Vienna',
@@ -96,8 +97,8 @@ describe('ApiDataSource', () => {
     const reservation: NewReservationInput = { required: 'yes' };
     const stay: NewStayInput = {
       placeId: PLACE_ID,
-      checkInDate: '2027-05-01',
-      checkOutDate: '2027-05-03',
+      checkInDate: asLocalDate('2027-05-01'),
+      checkOutDate: asLocalDate('2027-05-03'),
     };
     const planItem: NewPlanItemInput = { placeId: PLACE_ID };
 
@@ -152,7 +153,10 @@ describe('ApiDataSource', () => {
     await source.deletePlanItem(TRIP_ID, STOP_ID, PLAN_ITEM_ID);
     const segmentTaken: NewSegmentTakenInput = {
       segmentId: SEGMENT_ID,
-      actualArrival: { at: '2027-05-03T10:55:00Z', timeZone: 'Europe/Budapest' },
+      actualArrival: {
+        at: asInstant('2027-05-03T10:55:00Z'),
+        timeZone: asTimeZoneId('Europe/Budapest'),
+      },
     };
     const placeVisited: NewPlaceVisitedInput = {
       placeId: PLACE_ID,
@@ -160,7 +164,7 @@ describe('ApiDataSource', () => {
       note: 'Good',
     };
     const daySpend: NewDaySpendInput = {
-      date: '2027-05-03',
+      date: asLocalDate('2027-05-03'),
       stopId: STOP_ID,
       amount: { amountMinor: 1250, currency: 'EUR' },
     };
@@ -177,7 +181,7 @@ describe('ApiDataSource', () => {
     await source.updateCost(TRIP_ID, COST_ID, { status: 'booked', version: 1 });
     await source.setCostActual(COST_ID, { gbpMinor: 1000, version: 1 });
     await source.getFxRates();
-    await source.saveManualRate({ currency: 'RSD', rate: 140.72, date: '2027-05-01' });
+    await source.saveManualRate({ currency: 'RSD', rate: 140.72, date: asLocalDate('2027-05-01') });
 
     expect(fetchMock).toHaveBeenCalledTimes(47);
     const urls = calledUrls(fetchMock);
@@ -235,7 +239,7 @@ describe('ApiDataSource routing', () => {
     await source.searchJourneys({
       from: STOP_ID,
       to: LEG_ID,
-      departAfter: '2027-05-18T05:00:00Z',
+      departAfter: asInstant('2027-05-18T05:00:00Z'),
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
@@ -248,6 +252,7 @@ describe('ApiDataSource routing', () => {
     expect(urls[2]).toContain('/api/v1/routing/journeys?');
     expect(urls[2]).toContain('from=');
     expect(urls[2]).toContain('departAfter=2027-05-18T05%3A00%3A00Z');
+    expect(urls[2]).toContain('trainsOnly=true');
   });
 });
 

@@ -1,4 +1,4 @@
-import { zonedInstantFromLocal } from '@interrail/core';
+import { asLocalDate, asLocalTime, asTimeZoneId, zonedInstantFromLocal } from '@interrail/core';
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import { useDataSource } from '../data/context';
 import type {
@@ -152,6 +152,7 @@ export function LookupPanel({
   const [toStation, setToStation] = useState<RoutingStation | null>(null);
   const [date, setDate] = useState(fromStop.departureDate ?? '');
   const [time, setTime] = useState('07:00');
+  const [trainsOnly, setTrainsOnly] = useState(true);
   const [options, setOptions] = useState<JourneyOption[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -169,7 +170,11 @@ export function LookupPanel({
     }
     let departAfter: string;
     try {
-      departAfter = zonedInstantFromLocal(date, time, fromStop.timeZone).at;
+      departAfter = zonedInstantFromLocal(
+        asLocalDate(date),
+        asLocalTime(time),
+        asTimeZoneId(fromStop.timeZone),
+      ).at;
     } catch (parseError) {
       setError(parseError instanceof Error ? parseError.message : 'Invalid departure time');
       return;
@@ -180,6 +185,7 @@ export function LookupPanel({
         from: fromStation.id,
         to: toStation.id,
         departAfter,
+        trainsOnly,
       });
       setOptions(found);
     } catch (searchError) {
@@ -235,6 +241,16 @@ export function LookupPanel({
         <p>
           Departure time is local to {fromStop.city} ({fromStop.timeZone}).
         </p>
+        <label>
+          <input
+            type="checkbox"
+            checked={trainsOnly}
+            onChange={(event) => {
+              setTrainsOnly(event.target.checked);
+            }}
+          />
+          Trains only
+        </label>
         <button type="submit" disabled={loading}>
           {loading ? 'Searching...' : 'Search journeys'}
         </button>

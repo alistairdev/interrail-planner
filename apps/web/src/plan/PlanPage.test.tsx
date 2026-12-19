@@ -1,3 +1,10 @@
+import {
+  asInstant,
+  asLocalDate,
+  asLocalTime,
+  asTimeZoneId,
+  type TimeZoneId,
+} from '@interrail/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -55,8 +62,8 @@ type PlanStop = FullPlan['stops'][number];
 
 const AUDIT = {
   ownerId: 'owner-1',
-  createdAt: '2027-01-01T00:00:00Z',
-  updatedAt: '2027-01-01T00:00:00Z',
+  createdAt: asInstant('2027-01-01T00:00:00Z'),
+  updatedAt: asInstant('2027-01-01T00:00:00Z'),
   deletedAt: null,
   version: 1,
 };
@@ -71,7 +78,7 @@ const PLAN_PLACE = {
   country: 'AT',
   lat: 48.2,
   lon: 16.37,
-  timeZone: 'Europe/Vienna',
+  timeZone: asTimeZoneId('Europe/Vienna'),
   address: 'Teststrasse 1',
   priority: null,
   status: 'saved' as const,
@@ -108,10 +115,10 @@ function makePlan(): FullPlan {
     fromLon: null,
     toLat: null,
     toLon: null,
-    departsAt: '2027-05-03T06:00:00Z',
-    departsTz: 'Europe/Vienna',
-    arrivesAt: '2027-05-03T08:30:00Z',
-    arrivesTz: 'Europe/Budapest',
+    departsAt: asInstant('2027-05-03T06:00:00Z'),
+    departsTz: asTimeZoneId('Europe/Vienna'),
+    arrivesAt: asInstant('2027-05-03T08:30:00Z'),
+    arrivesTz: asTimeZoneId('Europe/Budapest'),
     usesPass: true,
     isNight: false,
     geometry: null,
@@ -123,8 +130,8 @@ function makePlan(): FullPlan {
         segmentId: 'seg-day',
         required: 'yes',
         booked: false,
-        bookByDate: '2027-04-20',
-        opensDate: '2027-03-01',
+        bookByDate: asLocalDate('2027-04-20'),
+        opensDate: asLocalDate('2027-03-01'),
         reference: 'REF1',
         coach: '12',
         seat: '34',
@@ -145,10 +152,10 @@ function makePlan(): FullPlan {
     fromLon: null,
     toLat: null,
     toLon: null,
-    departsAt: '2027-05-05T21:00:00Z',
-    departsTz: 'Europe/Budapest',
-    arrivesAt: '2027-05-06T05:30:00Z',
-    arrivesTz: 'Europe/Belgrade',
+    departsAt: asInstant('2027-05-05T21:00:00Z'),
+    departsTz: asTimeZoneId('Europe/Budapest'),
+    arrivesAt: asInstant('2027-05-06T05:30:00Z'),
+    arrivesTz: asTimeZoneId('Europe/Belgrade'),
     usesPass: true,
     isNight: true,
     geometry: null,
@@ -190,14 +197,14 @@ function makePlan(): FullPlan {
     country: 'AT',
     lat: 48.2,
     lon: 16.37,
-    timeZone: 'Europe/Vienna',
+    timeZone: asTimeZoneId('Europe/Vienna'),
     nights: 2,
     fixedArrivalDate: null,
     fixedDepartureDate: null,
     budgetOverride: null,
     notes: null,
-    arrivalDate: '2027-05-01',
-    departureDate: '2027-05-03',
+    arrivalDate: asLocalDate('2027-05-01'),
+    departureDate: asLocalDate('2027-05-03'),
   };
   const stopBudapest: PlanStop = {
     ...AUDIT,
@@ -208,14 +215,14 @@ function makePlan(): FullPlan {
     country: 'HU',
     lat: 47.5,
     lon: 19.04,
-    timeZone: 'Europe/Budapest',
+    timeZone: asTimeZoneId('Europe/Budapest'),
     nights: 3,
     fixedArrivalDate: null,
     fixedDepartureDate: null,
     budgetOverride: null,
     notes: null,
-    arrivalDate: '2027-05-03',
-    departureDate: '2027-05-06',
+    arrivalDate: asLocalDate('2027-05-03'),
+    departureDate: asLocalDate('2027-05-06'),
   };
   const stopBelgrade: PlanStop = {
     ...AUDIT,
@@ -226,21 +233,21 @@ function makePlan(): FullPlan {
     country: 'RS',
     lat: 44.79,
     lon: 20.45,
-    timeZone: 'Europe/Belgrade',
+    timeZone: asTimeZoneId('Europe/Belgrade'),
     nights: 2,
     fixedArrivalDate: null,
     fixedDepartureDate: null,
     budgetOverride: null,
     notes: null,
-    arrivalDate: '2027-05-06',
-    departureDate: '2027-05-08',
+    arrivalDate: asLocalDate('2027-05-06'),
+    departureDate: asLocalDate('2027-05-08'),
   };
   return {
     trip: {
       ...AUDIT,
       id: 'trip-1',
       name: 'Fixture trip',
-      startDate: '2027-05-01',
+      startDate: asLocalDate('2027-05-01'),
       baseCurrency: 'GBP',
       budgetTotalMinor: 150000,
       homeCountry: 'GB',
@@ -253,7 +260,7 @@ function makePlan(): FullPlan {
       class: 1,
       travelDays: 7,
       validity: 'P1M',
-      startDate: '2027-05-01',
+      startDate: asLocalDate('2027-05-01'),
       notes: null,
     },
     stops: [stopVienna, stopBudapest, stopBelgrade],
@@ -264,11 +271,11 @@ function makePlan(): FullPlan {
         id: 'stay-vienna',
         stopId: 'stop-vienna',
         placeId: 'place-stay-vienna',
-        checkInDate: '2027-05-01',
-        checkOutDate: '2027-05-03',
-        checkInTime: '15:00',
-        freeCancelUntil: '2027-05-20T12:00:00Z',
-        freeCancelUntilTz: 'Europe/Vienna',
+        checkInDate: asLocalDate('2027-05-01'),
+        checkOutDate: asLocalDate('2027-05-03'),
+        checkInTime: asLocalTime('15:00'),
+        freeCancelUntil: asInstant('2027-05-20T12:00:00Z'),
+        freeCancelUntilTz: asTimeZoneId('Europe/Vienna'),
         reference: 'ORIGINAL',
         ticketFileId: null,
         status: 'booked',
@@ -281,9 +288,9 @@ function makePlan(): FullPlan {
         id: 'item-museum',
         stopId: 'stop-vienna',
         placeId: 'place-museum',
-        date: '2027-05-02',
+        date: asLocalDate('2027-05-02'),
         slot: 'morning',
-        fixedTime: '10:00',
+        fixedTime: asLocalTime('10:00'),
         booked: false,
         place: ATTRACTION_PLACE,
       },
@@ -304,13 +311,13 @@ function makePlan(): FullPlan {
     },
     passUsage: {
       travelDays: [
-        { date: '2027-05-03', segmentIds: ['seg-day'] },
-        { date: '2027-05-05', segmentIds: ['seg-night'] },
+        { date: asLocalDate('2027-05-03'), segmentIds: ['seg-day'] },
+        { date: asLocalDate('2027-05-05'), segmentIds: ['seg-night'] },
       ],
       estimatedDays: 1,
       daysUsed: 3,
       daysAllowed: 7,
-      window: { start: '2027-05-01', end: '2027-05-31' },
+      window: { start: asLocalDate('2027-05-01'), end: asLocalDate('2027-05-31') },
       warnings: [
         {
           code: 'estimate',
@@ -319,9 +326,9 @@ function makePlan(): FullPlan {
         },
       ],
     },
-    suggestedPassStartDate: '2027-05-03',
-    today: '2027-05-02',
-    now: '2027-05-02T10:00:00Z',
+    suggestedPassStartDate: asLocalDate('2027-05-03'),
+    today: asLocalDate('2027-05-02'),
+    now: asInstant('2027-05-02T10:00:00Z'),
   };
 }
 
@@ -330,7 +337,10 @@ const LOCKED_EFFECTS = {
   checks: { added: [{ message: 'Vienna: no booked stay for 2027-05-02' }], resolved: [] },
   lostFreeCancellation: {
     stayId: 'stay-vienna',
-    freeCancelUntil: { at: '2027-05-20T12:00:00Z', timeZone: 'Europe/Vienna' },
+    freeCancelUntil: {
+      at: asInstant('2027-05-20T12:00:00Z'),
+      timeZone: asTimeZoneId('Europe/Vienna'),
+    },
   },
 };
 
@@ -348,8 +358,8 @@ function makeActual(id: string, type: ActualRecord['type'], linkedId: string): A
     tripId: 'trip-1',
     type,
     linkedId,
-    happenedAt: '2027-05-03T08:00:00Z',
-    happenedAtTz: 'Europe/Vienna',
+    happenedAt: asInstant('2027-05-03T08:00:00Z'),
+    happenedAtTz: asTimeZoneId('Europe/Vienna'),
     actualArrivalAt: null,
     actualArrivalAtTz: null,
     rating: null,
@@ -510,20 +520,20 @@ class PlanFakeDataSource implements DataSource {
       input.segmentId,
     );
     if (input.happenedAt !== undefined) {
-      actual.happenedAt = input.happenedAt.at;
-      actual.happenedAtTz = input.happenedAt.timeZone;
+      actual.happenedAt = asInstant(input.happenedAt.at);
+      actual.happenedAtTz = asTimeZoneId(input.happenedAt.timeZone);
     }
     if (input.actualArrival !== undefined) {
-      actual.actualArrivalAt = input.actualArrival.at;
-      actual.actualArrivalAtTz = input.actualArrival.timeZone;
+      actual.actualArrivalAt = asInstant(input.actualArrival.at);
+      actual.actualArrivalAtTz = asTimeZoneId(input.actualArrival.timeZone);
     }
     if (input.differentTrain !== undefined) {
       actual.differentOperator = input.differentTrain.operator ?? null;
       actual.differentServiceName = input.differentTrain.serviceName ?? null;
-      actual.differentDepartsAt = input.differentTrain.departs.at;
-      actual.differentDepartsTz = input.differentTrain.departs.timeZone;
-      actual.differentArrivesAt = input.differentTrain.arrives.at;
-      actual.differentArrivesTz = input.differentTrain.arrives.timeZone;
+      actual.differentDepartsAt = asInstant(input.differentTrain.departs.at);
+      actual.differentDepartsTz = asTimeZoneId(input.differentTrain.departs.timeZone);
+      actual.differentArrivesAt = asInstant(input.differentTrain.arrives.at);
+      actual.differentArrivesTz = asTimeZoneId(input.differentTrain.arrives.timeZone);
     }
     this.plan.actuals.push(actual);
     return Promise.resolve(actual);
@@ -572,7 +582,7 @@ class PlanFakeDataSource implements DataSource {
 
   saveManualRate(input: NewManualRateInput): Promise<FxRate> {
     return Promise.resolve({
-      date: input.date,
+      date: asLocalDate(input.date),
       base: 'GBP',
       currency: input.currency,
       rate: String(input.rate),
@@ -590,7 +600,10 @@ class PlanFakeDataSource implements DataSource {
       class: 1,
       travelDays: 7,
       validity: 'P1M',
-      startDate: input.startDate ?? null,
+      startDate:
+        input.startDate === null || input.startDate === undefined
+          ? null
+          : asLocalDate(input.startDate),
       notes: null,
     };
     return Promise.resolve(created);
@@ -903,7 +916,7 @@ describe('today page', () => {
     expect(within(next).getByText(/in 1h/)).toBeTruthy();
   });
 
-  it("shows tonight's stay with address, check-in, reference, directions and ticket file", async () => {
+  it("shows tonight's stay details and ticket file", async () => {
     const dataSource = new PlanFakeDataSource();
     const stayPlace = {
       ...PLAN_PLACE,
@@ -919,9 +932,9 @@ describe('today page', () => {
       id: 'stay-budapest',
       stopId: 'stop-budapest',
       placeId: stayPlace.id,
-      checkInDate: '2027-05-03',
-      checkOutDate: '2027-05-06',
-      checkInTime: '15:00',
+      checkInDate: asLocalDate('2027-05-03'),
+      checkOutDate: asLocalDate('2027-05-06'),
+      checkInTime: asLocalTime('15:00'),
       freeCancelUntil: null,
       freeCancelUntilTz: null,
       reference: 'BOOK1',
@@ -953,7 +966,7 @@ describe('today page', () => {
     ).toBeTruthy();
     expect(within(timeline).getByText(/Continuing/)).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: '2027-05-06' }));
+    await user.click(screen.getByRole('button', { name: asLocalDate('2027-05-06') }));
     await waitFor(() => {
       const arrived = screen.getByRole('region', { name: 'Timeline' });
       expect(within(arrived).getByText(/Arriving/)).toBeTruthy();
@@ -961,15 +974,17 @@ describe('today page', () => {
     });
     const chips = screen.getByRole('navigation', { name: 'Trip days' });
     expect(
-      within(chips).getByRole('button', { name: '2027-05-06' }).getAttribute('aria-pressed'),
+      within(chips)
+        .getByRole('button', { name: asLocalDate('2027-05-06') })
+        .getAttribute('aria-pressed'),
     ).toBe('true');
   });
 
-  it('uses plan.now and the current stop time zone, and shows a fixed-time plan item next', async () => {
+  it('uses plan.now and shows the next fixed-time plan item', async () => {
     const dataSource = new PlanFakeDataSource();
-    dataSource.plan.now = '2027-05-01T10:00:00Z';
+    dataSource.plan.now = asInstant('2027-05-01T10:00:00Z');
     renderToday(dataSource);
-    expect(await screen.findByText('2027-05-01')).toBeTruthy();
+    expect(await screen.findByText(asLocalDate('2027-05-01'))).toBeTruthy();
     const next = await screen.findByRole('region', { name: 'Next item' });
     expect(within(next).getByText('Plan item: Test Museum')).toBeTruthy();
     expect(within(next).getByText(/in 22h/)).toBeTruthy();
@@ -979,7 +994,7 @@ describe('today page', () => {
 
   it('shows plan items on the timeline and handles missing places and empty trips', async () => {
     const dataSource = new PlanFakeDataSource();
-    dataSource.plan.now = '2027-05-02T07:00:00Z';
+    dataSource.plan.now = asInstant('2027-05-02T07:00:00Z');
     renderToday(dataSource);
     const timeline = await screen.findByRole('region', { name: 'Timeline' });
     expect(within(timeline).getByText('Test Museum')).toBeTruthy();
@@ -1000,7 +1015,7 @@ describe('today page', () => {
     expect(screen.queryByRole('region', { name: /Also in/ })).toBeNull();
   });
 
-  it('filters already planned places, hides non-saved places and falls back to a departure-day stop', async () => {
+  it('filters places and falls back to a departure-day stop', async () => {
     const dataSource = new PlanFakeDataSource();
     dataSource.places.push(
       {
@@ -1064,15 +1079,15 @@ describe('today page', () => {
     dataSource.plan.actuals = [
       {
         ...makeActual('actual-seg-day', 'segment_taken', 'seg-day'),
-        happenedAt: '2027-05-03T06:00:00Z',
-        happenedAtTz: 'Europe/Vienna',
-        actualArrivalAt: '2027-05-03T08:55:00Z',
-        actualArrivalAtTz: 'Europe/Budapest',
+        happenedAt: asInstant('2027-05-03T06:00:00Z'),
+        happenedAtTz: asTimeZoneId('Europe/Vienna'),
+        actualArrivalAt: asInstant('2027-05-03T08:55:00Z'),
+        actualArrivalAtTz: asTimeZoneId('Europe/Budapest'),
       },
       {
         ...makeActual('actual-spend', 'day_spend', 'cost-spent'),
-        happenedAt: '2027-05-03T10:00:00Z',
-        happenedAtTz: 'Europe/Vienna',
+        happenedAt: asInstant('2027-05-03T10:00:00Z'),
+        happenedAtTz: asTimeZoneId('Europe/Vienna'),
       },
     ];
     dataSource.plan.costs = [
@@ -1088,7 +1103,7 @@ describe('today page', () => {
         currency: 'EUR',
         gbpMinor: 2100,
         rate: '1.1905',
-        rateDate: '2027-05-03',
+        rateDate: asLocalDate('2027-05-03'),
         rateSource: 'manual',
         status: 'spent',
       },
@@ -1104,7 +1119,7 @@ describe('today page', () => {
         currency: 'EUR',
         gbpMinor: 900,
         rate: '1.1111',
-        rateDate: '2027-05-03',
+        rateDate: asLocalDate('2027-05-03'),
         rateSource: 'manual',
         status: 'planned',
       },
@@ -1119,10 +1134,10 @@ describe('today page', () => {
     delayed.plan.actuals = [
       {
         ...makeActual('actual-seg-day', 'segment_taken', 'seg-day'),
-        happenedAt: '2027-05-03T06:00:00Z',
-        happenedAtTz: 'Europe/Vienna',
-        actualArrivalAt: '2027-05-03T08:55:00Z',
-        actualArrivalAtTz: 'Europe/Budapest',
+        happenedAt: asInstant('2027-05-03T06:00:00Z'),
+        happenedAtTz: asTimeZoneId('Europe/Vienna'),
+        actualArrivalAt: asInstant('2027-05-03T08:55:00Z'),
+        actualArrivalAtTz: asTimeZoneId('Europe/Budapest'),
       },
     ];
     renderToday(delayed, '?date=2027-05-03&now=2027-05-03T12:00:00Z');
@@ -1131,32 +1146,32 @@ describe('today page', () => {
     expect(within(delayedRegion).getByText('Actual spend: £0.00')).toBeTruthy();
   });
 
-  it('shows different trains, early or on-time arrivals, visits and stay spend in plan vs actual', async () => {
+  it('shows different trains, delays, visits and stay spend', async () => {
     const dataSource = new PlanFakeDataSource();
     dataSource.plan.actuals = [
       {
         ...makeActual('actual-seg-day', 'segment_taken', 'seg-day'),
         differentOperator: 'Other Rail',
         differentServiceName: 'OR 9',
-        differentDepartsAt: '2027-05-03T06:05:00Z',
-        differentDepartsTz: 'Europe/Vienna',
-        differentArrivesAt: '2027-05-03T08:20:00Z',
-        differentArrivesTz: 'Europe/Budapest',
-        actualArrivalAt: '2027-05-03T08:20:00Z',
-        actualArrivalAtTz: 'Europe/Budapest',
+        differentDepartsAt: asInstant('2027-05-03T06:05:00Z'),
+        differentDepartsTz: asTimeZoneId('Europe/Vienna'),
+        differentArrivesAt: asInstant('2027-05-03T08:20:00Z'),
+        differentArrivesTz: asTimeZoneId('Europe/Budapest'),
+        actualArrivalAt: asInstant('2027-05-03T08:20:00Z'),
+        actualArrivalAtTz: asTimeZoneId('Europe/Budapest'),
       },
       {
         ...makeActual('actual-place', 'place_visited', 'place-museum'),
-        happenedAt: '2027-05-02T10:00:00Z',
-        happenedAtTz: 'Europe/Vienna',
+        happenedAt: asInstant('2027-05-02T10:00:00Z'),
+        happenedAtTz: asTimeZoneId('Europe/Vienna'),
         rating: 5,
         note: 'Loved it',
         photoFileId: 'file-photo',
       },
       {
         ...makeActual('actual-unknown-place', 'place_visited', 'place-missing'),
-        happenedAt: '2027-05-02T11:00:00Z',
-        happenedAtTz: 'Europe/Vienna',
+        happenedAt: asInstant('2027-05-02T11:00:00Z'),
+        happenedAtTz: asTimeZoneId('Europe/Vienna'),
       },
     ];
     dataSource.plan.costs = [
@@ -1172,7 +1187,7 @@ describe('today page', () => {
         currency: 'EUR',
         gbpMinor: 4200,
         rate: '1.1905',
-        rateDate: '2027-05-01',
+        rateDate: asLocalDate('2027-05-01'),
         rateSource: 'manual',
         status: 'booked',
       },
@@ -1188,8 +1203,8 @@ describe('today page', () => {
     onTime.plan.actuals = [
       {
         ...makeActual('actual-seg-day', 'segment_taken', 'seg-day'),
-        actualArrivalAt: '2027-05-03T08:30:00Z',
-        actualArrivalAtTz: 'Europe/Budapest',
+        actualArrivalAt: asInstant('2027-05-03T08:30:00Z'),
+        actualArrivalAtTz: asTimeZoneId('Europe/Budapest'),
       },
     ];
     renderToday(onTime, '?date=2027-05-03&now=2027-05-03T12:00:00Z');
@@ -1201,16 +1216,16 @@ describe('today page', () => {
     visitDay.plan.actuals = [
       {
         ...makeActual('actual-place', 'place_visited', 'place-museum'),
-        happenedAt: '2027-05-02T10:00:00Z',
-        happenedAtTz: 'Europe/Vienna',
+        happenedAt: asInstant('2027-05-02T10:00:00Z'),
+        happenedAtTz: asTimeZoneId('Europe/Vienna'),
         rating: 5,
         note: 'Loved it',
         photoFileId: 'file-photo',
       },
       {
         ...makeActual('actual-unknown', 'place_visited', 'place-missing'),
-        happenedAt: '2027-05-02T11:00:00Z',
-        happenedAtTz: 'Europe/Vienna',
+        happenedAt: asInstant('2027-05-02T11:00:00Z'),
+        happenedAtTz: asTimeZoneId('Europe/Vienna'),
       },
     ];
     visitDay.plan.costs = [
@@ -1226,7 +1241,7 @@ describe('today page', () => {
         currency: 'EUR',
         gbpMinor: 900,
         rate: '1.1111',
-        rateDate: '2027-05-02',
+        rateDate: asLocalDate('2027-05-02'),
         rateSource: 'manual',
         status: 'planned',
       },
@@ -1291,7 +1306,7 @@ describe('today page', () => {
     dataSource.saveManualRate = (input) => {
       savedRates.push(input);
       return Promise.resolve({
-        date: input.date,
+        date: asLocalDate(input.date),
         base: 'GBP',
         currency: input.currency,
         rate: String(input.rate),
@@ -1309,13 +1324,13 @@ describe('today page', () => {
     await user.click(within(rateForm).getByRole('button', { name: 'Save rate and day spend' }));
     expect(within(rateForm).getByRole('alert').textContent).toBe('Choose a rate date');
     fireEvent.change(within(rateForm).getByLabelText('Rate date'), {
-      target: { value: '2027-05-03' },
+      target: { value: asLocalDate('2027-05-03') },
     });
     await user.click(within(rateForm).getByRole('button', { name: 'Save rate and day spend' }));
     await waitFor(() => {
       expect(dataSource.createDaySpendCalls).toHaveLength(1);
     });
-    expect(savedRates).toEqual([{ currency: 'HUF', rate: 380, date: '2027-05-03' }]);
+    expect(savedRates).toEqual([{ currency: 'HUF', rate: 380, date: asLocalDate('2027-05-03') }]);
 
     const { visitSource, visitForm } = await openMuseumVisitForm(user, false);
     visitSource.uploadFile = () => Promise.reject(new Error('Upload failed'));
@@ -1332,7 +1347,7 @@ describe('today page', () => {
     });
   });
 
-  it('records a taken segment, actual arrival, visited place and day spend through the data source', async () => {
+  it('records a segment, arrival, visit and day spend', async () => {
     const { user, dataSource, timeline } = await setupTodayWithTimeline();
     await user.click(within(timeline).getByRole('button', { name: 'Taken' }));
     await waitFor(() => {
@@ -1353,25 +1368,25 @@ describe('today page', () => {
     expect(dataSource.createSegmentTakenCalls[1]?.input.differentTrain).toMatchObject({
       operator: 'Other Rail',
       serviceName: 'OR 9',
-      departs: { at: '2027-05-03T06:00:00Z', timeZone: 'Europe/Vienna' },
-      arrives: { at: '2027-05-03T08:30:00Z', timeZone: 'Europe/Budapest' },
+      departs: { at: asInstant('2027-05-03T06:00:00Z'), timeZone: asTimeZoneId('Europe/Vienna') },
+      arrives: { at: asInstant('2027-05-03T08:30:00Z'), timeZone: asTimeZoneId('Europe/Budapest') },
     });
 
     await user.click(within(timeline).getByRole('button', { name: 'Arrived at…' }));
     const arrived = within(timeline).getByRole('form', { name: 'Actual arrival' });
     fireEvent.change(within(arrived).getByLabelText('Arrival date'), {
-      target: { value: '2027-05-03' },
+      target: { value: asLocalDate('2027-05-03') },
     });
     fireEvent.change(within(arrived).getByLabelText('Arrival time'), {
-      target: { value: '10:55' },
+      target: { value: asLocalTime('10:55') },
     });
     await user.click(within(arrived).getByRole('button', { name: 'Save arrival' }));
     await waitFor(() => {
       expect(dataSource.createSegmentTakenCalls).toHaveLength(3);
     });
     expect(dataSource.createSegmentTakenCalls[2]?.input.actualArrival).toEqual({
-      at: '2027-05-03T08:55:00Z',
-      timeZone: 'Europe/Budapest',
+      at: asInstant('2027-05-03T08:55:00Z'),
+      timeZone: asTimeZoneId('Europe/Budapest'),
     });
 
     const spendForm = screen.getByRole('form', { name: 'Day spend for 2027-05-03' });
@@ -1383,7 +1398,7 @@ describe('today page', () => {
     expect(dataSource.createDaySpendCalls[0]).toEqual({
       tripId: 'trip-1',
       input: {
-        date: '2027-05-03',
+        date: asLocalDate('2027-05-03'),
         stopId: 'stop-budapest',
         amount: { amountMinor: 1250, currency: 'HUF' },
       },
@@ -1405,7 +1420,10 @@ describe('today page', () => {
     });
     expect(visitSource.createPlaceVisitedCalls[0]?.input).toMatchObject({
       placeId: 'place-museum',
-      happenedAt: { at: '2027-05-02T10:00:00Z', timeZone: 'Europe/Vienna' },
+      happenedAt: {
+        at: asInstant('2027-05-02T10:00:00Z'),
+        timeZone: asTimeZoneId('Europe/Vienna'),
+      },
       rating: 4,
       note: 'Great collection',
       photoFileId: 'file-1',
@@ -1433,7 +1451,7 @@ describe('plan screen', () => {
     await user.click(within(passRegion).getByRole('button', { name: 'Use suggested date' }));
     await waitFor(() => {
       expect(dataSource.updatePassCalls).toEqual([
-        { tripId: 'trip-1', input: { startDate: '2027-05-03', version: 1 } },
+        { tripId: 'trip-1', input: { startDate: asLocalDate('2027-05-03'), version: 1 } },
       ]);
     });
   });
@@ -1457,7 +1475,7 @@ describe('plan screen', () => {
     });
   });
 
-  it('converts a segment entered with Budapest local times into UTC instants and zones', async () => {
+  it('converts Budapest local segment times to UTC', async () => {
     const user = userEvent.setup();
     const dataSource = new PlanFakeDataSource();
     renderPlan(dataSource);
@@ -1467,16 +1485,16 @@ describe('plan screen', () => {
     await user.type(within(form).getByLabelText('From station'), 'Budapest-Keleti');
     await user.type(within(form).getByLabelText('To station'), 'Beograd Centar');
     fireEvent.change(within(form).getByLabelText('Departure date'), {
-      target: { value: '2027-05-06' },
+      target: { value: asLocalDate('2027-05-06') },
     });
     fireEvent.change(within(form).getByLabelText('Departure time'), {
-      target: { value: '23:00' },
+      target: { value: asLocalTime('23:00') },
     });
     fireEvent.change(within(form).getByLabelText('Arrival date'), {
-      target: { value: '2027-05-07' },
+      target: { value: asLocalDate('2027-05-07') },
     });
     fireEvent.change(within(form).getByLabelText('Arrival time'), {
-      target: { value: '07:00' },
+      target: { value: asLocalTime('07:00') },
     });
     await user.type(within(form).getByLabelText('Operator'), 'Test Rail');
     await user.type(within(form).getByLabelText('Service'), 'TR 300');
@@ -1493,10 +1511,10 @@ describe('plan screen', () => {
       input: {
         fromStation: 'Budapest-Keleti',
         toStation: 'Beograd Centar',
-        departsAt: '2027-05-06T21:00:00Z',
-        departsTz: 'Europe/Budapest',
-        arrivesAt: '2027-05-07T05:00:00Z',
-        arrivesTz: 'Europe/Belgrade',
+        departsAt: asInstant('2027-05-06T21:00:00Z'),
+        departsTz: asTimeZoneId('Europe/Budapest'),
+        arrivesAt: asInstant('2027-05-07T05:00:00Z'),
+        arrivesTz: asTimeZoneId('Europe/Belgrade'),
         usesPass: true,
         isNight: false,
       },
@@ -1604,18 +1622,22 @@ describe('plan screen', () => {
     const itemsRegion = await screen.findByRole('region', { name: 'Plan items for Vienna' });
     await user.click(within(itemsRegion).getByRole('button', { name: 'Add plan item' }));
     const form = within(itemsRegion).getByRole('form', { name: 'Add plan item' });
-    fireEvent.change(within(form).getByLabelText('Date'), { target: { value: '2027-05-02' } });
+    fireEvent.change(within(form).getByLabelText('Date'), {
+      target: { value: asLocalDate('2027-05-02') },
+    });
     await user.selectOptions(within(form).getByLabelText('Slot'), 'evening');
-    fireEvent.change(within(form).getByLabelText('Fixed time'), { target: { value: '19:30' } });
+    fireEvent.change(within(form).getByLabelText('Fixed time'), {
+      target: { value: asLocalTime('19:30') },
+    });
     await user.click(within(form).getByRole('button', { name: 'Save plan item' }));
     await waitFor(() => {
       expect(dataSource.createPlanItemCalls).toHaveLength(1);
     });
     expect(dataSource.createPlanItemCalls[0]?.input).toMatchObject({
       placeId: 'place-stay-vienna',
-      date: '2027-05-02',
+      date: asLocalDate('2027-05-02'),
       slot: 'evening',
-      fixedTime: '19:30',
+      fixedTime: asLocalTime('19:30'),
     });
   });
 
@@ -1633,11 +1655,11 @@ describe('plan screen', () => {
     fireEvent.change(startInput, { target: { value: '' } });
     await user.click(within(passRegion).getByRole('button', { name: 'Set pass start date' }));
     expect(within(passRegion).getByRole('alert').textContent).toBe('Choose a pass start date');
-    fireEvent.change(startInput, { target: { value: '2027-05-02' } });
+    fireEvent.change(startInput, { target: { value: asLocalDate('2027-05-02') } });
     await user.click(within(passRegion).getByRole('button', { name: 'Set pass start date' }));
     await waitFor(() => {
       expect(dataSource.updatePassCalls).toEqual([
-        { tripId: 'trip-1', input: { startDate: '2027-05-02', version: 1 } },
+        { tripId: 'trip-1', input: { startDate: asLocalDate('2027-05-02'), version: 1 } },
       ]);
     });
   });
@@ -1689,8 +1711,8 @@ describe('plan screen', () => {
 
   it('formats optional zoned instants and trims optional text', () => {
     expect(formatZonedInstant(null)).toBe('');
-    expect(formatZonedAt(null, 'Europe/Vienna')).toBe('');
-    expect(formatZonedAt('2027-05-01T10:00:00Z', null)).toBe('');
+    expect(formatZonedAt(null, asTimeZoneId('Europe/Vienna'))).toBe('');
+    expect(formatZonedAt(asInstant('2027-05-01T10:00:00Z'), null)).toBe('');
     expect(textOrNull('   ')).toBeNull();
     expect(textOrNull('  value  ')).toBe('value');
   });
@@ -1720,7 +1742,7 @@ describe('plan screen', () => {
     await user.type(within(addForm).getByLabelText('From station'), 'A');
     await user.type(within(addForm).getByLabelText('To station'), 'B');
     fireEvent.change(within(addForm).getByLabelText('Departure date'), {
-      target: { value: '2027-05-03' },
+      target: { value: asLocalDate('2027-05-03') },
     });
     await user.click(within(addForm).getByRole('button', { name: 'Save segment' }));
     expect(within(addForm).getByRole('alert').textContent).toBe(
@@ -1770,7 +1792,7 @@ describe('plan screen', () => {
     await user.selectOptions(within(addReservation).getByLabelText('Required'), 'yes');
     await user.click(within(addReservation).getByRole('checkbox', { name: 'Booked' }));
     fireEvent.change(within(addReservation).getByLabelText('Book-by date'), {
-      target: { value: '2027-04-15' },
+      target: { value: asLocalDate('2027-04-15') },
     });
     await user.type(within(addReservation).getByLabelText('Reference'), 'NIGHT99');
     await user.click(within(addReservation).getByRole('button', { name: 'Save reservation' }));
@@ -1781,7 +1803,7 @@ describe('plan screen', () => {
         input: {
           required: 'yes',
           booked: true,
-          bookByDate: '2027-04-15',
+          bookByDate: asLocalDate('2027-04-15'),
           reference: 'NIGHT99',
         },
       });
@@ -1857,10 +1879,10 @@ describe('plan screen', () => {
       'Check-in and check-out dates are required',
     );
     fireEvent.change(within(form).getByLabelText('Check-out date'), {
-      target: { value: '2027-05-03' },
+      target: { value: asLocalDate('2027-05-03') },
     });
     fireEvent.change(within(form).getByLabelText('Free cancellation date'), {
-      target: { value: '2027-05-20' },
+      target: { value: asLocalDate('2027-05-20') },
     });
     await user.click(within(form).getByRole('button', { name: 'Save stay' }));
     expect(within(form).getByRole('alert').textContent).toBe(
@@ -1870,7 +1892,7 @@ describe('plan screen', () => {
       target: { value: '' },
     });
     fireEvent.change(within(form).getByLabelText('Check-in time'), {
-      target: { value: '15:00' },
+      target: { value: asLocalTime('15:00') },
     });
     await user.type(within(form).getByLabelText('Reference'), 'HOTEL1');
     await user.selectOptions(within(form).getByLabelText('Status'), 'booked');
@@ -1882,9 +1904,9 @@ describe('plan screen', () => {
       stopId: 'stop-vienna',
       input: {
         placeId: 'place-stay-vienna',
-        checkInDate: '2027-05-01',
-        checkOutDate: '2027-05-03',
-        checkInTime: '15:00',
+        checkInDate: asLocalDate('2027-05-01'),
+        checkOutDate: asLocalDate('2027-05-03'),
+        checkInTime: asLocalTime('15:00'),
         freeCancelUntil: null,
         freeCancelUntilTz: null,
         reference: 'HOTEL1',
@@ -1895,10 +1917,10 @@ describe('plan screen', () => {
     await user.click(within(staysRegion).getByRole('button', { name: 'Add stay' }));
     form = within(staysRegion).getByRole('form', { name: 'Add stay' });
     fireEvent.change(within(form).getByLabelText('Free cancellation date'), {
-      target: { value: '2027-05-20' },
+      target: { value: asLocalDate('2027-05-20') },
     });
     fireEvent.change(within(form).getByLabelText('Free cancellation time'), {
-      target: { value: '14:00' },
+      target: { value: asLocalTime('14:00') },
     });
     await user.type(within(form).getByLabelText('Reference'), 'HOTEL2');
     await user.click(within(form).getByRole('button', { name: 'Save stay' }));
@@ -1907,8 +1929,8 @@ describe('plan screen', () => {
     });
     expect(dataSource.createStayCalls[1]).toMatchObject({
       input: {
-        freeCancelUntil: '2027-05-20T12:00:00Z',
-        freeCancelUntilTz: 'Europe/Vienna',
+        freeCancelUntil: asInstant('2027-05-20T12:00:00Z'),
+        freeCancelUntilTz: asTimeZoneId('Europe/Vienna'),
         reference: 'HOTEL2',
       },
     });
@@ -2018,7 +2040,7 @@ describe('plan screen', () => {
     expect(within(stopItem).getByRole('alert').textContent).toBe('Nights must be a whole number');
     fireEvent.change(nights, { target: { value: '3' } });
     fireEvent.change(within(stopItem).getByLabelText('Fixed arrival date for Vienna'), {
-      target: { value: '2027-05-02' },
+      target: { value: asLocalDate('2027-05-02') },
     });
     await user.click(within(stopItem).getByRole('button', { name: 'Save stop' }));
     await waitFor(() => {
@@ -2026,7 +2048,7 @@ describe('plan screen', () => {
         stopId: 'stop-vienna',
         input: {
           nights: 3,
-          fixedArrivalDate: '2027-05-02',
+          fixedArrivalDate: asLocalDate('2027-05-02'),
           fixedDepartureDate: null,
           version: 1,
         },
@@ -2081,7 +2103,7 @@ describe('plan screen', () => {
 });
 
 describe('plan screen train lookup', () => {
-  function station(id: string, name: string, lat: number, lon: number, timeZone: string) {
+  function station(id: string, name: string, lat: number, lon: number, timeZone: TimeZoneId) {
     return { id, name, lat, lon, timeZone };
   }
 
@@ -2092,6 +2114,53 @@ describe('plan screen train lookup', () => {
     return { id, ...overrides };
   }
 
+  async function openJourneyLookup(dataSource: PlanFakeDataSource) {
+    const user = userEvent.setup();
+    dataSource.routingStatus = {
+      enabled: true,
+      attribution: { text: 'Test timetable data', url: 'https://example.test/sources' },
+    };
+    dataSource.stationResults = {
+      Budapest: [
+        station(
+          'hu-keleti',
+          'Budapest-Keleti',
+          47.50042,
+          19.084618,
+          asTimeZoneId('Europe/Budapest'),
+        ),
+      ],
+      Belgrade: [
+        station('rs-beograd', 'Beograd Centar', 44.795, 20.458, asTimeZoneId('Europe/Belgrade')),
+      ],
+    };
+    renderPlan(dataSource);
+    const leg = await screen.findByRole('region', { name: 'Leg Budapest to Belgrade' });
+    await user.click(await within(leg).findByRole('button', { name: 'Look up' }));
+    const panel = within(leg).getByRole('region', { name: 'Look up train' });
+    await waitFor(() => {
+      expect(within(panel).getByLabelText<HTMLInputElement>('From station').value).toBe(
+        'Budapest-Keleti',
+      );
+      expect(within(panel).getByLabelText<HTMLInputElement>('To station').value).toBe(
+        'Beograd Centar',
+      );
+    });
+    return { user, leg, panel };
+  }
+
+  async function runJourneySearch(
+    user: ReturnType<typeof userEvent.setup>,
+    panel: HTMLElement,
+    dataSource: PlanFakeDataSource,
+    expected: SearchJourneysInput,
+  ) {
+    await user.click(within(panel).getByRole('button', { name: 'Search journeys' }));
+    await waitFor(() => {
+      expect(dataSource.searchJourneysCalls).toEqual([expected]);
+    });
+  }
+
   it('hides the Look up button when routing is off', async () => {
     const dataSource = new PlanFakeDataSource();
     renderPlan(dataSource);
@@ -2099,25 +2168,22 @@ describe('plan screen train lookup', () => {
     expect(within(leg).queryByRole('button', { name: 'Look up' })).toBeNull();
   });
 
-  it('searches stations and journeys, ranks options and saves a looked-up night train', async () => {
-    const user = userEvent.setup();
+  it('searches stations, ranks options and saves a night train', async () => {
     const dataSource = new PlanFakeDataSource();
-    dataSource.routingStatus = {
-      enabled: true,
-      attribution: { text: 'Test timetable data', url: 'https://example.test/sources' },
-    };
     const budapest = station(
       'hu-keleti',
       'Budapest-Keleti',
       47.50042,
       19.084618,
-      'Europe/Budapest',
+      asTimeZoneId('Europe/Budapest'),
     );
-    const belgrade = station('rs-beograd', 'Beograd Centar', 44.795, 20.458, 'Europe/Belgrade');
-    dataSource.stationResults = {
-      Budapest: [budapest],
-      Belgrade: [belgrade],
-    };
+    const belgrade = station(
+      'rs-beograd',
+      'Beograd Centar',
+      44.795,
+      20.458,
+      asTimeZoneId('Europe/Belgrade'),
+    );
     const nightLeg = dataSource.plan.legs.find((leg) => leg.id === 'leg-budapest-belgrade');
     const existingNight = nightLeg?.segments[0];
     if (existingNight === undefined) {
@@ -2135,8 +2201,14 @@ describe('plan screen train lookup', () => {
           serviceName: 'B1',
           from: budapest,
           to: belgrade,
-          departs: { at: '2027-05-06T05:00:00Z', timeZone: 'Europe/Budapest' },
-          arrives: { at: '2027-05-06T10:00:00Z', timeZone: 'Europe/Belgrade' },
+          departs: {
+            at: asInstant('2027-05-06T05:00:00Z'),
+            timeZone: asTimeZoneId('Europe/Budapest'),
+          },
+          arrives: {
+            at: asInstant('2027-05-06T10:00:00Z'),
+            timeZone: asTimeZoneId('Europe/Belgrade'),
+          },
           geometry: null,
         },
       ],
@@ -2151,40 +2223,35 @@ describe('plan screen train lookup', () => {
           serviceName: 'NR 1',
           from: budapest,
           to: belgrade,
-          departs: { at: '2027-05-06T19:00:00Z', timeZone: 'Europe/Budapest' },
-          arrives: { at: '2027-05-07T03:00:00Z', timeZone: 'Europe/Belgrade' },
+          departs: {
+            at: asInstant('2027-05-06T19:00:00Z'),
+            timeZone: asTimeZoneId('Europe/Budapest'),
+          },
+          arrives: {
+            at: asInstant('2027-05-07T03:00:00Z'),
+            timeZone: asTimeZoneId('Europe/Belgrade'),
+          },
           geometry: { encoded: 'abc', precision: 6 },
         },
       ],
     });
     dataSource.journeyOptions = [trainOption, busOption];
-    renderPlan(dataSource);
-
-    const leg = await screen.findByRole('region', { name: 'Leg Budapest to Belgrade' });
-    await user.click(await within(leg).findByRole('button', { name: 'Look up' }));
-    const panel = within(leg).getByRole('region', { name: 'Look up train' });
-
-    await waitFor(() => {
-      expect(within(panel).getByLabelText<HTMLInputElement>('From station').value).toBe(
-        'Budapest-Keleti',
-      );
-      expect(within(panel).getByLabelText<HTMLInputElement>('To station').value).toBe(
-        'Beograd Centar',
-      );
-    });
+    const { user, leg, panel } = await openJourneyLookup(dataSource);
     expect(dataSource.searchStationCalls).toEqual([
       { query: 'Budapest', near: { lat: 47.5, lon: 19.04 } },
       { query: 'Belgrade', near: { lat: 44.79, lon: 20.45 } },
     ]);
     expect(within(panel).getByLabelText<HTMLInputElement>('Departure date').value).toBe(
-      '2027-05-06',
+      asLocalDate('2027-05-06'),
     );
-    await user.click(within(panel).getByRole('button', { name: 'Search journeys' }));
-
-    await waitFor(() => {
-      expect(dataSource.searchJourneysCalls).toEqual([
-        { from: 'hu-keleti', to: 'rs-beograd', departAfter: '2027-05-06T05:00:00Z' },
-      ]);
+    expect(
+      within(panel).getByRole<HTMLInputElement>('checkbox', { name: 'Trains only' }).checked,
+    ).toBe(true);
+    await runJourneySearch(user, panel, dataSource, {
+      from: 'hu-keleti',
+      to: 'rs-beograd',
+      departAfter: asInstant('2027-05-06T05:00:00Z'),
+      trainsOnly: true,
     });
     const results = within(panel).getByLabelText('Journey options');
     expect(within(results).getByText(/\+0 pass days/)).toBeTruthy();
@@ -2234,10 +2301,10 @@ describe('plan screen train lookup', () => {
           toStation: 'Beograd Centar',
           operator: 'Night Rail',
           serviceName: 'NR 1',
-          departsAt: '2027-05-06T19:00:00Z',
-          departsTz: 'Europe/Budapest',
-          arrivesAt: '2027-05-07T03:00:00Z',
-          arrivesTz: 'Europe/Belgrade',
+          departsAt: asInstant('2027-05-06T19:00:00Z'),
+          departsTz: asTimeZoneId('Europe/Budapest'),
+          arrivesAt: asInstant('2027-05-07T03:00:00Z'),
+          arrivesTz: asTimeZoneId('Europe/Belgrade'),
           usesPass: true,
           isNight: true,
           fromLat: 47.50042,
@@ -2250,5 +2317,19 @@ describe('plan screen train lookup', () => {
       ],
     });
     expect(dataSource.deleteSegmentCalls).toEqual([]);
+  });
+
+  it('turns trains only off for the next journey search', async () => {
+    const dataSource = new PlanFakeDataSource();
+    const { user, panel } = await openJourneyLookup(dataSource);
+    const toggle = within(panel).getByRole<HTMLInputElement>('checkbox', { name: 'Trains only' });
+    expect(toggle.checked).toBe(true);
+    await user.click(toggle);
+    await runJourneySearch(user, panel, dataSource, {
+      from: 'hu-keleti',
+      to: 'rs-beograd',
+      departAfter: asInstant('2027-05-06T05:00:00Z'),
+      trainsOnly: false,
+    });
   });
 });

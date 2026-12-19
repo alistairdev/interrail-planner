@@ -1,4 +1,7 @@
 import {
+  asLocalDate,
+  asLocalTime,
+  asTimeZoneId,
   localDateOf,
   localTimeOf,
   zonedInstantFromLocal,
@@ -80,7 +83,7 @@ function parseLocal(
   if (date === '' || time === '') {
     throw new Error(`Enter both ${label} date and time`);
   }
-  return zonedInstantFromLocal(date, time, timeZone);
+  return zonedInstantFromLocal(asLocalDate(date), asLocalTime(time), asTimeZoneId(timeZone));
 }
 
 export function parseSegmentDraft(

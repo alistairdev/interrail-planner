@@ -2,6 +2,7 @@ import { localDateOf, minutesBetween, type LocalDate, type ZonedInstant } from '
 import { formatMoney } from '@interrail/core';
 import type { ActualRecord, FullPlan, Place, SegmentRecord, StopRecord } from '../data/types';
 import { formatZonedInstant } from '../plan/format';
+import { zonedFromColumns } from '../plan/format';
 
 export interface PlanVsActualSegment {
   id: string;
@@ -12,10 +13,7 @@ export interface PlanVsActualSegment {
 }
 
 function zonedColumns(at: string | null, timeZone: string | null): ZonedInstant | null {
-  if (at === null || timeZone === null) {
-    return null;
-  }
-  return { at, timeZone };
+  return zonedFromColumns(at, timeZone);
 }
 
 export function latestActualFor(

@@ -124,6 +124,7 @@ export interface SearchJourneysInput {
   from: string;
   to: string;
   departAfter: string;
+  trainsOnly?: boolean;
 }
 
 export interface NewPassInput {

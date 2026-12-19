@@ -1,3 +1,4 @@
+import { asInstant, asLocalDate, asLocalTime, asTimeZoneId } from '@interrail/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -41,8 +42,8 @@ type PlanSegment = PlanLeg['segments'][number];
 
 const AUDIT = {
   ownerId: 'owner-1',
-  createdAt: '2027-01-01T00:00:00Z',
-  updatedAt: '2027-01-01T00:00:00Z',
+  createdAt: asInstant('2027-01-01T00:00:00Z'),
+  updatedAt: asInstant('2027-01-01T00:00:00Z'),
   deletedAt: null,
   version: 1,
 };
@@ -57,7 +58,7 @@ const PLACE: Place = {
   country: 'AT',
   lat: 48.2,
   lon: 16.37,
-  timeZone: 'Europe/Vienna',
+  timeZone: asTimeZoneId('Europe/Vienna'),
   address: 'Teststrasse 1',
   priority: null,
   status: 'saved',
@@ -88,7 +89,7 @@ function makeCost(overrides: Partial<CostRecord> = {}): CostRecord {
     currency: 'EUR',
     gbpMinor: 1075,
     rate: '1.1628',
-    rateDate: '2027-05-01',
+    rateDate: asLocalDate('2027-05-01'),
     rateSource: 'frankfurter',
     status: 'estimate',
     ...overrides,
@@ -105,10 +106,10 @@ function makePlan(): FullPlan {
     toStation: 'Budapest-Keleti',
     operator: 'Test Rail',
     serviceName: 'TR 100',
-    departsAt: '2027-05-03T08:00:00Z',
-    departsTz: 'Europe/Vienna',
-    arrivesAt: '2027-05-03T10:30:00Z',
-    arrivesTz: 'Europe/Budapest',
+    departsAt: asInstant('2027-05-03T08:00:00Z'),
+    departsTz: asTimeZoneId('Europe/Vienna'),
+    arrivesAt: asInstant('2027-05-03T10:30:00Z'),
+    arrivesTz: asTimeZoneId('Europe/Budapest'),
     fromLat: null,
     fromLon: null,
     toLat: null,
@@ -124,7 +125,7 @@ function makePlan(): FullPlan {
         segmentId: 'seg-vienna-budapest',
         required: 'yes',
         booked: false,
-        bookByDate: '2027-04-20',
+        bookByDate: asLocalDate('2027-04-20'),
         opensDate: null,
         reference: null,
         coach: null,
@@ -137,7 +138,7 @@ function makePlan(): FullPlan {
         segmentId: 'seg-vienna-budapest',
         required: 'yes',
         booked: false,
-        bookByDate: '2027-05-10',
+        bookByDate: asLocalDate('2027-05-10'),
         opensDate: null,
         reference: null,
         coach: null,
@@ -150,7 +151,7 @@ function makePlan(): FullPlan {
         segmentId: 'seg-vienna-budapest',
         required: 'yes',
         booked: true,
-        bookByDate: '2027-04-01',
+        bookByDate: asLocalDate('2027-04-01'),
         opensDate: null,
         reference: null,
         coach: null,
@@ -177,7 +178,7 @@ function makePlan(): FullPlan {
       ...AUDIT,
       id: 'trip-1',
       name: 'Fixture trip',
-      startDate: '2027-05-01',
+      startDate: asLocalDate('2027-05-01'),
       baseCurrency: 'GBP',
       budgetTotalMinor: 150000,
       homeCountry: 'GB',
@@ -193,14 +194,14 @@ function makePlan(): FullPlan {
         country: 'AT',
         lat: 48.2,
         lon: 16.37,
-        timeZone: 'Europe/Vienna',
+        timeZone: asTimeZoneId('Europe/Vienna'),
         nights: 2,
         notes: null,
         fixedArrivalDate: null,
         fixedDepartureDate: null,
         budgetOverride: null,
-        arrivalDate: '2027-05-01',
-        departureDate: '2027-05-03',
+        arrivalDate: asLocalDate('2027-05-01'),
+        departureDate: asLocalDate('2027-05-03'),
       },
       {
         ...AUDIT,
@@ -211,14 +212,14 @@ function makePlan(): FullPlan {
         country: 'HU',
         lat: 47.5,
         lon: 19.04,
-        timeZone: 'Europe/Budapest',
+        timeZone: asTimeZoneId('Europe/Budapest'),
         nights: 2,
         notes: null,
         fixedArrivalDate: null,
         fixedDepartureDate: null,
         budgetOverride: null,
-        arrivalDate: '2027-05-03',
-        departureDate: '2027-05-05',
+        arrivalDate: asLocalDate('2027-05-03'),
+        departureDate: asLocalDate('2027-05-05'),
       },
       {
         ...AUDIT,
@@ -229,14 +230,14 @@ function makePlan(): FullPlan {
         country: 'RS',
         lat: 44.79,
         lon: 20.45,
-        timeZone: 'Europe/Belgrade',
+        timeZone: asTimeZoneId('Europe/Belgrade'),
         nights: 2,
         notes: null,
         fixedArrivalDate: null,
         fixedDepartureDate: null,
         budgetOverride: null,
-        arrivalDate: '2027-05-05',
-        departureDate: '2027-05-07',
+        arrivalDate: asLocalDate('2027-05-05'),
+        departureDate: asLocalDate('2027-05-07'),
       },
     ],
     legs: [leg],
@@ -246,11 +247,11 @@ function makePlan(): FullPlan {
         id: 'stay-soon',
         stopId: 'stop-vienna',
         placeId: PLACE.id,
-        checkInDate: '2027-05-01',
-        checkOutDate: '2027-05-03',
-        checkInTime: '15:00',
-        freeCancelUntil: '2027-05-05T12:00:00Z',
-        freeCancelUntilTz: 'Europe/Vienna',
+        checkInDate: asLocalDate('2027-05-01'),
+        checkOutDate: asLocalDate('2027-05-03'),
+        checkInTime: asLocalTime('15:00'),
+        freeCancelUntil: asInstant('2027-05-05T12:00:00Z'),
+        freeCancelUntilTz: asTimeZoneId('Europe/Vienna'),
         reference: null,
         ticketFileId: null,
         status: 'booked',
@@ -261,11 +262,11 @@ function makePlan(): FullPlan {
         id: 'stay-far',
         stopId: 'stop-budapest',
         placeId: PLACE.id,
-        checkInDate: '2027-05-03',
-        checkOutDate: '2027-05-05',
-        checkInTime: '15:00',
-        freeCancelUntil: '2027-05-30T12:00:00Z',
-        freeCancelUntilTz: 'Europe/Budapest',
+        checkInDate: asLocalDate('2027-05-03'),
+        checkOutDate: asLocalDate('2027-05-05'),
+        checkInTime: asLocalTime('15:00'),
+        freeCancelUntil: asInstant('2027-05-30T12:00:00Z'),
+        freeCancelUntilTz: asTimeZoneId('Europe/Budapest'),
         reference: null,
         ticketFileId: null,
         status: 'booked',
@@ -316,8 +317,8 @@ function makePlan(): FullPlan {
     },
     passUsage: null,
     suggestedPassStartDate: null,
-    today: '2027-05-02',
-    now: '2027-05-02T10:00:00Z',
+    today: asLocalDate('2027-05-02'),
+    now: asInstant('2027-05-02T10:00:00Z'),
   };
 }
 
@@ -519,7 +520,7 @@ class CostsFakeDataSource implements DataSource {
       currency: input.amount.currency,
       gbpMinor: Math.round(input.amount.amountMinor / 1.2),
       status: input.status ?? 'estimate',
-      rateDate: '2027-05-02',
+      rateDate: asLocalDate('2027-05-02'),
       rateSource: 'manual',
     });
     this.nextCostNumber += 1;
@@ -561,7 +562,7 @@ class CostsFakeDataSource implements DataSource {
     this.timeline.push(`rate:${input.currency}`);
     this.rateNeededCurrencies.delete(input.currency);
     return Promise.resolve({
-      date: input.date,
+      date: asLocalDate(input.date),
       base: 'GBP',
       currency: input.currency,
       rate: String(input.rate),
@@ -684,7 +685,7 @@ describe('costs page', () => {
     expect(within(rateForm).getByLabelText('Manual rate (RSD per GBP)')).toBeTruthy();
     await user.type(within(rateForm).getByLabelText('Manual rate (RSD per GBP)'), '140.72');
     fireEvent.change(within(rateForm).getByLabelText('Rate date'), {
-      target: { value: '2027-05-02' },
+      target: { value: asLocalDate('2027-05-02') },
     });
     await user.click(within(rateForm).getByRole('button', { name: 'Save rate and cost' }));
 
@@ -692,7 +693,7 @@ describe('costs page', () => {
       expect(dataSource.createCostCalls).toHaveLength(2);
     });
     expect(dataSource.saveManualRateCalls).toEqual([
-      { currency: 'RSD', rate: 140.72, date: '2027-05-02' },
+      { currency: 'RSD', rate: 140.72, date: asLocalDate('2027-05-02') },
     ]);
     expect(dataSource.timeline).toEqual(['rate:RSD', 'cost:RSD']);
     expect(dataSource.createCostCalls[1]?.input.amount).toEqual({
@@ -798,7 +799,7 @@ describe('costs page', () => {
       stale: true,
       rates: [
         {
-          date: '2027-04-27',
+          date: asLocalDate('2027-04-27'),
           base: 'GBP',
           currency: 'EUR',
           rate: '1.16',
@@ -807,7 +808,7 @@ describe('costs page', () => {
       ],
     };
     renderCosts(dataSource);
-    expect((await screen.findByRole('note')).textContent).toContain('2027-04-27');
+    expect((await screen.findByRole('note')).textContent).toContain(asLocalDate('2027-04-27'));
     const costRow = await screen.findByRole('group', { name: 'Cost €12.50' });
     await user.selectOptions(within(costRow).getByLabelText('Status'), 'spent');
     await waitFor(() => {

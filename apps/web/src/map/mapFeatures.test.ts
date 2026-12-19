@@ -1,3 +1,4 @@
+import { asLocalDate } from '@interrail/core';
 import { describe, expect, it } from 'vitest';
 import {
   mapFeatures,
@@ -15,8 +16,8 @@ const viennaStop = {
   city: 'Vienna',
   lat: 48.2082,
   lon: 16.3738,
-  arrivalDate: '2027-05-01',
-  departureDate: '2027-05-03',
+  arrivalDate: asLocalDate('2027-05-01'),
+  departureDate: asLocalDate('2027-05-03'),
 };
 
 const budapestStop = {
@@ -25,8 +26,8 @@ const budapestStop = {
   city: 'Budapest',
   lat: 47.4979,
   lon: 19.0402,
-  arrivalDate: '2027-05-03',
-  departureDate: '2027-05-06',
+  arrivalDate: asLocalDate('2027-05-03'),
+  departureDate: asLocalDate('2027-05-06'),
 };
 
 function makePlan(overrides: Partial<MapPlan> = {}): MapPlan {
@@ -60,7 +61,7 @@ function isLibraryPlace(feature: MapPointFeature): feature is MapLibraryPlaceFea
 }
 
 describe('mapFeatures', () => {
-  it('uses decoded segment geometry and falls back to a straight line between stations', () => {
+  it('uses geometry and falls back to a straight line', () => {
     const collection = mapFeatures(
       makePlan({
         legs: [
@@ -233,8 +234,8 @@ describe('mapFeatures', () => {
         stays: [
           {
             stopId: 'stop-vienna',
-            checkInDate: '2027-05-01',
-            checkOutDate: '2027-05-03',
+            checkInDate: asLocalDate('2027-05-01'),
+            checkOutDate: asLocalDate('2027-05-03'),
             place: {
               id: 'stay-place',
               name: 'Test Apartment Vienna',
@@ -248,7 +249,7 @@ describe('mapFeatures', () => {
         planItems: [
           {
             stopId: 'stop-vienna',
-            date: '2027-05-02',
+            date: asLocalDate('2027-05-02'),
             place: {
               id: 'cafe',
               name: 'Test Cafe',
@@ -260,7 +261,7 @@ describe('mapFeatures', () => {
           },
           {
             stopId: 'stop-vienna',
-            date: '2027-05-02',
+            date: asLocalDate('2027-05-02'),
             place: {
               id: 'stay-place',
               name: 'Test Apartment Vienna',
@@ -282,8 +283,8 @@ describe('mapFeatures', () => {
       stopId: 'stop-vienna',
       name: 'Vienna',
       number: 1,
-      arrivalDate: '2027-05-01',
-      departureDate: '2027-05-03',
+      arrivalDate: asLocalDate('2027-05-01'),
+      departureDate: asLocalDate('2027-05-03'),
     });
     expect(stops[1]?.properties).toMatchObject({ stopId: 'stop-budapest', number: 2 });
 
@@ -295,12 +296,12 @@ describe('mapFeatures', () => {
       faded: false,
     });
     const stayDates = planned[0]?.properties.dates;
-    expect(stayDates).toContain('2027-05-01');
-    expect(stayDates).toContain('2027-05-02');
+    expect(stayDates).toContain(asLocalDate('2027-05-01'));
+    expect(stayDates).toContain(asLocalDate('2027-05-02'));
     expect(planned[1]?.properties).toMatchObject({
       placeId: 'cafe',
       name: 'Test Cafe',
-      dates: '2027-05-02',
+      dates: asLocalDate('2027-05-02'),
     });
   });
 
@@ -309,7 +310,7 @@ describe('mapFeatures', () => {
       planItems: [
         {
           stopId: 'stop-vienna',
-          date: '2027-05-02',
+          date: asLocalDate('2027-05-02'),
           place: {
             id: 'planned',
             name: 'Planned Museum',

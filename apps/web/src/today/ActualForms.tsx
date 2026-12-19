@@ -1,4 +1,8 @@
 import {
+  asInstant,
+  asLocalDate,
+  asLocalTime,
+  asTimeZoneId,
   currencyForCountry,
   isLocalDate,
   localDateOf,
@@ -25,7 +29,7 @@ function makeZoned(date: string, time: string, timeZone: string): ZonedInstant |
     return null;
   }
   try {
-    return zonedInstantFromLocal(date, time, timeZone);
+    return zonedInstantFromLocal(asLocalDate(date), asLocalTime(time), asTimeZoneId(timeZone));
   } catch {
     return null;
   }
@@ -36,7 +40,7 @@ function carriedActual(actual: ActualRecord | null): Partial<NewSegmentTakenInpu
     return {};
   }
   const carried: Partial<NewSegmentTakenInput> = {
-    happenedAt: { at: actual.happenedAt, timeZone: actual.happenedAtTz },
+    happenedAt: { at: asInstant(actual.happenedAt), timeZone: asTimeZoneId(actual.happenedAtTz) },
   };
   if (
     actual.differentDepartsAt !== null &&
@@ -47,8 +51,14 @@ function carriedActual(actual: ActualRecord | null): Partial<NewSegmentTakenInpu
     carried.differentTrain = {
       operator: actual.differentOperator,
       serviceName: actual.differentServiceName,
-      departs: { at: actual.differentDepartsAt, timeZone: actual.differentDepartsTz },
-      arrives: { at: actual.differentArrivesAt, timeZone: actual.differentArrivesTz },
+      departs: {
+        at: asInstant(actual.differentDepartsAt),
+        timeZone: asTimeZoneId(actual.differentDepartsTz),
+      },
+      arrives: {
+        at: asInstant(actual.differentArrivesAt),
+        timeZone: asTimeZoneId(actual.differentArrivesTz),
+      },
     };
   }
   return carried;
@@ -58,7 +68,10 @@ function recordedArrival(actual: ActualRecord | null): ZonedInstant | undefined 
   if (actual === null || actual.actualArrivalAt === null || actual.actualArrivalAtTz === null) {
     return undefined;
   }
-  return { at: actual.actualArrivalAt, timeZone: actual.actualArrivalAtTz };
+  return {
+    at: asInstant(actual.actualArrivalAt),
+    timeZone: asTimeZoneId(actual.actualArrivalAtTz),
+  };
 }
 
 interface DifferentTrainFormProps {
@@ -80,15 +93,23 @@ function DifferentTrainForm({
   onSubmit,
   onCancel,
 }: DifferentTrainFormProps) {
-  const departureZone = segment.departsTz ?? departs.timeZone;
-  const arrivalZone = segment.arrivesTz ?? arrives.timeZone;
+  const departureZone =
+    segment.departsTz === null ? departs.timeZone : asTimeZoneId(segment.departsTz);
+  const arrivalZone =
+    segment.arrivesTz === null ? arrives.timeZone : asTimeZoneId(segment.arrivesTz);
   const initialDeparts =
     actual !== null && actual.differentDepartsAt !== null && actual.differentDepartsTz !== null
-      ? { at: actual.differentDepartsAt, timeZone: actual.differentDepartsTz }
+      ? {
+          at: asInstant(actual.differentDepartsAt),
+          timeZone: asTimeZoneId(actual.differentDepartsTz),
+        }
       : departs;
   const initialArrives =
     actual !== null && actual.differentArrivesAt !== null && actual.differentArrivesTz !== null
-      ? { at: actual.differentArrivesAt, timeZone: actual.differentArrivesTz }
+      ? {
+          at: asInstant(actual.differentArrivesAt),
+          timeZone: asTimeZoneId(actual.differentArrivesTz),
+        }
       : arrives;
   const [operator, setOperator] = useState(actual?.differentOperator ?? segment.operator ?? '');
   const [serviceName, setServiceName] = useState(
@@ -220,7 +241,8 @@ function ArrivedForm({
   onSubmit,
   onCancel,
 }: ArrivedFormProps) {
-  const arrivalZone = segment.arrivesTz ?? arrives.timeZone;
+  const arrivalZone =
+    segment.arrivesTz === null ? arrives.timeZone : asTimeZoneId(segment.arrivesTz);
   const initial = splitZoned(recordedArrival(actual) ?? arrives);
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(initial.time);
@@ -357,12 +379,16 @@ export function SegmentActualControls({
       </button>
       {actual !== null && (
         <p className="actual-summary">
-          Taken {formatZonedInstant({ at: actual.happenedAt, timeZone: actual.happenedAtTz })}
+          Taken{' '}
+          {formatZonedInstant({
+            at: asInstant(actual.happenedAt),
+            timeZone: asTimeZoneId(actual.happenedAtTz),
+          })}
           {actual.actualArrivalAt !== null &&
             actual.actualArrivalAtTz !== null &&
             ` — arrived ${formatZonedInstant({
-              at: actual.actualArrivalAt,
-              timeZone: actual.actualArrivalAtTz,
+              at: asInstant(actual.actualArrivalAt),
+              timeZone: asTimeZoneId(actual.actualArrivalAtTz),
             })}`}
         </p>
       )}
@@ -408,7 +434,11 @@ export function PlaceVisitedControl({
     setSubmitting(true);
     setError(null);
     try {
-      const happenedAt = zonedInstantFromLocal(date, '12:00', timeZone);
+      const happenedAt = zonedInstantFromLocal(
+        asLocalDate(date),
+        asLocalTime('12:00'),
+        asTimeZoneId(timeZone),
+      );
       await dataSource.createPlaceVisited(tripId, {
         placeId,
         happenedAt,

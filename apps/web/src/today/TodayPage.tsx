@@ -1,13 +1,16 @@
 import {
   addDays,
+  asLocalTime,
+  asTimeZoneId,
   compareDates,
-  isInstantString,
+  isInstant,
   isLocalDate,
   localDateOf,
   localDatesSpanned,
   localTimeOf,
   minutesBetween,
   zonedInstantFromLocal,
+  type Instant,
   type LocalDate,
   type ZonedInstant,
 } from '@interrail/core';
@@ -34,24 +37,32 @@ const SLOT_ORDER: Record<PlanItemRecord['slot'], number> = {
   unscheduled: 23 * 60 + 59,
 };
 
-function slotSortTime(slot: PlanItemRecord['slot']): string {
+function slotSortTime(slot: PlanItemRecord['slot']): ReturnType<typeof asLocalTime> {
   const minutes = SLOT_ORDER[slot];
   const hours = String(Math.floor(minutes / 60)).padStart(2, '0');
   const mins = String(minutes % 60).padStart(2, '0');
-  return `${hours}:${mins}`;
+  return asLocalTime(`${hours}:${mins}`);
 }
 
 function sortedStops(plan: FullPlan): StopRecord[] {
   return [...plan.stops].sort((a, b) => a.position - b.position);
 }
 
-function findCurrentStop(plan: FullPlan, at: string): StopRecord | null {
+function findCurrentStop(plan: FullPlan, at: Instant): StopRecord | null {
   for (const stop of sortedStops(plan)) {
     if (stop.arrivalDate === null || stop.departureDate === null) {
       continue;
     }
-    const start = zonedInstantFromLocal(stop.arrivalDate, '00:00', stop.timeZone).at;
-    const end = zonedInstantFromLocal(stop.departureDate, '00:00', stop.timeZone).at;
+    const start = zonedInstantFromLocal(
+      stop.arrivalDate,
+      asLocalTime('00:00'),
+      asTimeZoneId(stop.timeZone),
+    ).at;
+    const end = zonedInstantFromLocal(
+      stop.departureDate,
+      asLocalTime('00:00'),
+      asTimeZoneId(stop.timeZone),
+    ).at;
     if (minutesBetween(start, at) >= 0 && minutesBetween(at, end) > 0) {
       return stop;
     }
@@ -127,7 +138,7 @@ function timeLabel(value: ZonedInstant): string {
 
 interface NextCandidate {
   kind: 'segment' | 'planItem';
-  at: string;
+  at: Instant;
   zoned: ZonedInstant;
   title: string;
   detail: string;
@@ -155,7 +166,7 @@ function segmentLabel(segment: SegmentRecord): { title: string; detail: string }
   return { title, detail: 'Train' };
 }
 
-function nextCandidate(plan: FullPlan, now: string): NextCandidate | null {
+function nextCandidate(plan: FullPlan, now: Instant): NextCandidate | null {
   const candidates: NextCandidate[] = [];
   for (const leg of plan.legs) {
     for (const segment of leg.segments) {
@@ -184,7 +195,11 @@ function nextCandidate(plan: FullPlan, now: string): NextCandidate | null {
       }
       let zoned: ZonedInstant;
       try {
-        zoned = zonedInstantFromLocal(item.date, item.fixedTime, stop.timeZone);
+        zoned = zonedInstantFromLocal(
+          item.date,
+          asLocalTime(item.fixedTime),
+          asTimeZoneId(stop.timeZone),
+        );
       } catch {
         continue;
       }
@@ -278,7 +293,7 @@ function planItemEntries(
     const time = item.fixedTime ?? slotSortTime(item.slot);
     let sortAt: string;
     try {
-      sortAt = zonedInstantFromLocal(date, time, stop.timeZone).at;
+      sortAt = zonedInstantFromLocal(date, asLocalTime(time), asTimeZoneId(stop.timeZone)).at;
     } catch {
       continue;
     }
@@ -406,7 +421,7 @@ export function TodayPage() {
   }
 
   const nowParam = searchParams.get('now');
-  const now = nowParam !== null && isInstantString(nowParam) ? nowParam : plan.now;
+  const now = nowParam !== null && isInstant(nowParam) ? nowParam : plan.now;
   const dateParam = searchParams.get('date');
   const currentStop = findCurrentStop(plan, now);
   const date =

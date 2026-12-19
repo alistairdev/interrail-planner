@@ -1,5 +1,8 @@
 import {
   addDays,
+  asInstant,
+  asLocalTime,
+  asTimeZoneId,
   compareDates,
   localDateOf,
   localTimeOf,
@@ -49,9 +52,15 @@ function reservationItems(plan: FullPlan): BookingItem[] {
 }
 
 function stayDeadlineIsSoon(deadline: string, today: LocalDate, timeZone: string): boolean {
-  const start = zonedInstantFromLocal(today, '00:00', timeZone).at;
-  const end = zonedInstantFromLocal(addDays(today, FREE_CANCEL_WINDOW_DAYS), '00:00', timeZone).at;
-  return minutesBetween(deadline, start) <= 0 && minutesBetween(deadline, end) >= 0;
+  const zone = asTimeZoneId(timeZone);
+  const start = zonedInstantFromLocal(today, asLocalTime('00:00'), zone).at;
+  const end = zonedInstantFromLocal(
+    addDays(today, FREE_CANCEL_WINDOW_DAYS),
+    asLocalTime('00:00'),
+    zone,
+  ).at;
+  const instant = asInstant(deadline);
+  return minutesBetween(instant, start) <= 0 && minutesBetween(instant, end) >= 0;
 }
 
 function stayItems(plan: FullPlan): BookingItem[] {
@@ -67,7 +76,10 @@ function stayItems(plan: FullPlan): BookingItem[] {
     if (!stayDeadlineIsSoon(stay.freeCancelUntil, plan.today, stay.freeCancelUntilTz)) {
       continue;
     }
-    const deadline = { at: stay.freeCancelUntil, timeZone: stay.freeCancelUntilTz };
+    const deadline = {
+      at: asInstant(stay.freeCancelUntil),
+      timeZone: asTimeZoneId(stay.freeCancelUntilTz),
+    };
     items.push({
       kind: 'stay',
       id: stay.id,

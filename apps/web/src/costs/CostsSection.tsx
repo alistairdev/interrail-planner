@@ -91,7 +91,7 @@ function AddCostForm({ tripId, stop, plan }: AddCostFormProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingRate, setPendingRate] = useState<NewCostInput | null>(null);
   const [manualRate, setManualRate] = useState('');
-  const [rateDate, setRateDate] = useState(plan.today);
+  const [rateDate, setRateDate] = useState<string>(plan.today);
   const [rateError, setRateError] = useState<string | null>(null);
 
   function resetFields() {

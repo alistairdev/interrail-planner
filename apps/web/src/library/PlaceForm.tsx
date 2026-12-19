@@ -1,4 +1,4 @@
-import { CURRENCY_MINOR_DIGITS, findDuplicates, parseMoney } from '@interrail/core';
+import { CURRENCY_MINOR_DIGITS, asInstant, findDuplicates, parseMoney } from '@interrail/core';
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import type { Place } from '../api/client';
 import { useCreatePlace, useMergePlaces, useUpdatePlace } from '../data/hooks';
@@ -181,6 +181,7 @@ function buildPlaceInput(form: FormState): NewPlaceInput {
       links.push({ url, label: textOrNull(link.label) });
     }
   }
+  const openingCheckedAt = textOrNull(form.openingCheckedAt);
   return {
     name,
     kind: form.kind,
@@ -201,7 +202,7 @@ function buildPlaceInput(form: FormState): NewPlaceInput {
     timeNeededMinutes: optionalInteger(form.timeNeededMinutes, 'Time needed'),
     bookingNeeded: form.bookingNeeded,
     openingNotes: textOrNull(form.openingNotes),
-    openingCheckedAt: textOrNull(form.openingCheckedAt),
+    openingCheckedAt: openingCheckedAt === null ? null : asInstant(openingCheckedAt),
     links,
   };
 }

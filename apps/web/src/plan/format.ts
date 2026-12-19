@@ -1,4 +1,10 @@
-import { localDateOf, localTimeOf, type ZonedInstant } from '@interrail/core';
+import {
+  isInstant,
+  isTimeZoneId,
+  localDateOf,
+  localTimeOf,
+  type ZonedInstant,
+} from '@interrail/core';
 
 export function formatZonedInstant(value: ZonedInstant | null): string {
   if (value === null) {
@@ -8,10 +14,7 @@ export function formatZonedInstant(value: ZonedInstant | null): string {
 }
 
 export function formatZonedAt(at: string | null, timeZone: string | null): string {
-  if (at === null || timeZone === null) {
-    return '';
-  }
-  return formatZonedInstant({ at, timeZone });
+  return formatZonedInstant(zonedFromColumns(at, timeZone));
 }
 
 export function textOrNull(value: string): string | null {
@@ -20,7 +23,7 @@ export function textOrNull(value: string): string | null {
 }
 
 export function zonedFromColumns(at: string | null, timeZone: string | null): ZonedInstant | null {
-  if (at === null || timeZone === null) {
+  if (at === null || timeZone === null || !isInstant(at) || !isTimeZoneId(timeZone)) {
     return null;
   }
   return { at, timeZone };

@@ -1,3 +1,4 @@
+import { asInstant, asTimeZoneId } from '@interrail/core';
 import { describe, expect, it } from 'vitest';
 import { ApiError, isLockedSideEffects } from './client';
 
@@ -48,7 +49,10 @@ describe('locked side effects', () => {
     checks: { added: [{ message: 'new' }], resolved: [] },
     lostFreeCancellation: {
       stayId: 'stay-1',
-      freeCancelUntil: { at: '2027-05-20T12:00:00Z', timeZone: 'Europe/Vienna' },
+      freeCancelUntil: {
+        at: asInstant('2027-05-20T12:00:00Z'),
+        timeZone: asTimeZoneId('Europe/Vienna'),
+      },
     },
   };
 
