@@ -546,6 +546,24 @@ describe('runChecks', () => {
     expect(reservationResults[3]?.message).toContain('no book-by date');
   });
 
+  it('names a reservation by the route it is for', () => {
+    const snapshot = snapshotWith({
+      reservations: [
+        reservation('r-known', asLocalDate('2027-05-01')),
+        reservation('r-orphan', asLocalDate('2027-05-02'), { segmentId: 'seg-missing' }),
+      ],
+    });
+
+    const messages = allOfCode(runChecks(snapshot, TODAY), 'reservation_needed').map(
+      (result) => result.message,
+    );
+
+    expect(messages).toEqual([
+      'Budapest to Belgrade: reservation must be booked by 2027-05-01.',
+      'Reservation must be booked by 2027-05-02.',
+    ]);
+  });
+
   it('reports free_cancel_soon at the 7-day boundary in the deadline zone', () => {
     const snapshot = replaceStay('stay-vienna', {
       freeCancelUntil: zoned(asInstant('2027-05-31T22:00:00Z'), asTimeZoneId('Europe/Vienna')),

@@ -335,6 +335,19 @@ function compareBookBy(a: ReservationInput, b: ReservationInput): number {
   return compareDates(aDate, bDate);
 }
 
+// "Budapest to Belgrade: reservation", or plain "Reservation" if the segment isn't in the plan.
+function reservationSubject(snapshot: PlanSnapshot, reservation: ReservationInput): string {
+  const leg = snapshot.legs.find((item) =>
+    item.segments.some((segment) => segment.id === reservation.segmentId),
+  );
+  const from = snapshot.stops.find((stop) => stop.id === leg?.fromStopId);
+  const to = snapshot.stops.find((stop) => stop.id === leg?.toStopId);
+  if (from === undefined || to === undefined) {
+    return 'Reservation';
+  }
+  return `${from.city} to ${to.city}: reservation`;
+}
+
 function checkReservations(snapshot: PlanSnapshot, today: LocalDate): CheckResult[] {
   const candidates = snapshot.reservations
     .filter((reservation) => reservation.required === 'yes' && !reservation.booked)
@@ -342,25 +355,26 @@ function checkReservations(snapshot: PlanSnapshot, today: LocalDate): CheckResul
   const results: CheckResult[] = [];
 
   for (const reservation of candidates) {
+    const subject = reservationSubject(snapshot, reservation);
     if (reservation.bookByDate === null) {
       results.push({
         severity: 'warning',
         code: 'reservation_needed',
-        message: `Reservation ${reservation.id} is required but has no book-by date.`,
+        message: `${subject} is required but has no book-by date.`,
         entityRefs: [reservation.id],
       });
     } else if (compareDates(reservation.bookByDate, today) < 0) {
       results.push({
         severity: 'error',
         code: 'reservation_overdue',
-        message: `Reservation ${reservation.id} was due by ${reservation.bookByDate}.`,
+        message: `${subject} was due by ${reservation.bookByDate}.`,
         entityRefs: [reservation.id],
       });
     } else {
       results.push({
         severity: 'warning',
         code: 'reservation_needed',
-        message: `Reservation ${reservation.id} must be booked by ${reservation.bookByDate}.`,
+        message: `${subject} must be booked by ${reservation.bookByDate}.`,
         entityRefs: [reservation.id],
       });
     }
