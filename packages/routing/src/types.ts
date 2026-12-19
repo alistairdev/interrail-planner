@@ -1,4 +1,4 @@
-import type { InstantString, TimeZoneId, ZonedInstant } from '@interrail/core';
+import type { Instant, TimeZoneId, ZonedInstant } from '@interrail/core';
 
 export interface Station {
   id: string;
@@ -41,8 +41,9 @@ export interface JourneyOption {
 export interface JourneyQuery {
   from: Station;
   to: Station;
-  departAfter: InstantString;
+  departAfter: Instant;
   maxResults?: number;
+  trainsOnly?: boolean;
 }
 
 export interface RoutingProvider {

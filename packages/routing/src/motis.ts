@@ -1,5 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill';
-import { distanceMetres, isInstantString, isTimeZoneId, timeZoneAt } from '@interrail/core';
+import { asInstant, distanceMetres, isTimeZoneId, timeZoneAt } from '@interrail/core';
 import { MOTIS_GEOCODE_VERSION } from './constants.js';
 import {
   RoutingLimitError,
@@ -60,20 +60,16 @@ function requireNumber(value: unknown, label: string): number {
   return value;
 }
 
-function requireInstant(value: unknown, label: string): string {
+function requireInstant(value: unknown, label: string) {
   const text = requireString(value, label);
   try {
-    const normalized = Temporal.Instant.from(text).toString();
-    if (!isInstantString(normalized)) {
-      throw new Error(`Invalid ${label}`);
-    }
-    return normalized;
+    return asInstant(Temporal.Instant.from(text).toString());
   } catch {
     throw new Error(`Invalid ${label}`);
   }
 }
 
-function zoneForPlace(place: JsonObject, lat: number, lon: number): string {
+function zoneForPlace(place: JsonObject, lat: number, lon: number) {
   const tz = place.tz;
   if (typeof tz === 'string' && isTimeZoneId(tz)) {
     return tz;
@@ -133,6 +129,8 @@ const RAIL_MODES = new Set([
   'FUNICULAR',
   'METRO',
 ]);
+
+const RAIL_TRANSIT_MODES = [...RAIL_MODES, 'NIGHT_RAIL'];
 
 function mapMode(rawMode: string): ModeMapping {
   if (RAIL_MODES.has(rawMode)) {
@@ -287,6 +285,7 @@ export class MotisProvider implements RoutingProvider {
 
   async searchJourneys(query: JourneyQuery): Promise<JourneyOption[]> {
     const maxResults = query.maxResults ?? 5;
+    const trainsOnly = query.trainsOnly ?? true;
     const cacheKey = [
       'journey',
       this.config.apiVersion,
@@ -294,6 +293,7 @@ export class MotisProvider implements RoutingProvider {
       placeParam(query.to),
       query.departAfter,
       String(maxResults),
+      trainsOnly ? 'rail' : 'all',
     ].join('|');
     const cached = await this.deps.cache.get(cacheKey);
     if (cached !== null) {
@@ -313,6 +313,9 @@ export class MotisProvider implements RoutingProvider {
     url.searchParams.set('time', query.departAfter);
     url.searchParams.set('numItineraries', String(maxResults));
     url.searchParams.set('detailedTransfers', 'false');
+    if (trainsOnly) {
+      url.searchParams.set('transitModes', RAIL_TRANSIT_MODES.join(','));
+    }
     const payload = await this.request(url);
     const options = parsePlanResponse(payload, maxResults);
     await this.deps.cache.set(cacheKey, payload);

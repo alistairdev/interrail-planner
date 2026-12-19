@@ -1,3 +1,4 @@
+import { asInstant, asTimeZoneId } from '@interrail/core';
 import { readFileSync } from 'node:fs';
 import { timeZoneAt } from '@interrail/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -115,7 +116,7 @@ const FROM = {
   name: 'Station A',
   lat: 48.185,
   lon: 16.378,
-  timeZone: 'Europe/Vienna',
+  timeZone: asTimeZoneId('Europe/Vienna'),
 };
 
 const TO = {
@@ -123,13 +124,13 @@ const TO = {
   name: 'Station B',
   lat: 41.901,
   lon: 12.501,
-  timeZone: 'Europe/Rome',
+  timeZone: asTimeZoneId('Europe/Rome'),
 };
 
 const QUERY = {
   from: FROM,
   to: TO,
-  departAfter: '2027-05-18T19:00:00Z',
+  departAfter: asInstant('2027-05-18T19:00:00Z'),
 };
 
 afterEach(() => {
@@ -137,7 +138,7 @@ afterEach(() => {
 });
 
 describe('MotisProvider station search', () => {
-  it('maps geocode matches to stations, sends the user agent and does not use the journey limit', async () => {
+  it('maps geocode matches and sends the user agent', async () => {
     const fixture = loadFixture('geocode-budapest.json');
     const testDeps = makeDeps(fixture);
     const stations = await provider(testDeps.deps).searchStations('Budapest');
@@ -148,7 +149,7 @@ describe('MotisProvider station search', () => {
       name: 'Budapest-Keleti',
       lat: 47.50042,
       lon: 19.084618,
-      timeZone: 'Europe/Budapest',
+      timeZone: asTimeZoneId('Europe/Budapest'),
     });
     expect(testDeps.increments).toEqual([]);
     expect(testDeps.fetchFn).toHaveBeenCalledTimes(1);
@@ -174,7 +175,7 @@ describe('MotisProvider station search', () => {
     expect(testDeps.increments).toEqual([]);
   });
 
-  it('biases geocode with the near point, ranks by distance and drops non-stop results', async () => {
+  it('biases geocode by near point and drops non-stops', async () => {
     const fixture = loadFixture('geocode-belgrade.json');
     if (!Array.isArray(fixture)) {
       throw new Error('Expected geocode fixture array');
@@ -186,11 +187,11 @@ describe('MotisProvider station search', () => {
       lon: 20.4489,
     });
     expect(stations.every((station) => station.name !== 'Not A Stop')).toBe(true);
-    expect(stations[0]?.timeZone).toBe('Europe/Belgrade');
+    expect(stations[0]?.timeZone).toBe(asTimeZoneId('Europe/Belgrade'));
     expect(stations[0]?.name).toBe('Belgrade Bus Station');
-    expect(stations.slice(0, 3).every((station) => station.timeZone === 'Europe/Belgrade')).toBe(
-      true,
-    );
+    expect(
+      stations.slice(0, 3).every((station) => station.timeZone === asTimeZoneId('Europe/Belgrade')),
+    ).toBe(true);
     const call = testDeps.calls[0];
     if (call === undefined) {
       throw new Error('Expected a request');
@@ -259,7 +260,7 @@ describe('MotisProvider station search', () => {
 });
 
 describe('MotisProvider journey search', () => {
-  it('maps modes including a night train, drops walking legs and keeps geometry and zones', async () => {
+  it('maps modes, night trains, walking legs and geometry', async () => {
     const fixture = loadFixture('plan-vienna-rome-night.json');
     const testDeps = makeDeps(fixture);
     const options = await provider(testDeps.deps).searchJourneys({ ...QUERY, maxResults: 2 });
@@ -280,15 +281,15 @@ describe('MotisProvider journey search', () => {
       isNight: true,
       operator: 'OEBB Personenverkehr AG Kundenservice',
       serviceName: 'NJ 1237',
-      departs: { at: '2027-05-18T20:51:00Z', timeZone: 'Europe/Vienna' },
-      arrives: { at: '2027-05-19T06:23:00Z', timeZone: 'Europe/Rome' },
+      departs: { at: asInstant('2027-05-18T20:51:00Z'), timeZone: asTimeZoneId('Europe/Vienna') },
+      arrives: { at: asInstant('2027-05-19T06:23:00Z'), timeZone: asTimeZoneId('Europe/Rome') },
     });
     expect(night?.from).toMatchObject({
       id: 'at-Railway-Current-Reference-Data-2027_at:49:1349:0:27',
       name: 'Wien Hauptbahnhof',
       lat: 48.18487,
       lon: 16.378452,
-      timeZone: 'Europe/Vienna',
+      timeZone: asTimeZoneId('Europe/Vienna'),
     });
     expect(night?.to.name).toBe('Venezia Mestre stazione');
     expect(night?.geometry?.precision).toBe(6);
@@ -384,6 +385,31 @@ describe('MotisProvider journey search', () => {
     expect(segment?.arrives.timeZone).toBe(timeZoneAt(45.482365, 12.231686));
   });
 
+  it('sends rail modes by default and omits them when off', async () => {
+    const fixture = loadFixture('plan-vienna-rome-night.json');
+    const railDeps = makeDeps(fixture);
+    await provider(railDeps.deps).searchJourneys({ ...QUERY, maxResults: 1 });
+    const railUrl = new URL(railDeps.calls[0]?.url ?? '');
+    expect(railUrl.searchParams.get('transitModes')?.split(',')).toEqual([
+      'RAIL',
+      'HIGHSPEED_RAIL',
+      'LONG_DISTANCE',
+      'REGIONAL_FAST_RAIL',
+      'REGIONAL_RAIL',
+      'SUBURBAN',
+      'TRAM',
+      'SUBWAY',
+      'FUNICULAR',
+      'METRO',
+      'NIGHT_RAIL',
+    ]);
+
+    const allDeps = makeDeps(fixture);
+    await provider(allDeps.deps).searchJourneys({ ...QUERY, maxResults: 1, trainsOnly: false });
+    const allUrl = new URL(allDeps.calls[0]?.url ?? '');
+    expect(allUrl.searchParams.has('transitModes')).toBe(false);
+  });
+
   it('returns a cached journey without fetching or counting usage', async () => {
     const fixture = loadFixture('plan-vienna-rome-night.json');
     const testDeps = makeDeps(fixture);
@@ -400,7 +426,7 @@ describe('MotisProvider journey search', () => {
     const fixture = loadFixture('plan-vienna-rome-night.json');
     const testDeps = makeDeps(fixture, {
       cacheInitial: {
-        'journey:v6:station-a|station-b|2027-05-18T19:00:00Z|5': { itineraries: 'nope' },
+        'journey:v6:station-a|station-b|2027-05-18T19:00:00Z|5|rail': { itineraries: 'nope' },
       },
     });
     const options = await provider(testDeps.deps).searchJourneys(QUERY);
@@ -419,9 +445,9 @@ describe('MotisProvider journey search', () => {
     nightLeg.legGeometry = { points: '', precision: 6, length: 0 };
     const testDeps = makeDeps(fixture);
     const options = await provider(testDeps.deps).searchJourneys({
-      from: { id: '', name: 'From', lat: 48, lon: 16, timeZone: 'Europe/Vienna' },
-      to: { id: '', name: 'To', lat: 45, lon: 12, timeZone: 'Europe/Rome' },
-      departAfter: '2027-05-18T19:00:00Z',
+      from: { id: '', name: 'From', lat: 48, lon: 16, timeZone: asTimeZoneId('Europe/Vienna') },
+      to: { id: '', name: 'To', lat: 45, lon: 12, timeZone: asTimeZoneId('Europe/Rome') },
+      departAfter: asInstant('2027-05-18T19:00:00Z'),
       maxResults: 1,
     });
     expect(options[0]?.segments[0]?.geometry).toBeNull();
@@ -540,14 +566,14 @@ describe('createRoutingProvider and attribution', () => {
     const options = await created.searchJourneys({
       from: first,
       to: first,
-      departAfter: '2027-05-18T19:00:00Z',
+      departAfter: asInstant('2027-05-18T19:00:00Z'),
       maxResults: 1,
     });
     expect(options).toHaveLength(1);
     const cached = await created.searchJourneys({
       from: first,
       to: first,
-      departAfter: '2027-05-18T19:00:00Z',
+      departAfter: asInstant('2027-05-18T19:00:00Z'),
       maxResults: 1,
     });
     expect(cached).toEqual(options);
