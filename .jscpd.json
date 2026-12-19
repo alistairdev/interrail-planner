@@ -1,0 +1,12 @@
+{
+  "pattern": "{**/*.ts,**/*.tsx}",
+  "minTokens": 50,
+  "threshold": 0,
+  "ignore": [
+    "**/dist/**",
+    "**/coverage/**",
+    "**/node_modules/**",
+    "**/migrations/**",
+    "**/pnpm-lock.yaml"
+  ]
+}

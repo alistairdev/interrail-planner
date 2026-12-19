@@ -1,0 +1,48 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from './app.js';
+
+const readFileMock = vi.hoisted(() => vi.fn<(path: string, encoding: string) => Promise<string>>());
+
+vi.mock('node:fs/promises', () => ({
+  readFile: readFileMock,
+}));
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('GET /api/v1/health', () => {
+  it('returns ok when the database check succeeds', async () => {
+    const app = createApp({ checkDatabase: () => Promise.resolve(true) });
+    const res = await app.request('/api/v1/health');
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('{"status":"ok","db":"ok"}');
+  });
+
+  it('returns 503 when the database check fails', async () => {
+    const app = createApp({ checkDatabase: () => Promise.resolve(false) });
+    const res = await app.request('/api/v1/health');
+    expect(res.status).toBe(503);
+    expect(await res.text()).toBe('{"status":"error","db":"error"}');
+  });
+});
+
+describe('unknown API route', () => {
+  it('returns 404 json under /api', async () => {
+    const app = createApp({ checkDatabase: () => Promise.resolve(true) });
+    const res = await app.request('/api/v1/unknown');
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe('{"error":"Not found"}');
+  });
+});
+
+describe('web app fallback', () => {
+  it('serves index.html for unknown non-api routes', async () => {
+    readFileMock.mockResolvedValue('<html>fallback</html>');
+    const app = createApp({ checkDatabase: () => Promise.resolve(true) });
+    const res = await app.request('/some/deep/link');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(await res.text()).toBe('<html>fallback</html>');
+  });
+});

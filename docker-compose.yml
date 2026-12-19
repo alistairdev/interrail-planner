@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:17
+    ports:
+      - '127.0.0.1:5432:5432'
+    environment:
+      POSTGRES_USER: interrail
+      POSTGRES_PASSWORD: interrail
+      POSTGRES_DB: interrail
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U interrail -d interrail']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    ports:
+      - '3000:3000'
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgres://interrail:interrail@db:5432/interrail
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:

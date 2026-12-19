@@ -1,0 +1,36 @@
+{
+  "name": "interrail-planner",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -b && pnpm --filter @interrail/web build",
+    "typecheck": "tsc -b --pretty false && tsc -p apps/web/tsconfig.json --pretty false",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "format": "prettier --write .",
+    "test": "vitest run --coverage",
+    "knip": "knip",
+    "dup": "jscpd",
+    "check": "pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm knip && pnpm dup",
+    "db:generate": "pnpm --filter @interrail/db db:generate",
+    "db:migrate": "tsc -b packages/db && node packages/db/dist/migrate.js",
+    "db:seed": "tsc -b packages/db && node packages/db/dist/seed.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "jscpd": "^5.4.3",
+    "knip": "^6.56.2",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}

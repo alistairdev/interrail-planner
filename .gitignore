@@ -1,0 +1,19 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.vite/
+.turbo/
+.impeccable/
+*.tsbuildinfo
+.data/
+
+# Local build notes, not part of the project
+.agent/
+/docs/briefs/
+/interrail-planner-plan.md

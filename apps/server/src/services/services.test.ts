@@ -1,0 +1,445 @@
+import { changeLog, nowInstant, type Database } from '@interrail/db';
+import { eq } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { uuidv7 } from 'uuidv7';
+import {
+  NotFoundError,
+  ValidationError,
+  assertCanAccessTrip,
+  createLeg,
+  createPass,
+  createPlace,
+  createSegment,
+  createStop,
+  createTrip,
+  deleteLeg,
+  deletePass,
+  deletePlace,
+  deleteSegment,
+  deleteStop,
+  deleteTrip,
+  findOwned,
+  getLeg,
+  getPass,
+  getPlace,
+  getSegment,
+  getStop,
+  getTrip,
+  listLegs,
+  listOwned,
+  listPasses,
+  listPlaces,
+  listSegments,
+  listStops,
+  listTrips,
+  moveStop,
+  undoLatest,
+  updateLeg,
+  updatePass,
+  updatePlace,
+  updateSegment,
+  updateStop,
+  updateTrip,
+  type ServiceContext,
+} from './index.js';
+import { createTestDb, createTestUser, type TestUser } from './testHelpers.js';
+
+let db: Database;
+let userCounter = 0;
+
+beforeAll(async () => {
+  db = await createTestDb();
+});
+
+async function nextUser(actor = 'user'): Promise<TestUser> {
+  userCounter += 1;
+  return createTestUser(db, `test${String(userCounter)}@example.com`, actor);
+}
+
+function requireRow<T>(row: T | undefined): T {
+  if (row === undefined) {
+    throw new Error('Expected row to exist');
+  }
+  return row;
+}
+
+async function makeTrip(ctx: ServiceContext, name = 'Test Trip'): Promise<string> {
+  const row = await createTrip(ctx, {
+    name,
+    startDate: '2027-05-01',
+    budgetTotalMinor: 100_000,
+  });
+  return row.id;
+}
+
+function stopInput(tripId: string, overrides: Record<string, unknown> = {}) {
+  return {
+    tripId,
+    position: 0,
+    city: 'Vienna',
+    country: 'AT',
+    lat: 48.2,
+    lon: 16.37,
+    timeZone: 'Europe/Vienna',
+    nights: 1,
+    ...overrides,
+  };
+}
+
+async function makeStop(
+  ctx: ServiceContext,
+  tripId: string,
+  overrides: Record<string, unknown> = {},
+) {
+  return createStop(ctx, stopInput(tripId, overrides));
+}
+
+async function makeLeg(ctx: ServiceContext, tripId: string, fromStopId: string, toStopId: string) {
+  return createLeg(ctx, {
+    tripId,
+    fromStopId,
+    toStopId,
+    mode: 'train',
+    payment: 'pass',
+    status: 'idea',
+  });
+}
+
+function segmentInput(legId: string, position: number) {
+  return {
+    legId,
+    position,
+    fromStation: 'Wien Hbf',
+    toStation: 'Budapest-Keleti',
+    departsAt: '2027-05-03T08:00:00Z',
+    departsTz: 'Europe/Vienna',
+    arrivesAt: '2027-05-03T10:30:00Z',
+    arrivesTz: 'Europe/Budapest',
+    usesPass: true,
+    isNight: false,
+  };
+}
+
+describe('entity services and undo', () => {
+  it('creates, edits and undoes a stop', async () => {
+    const { ctx } = await nextUser();
+    const tripId = await makeTrip(ctx);
+    const created = await makeStop(ctx, tripId, { notes: 'first' });
+    expect(created.version).toBe(1);
+    expect(created.city).toBe('Vienna');
+
+    const edited = await updateStop(ctx, created.id, {
+      city: 'Budapest',
+      nights: 3,
+      notes: 'edited',
+    });
+    expect(edited.version).toBe(2);
+    expect(await undoLatest(ctx)).not.toBeNull();
+
+    const restored = await getStop(ctx, created.id);
+    expect(restored.city).toBe('Vienna');
+    expect(restored.nights).toBe(1);
+    expect(restored.notes).toBe('first');
+    expect(restored.version).toBeGreaterThan(edited.version);
+    expect(restored.deletedAt).toBeNull();
+  });
+
+  it('creates, edits and undoes a leg with two segments and restores a deleted leg', async () => {
+    const { ctx } = await nextUser();
+    const tripId = await makeTrip(ctx);
+    const fromStop = await makeStop(ctx, tripId, { position: 0, city: 'Vienna' });
+    const toStop = await makeStop(ctx, tripId, {
+      position: 1,
+      city: 'Budapest',
+      country: 'HU',
+      timeZone: 'Europe/Budapest',
+    });
+    const createdLeg = await makeLeg(ctx, tripId, fromStop.id, toStop.id);
+    const segmentOne = await createSegment(ctx, segmentInput(createdLeg.id, 0));
+    const segmentTwo = await createSegment(ctx, {
+      ...segmentInput(createdLeg.id, 1),
+      fromStation: 'Budapest-Keleti',
+      toStation: 'Beograd Centar',
+      departsAt: '2027-05-03T11:00:00Z',
+      departsTz: 'Europe/Budapest',
+      arrivesAt: '2027-05-03T15:00:00Z',
+      arrivesTz: 'Europe/Belgrade',
+    });
+
+    const editedLeg = await updateLeg(ctx, createdLeg.id, {
+      status: 'confirmed',
+      notes: 'edited',
+    });
+    expect(editedLeg.status).toBe('confirmed');
+    await undoLatest(ctx);
+    const restoredLeg = await getLeg(ctx, createdLeg.id);
+    expect(restoredLeg.status).toBe('idea');
+    expect(restoredLeg.notes).toBeNull();
+    expect(restoredLeg.version).toBeGreaterThan(editedLeg.version);
+
+    await deleteLeg(ctx, createdLeg.id);
+    await expect(getLeg(ctx, createdLeg.id)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(getSegment(ctx, segmentOne.id)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(getSegment(ctx, segmentTwo.id)).rejects.toBeInstanceOf(NotFoundError);
+    expect(await listSegments(ctx)).toHaveLength(0);
+
+    await undoLatest(ctx);
+    expect((await getLeg(ctx, createdLeg.id)).id).toBe(createdLeg.id);
+    expect((await getSegment(ctx, segmentOne.id)).id).toBe(segmentOne.id);
+    expect((await getSegment(ctx, segmentTwo.id)).id).toBe(segmentTwo.id);
+    expect(await listSegments(ctx, createdLeg.id)).toHaveLength(2);
+  });
+
+  it('creates, edits and undoes a library place with two links', async () => {
+    const { ctx } = await nextUser();
+    const created = await createPlace(ctx, {
+      name: 'Test Cafe',
+      kind: 'food',
+      city: 'Vienna',
+      country: 'AT',
+      status: 'saved',
+      links: [
+        { url: 'https://example.test/a', label: 'A' },
+        { url: 'https://example.test/b', label: 'B' },
+      ],
+    });
+    expect(created.links).toHaveLength(2);
+
+    const edited = await updatePlace(ctx, created.id, {
+      name: 'Edited Cafe',
+      links: [
+        { url: 'https://example.test/c', label: 'C' },
+        { url: 'https://example.test/d', label: 'D' },
+      ],
+    });
+    expect(edited.name).toBe('Edited Cafe');
+    expect(edited.links.map((link) => link.url).sort()).toEqual([
+      'https://example.test/c',
+      'https://example.test/d',
+    ]);
+
+    await undoLatest(ctx);
+    const restored = await getPlace(ctx, created.id);
+    expect(restored.name).toBe('Test Cafe');
+    expect(restored.version).toBeGreaterThan(edited.version);
+    expect(restored.links.map((link) => link.url).sort()).toEqual([
+      'https://example.test/a',
+      'https://example.test/b',
+    ]);
+    expect(await listPlaces(ctx)).toHaveLength(1);
+    await deletePlace(ctx, created.id);
+    await expect(getPlace(ctx, created.id)).rejects.toBeInstanceOf(NotFoundError);
+    expect(await listPlaces(ctx)).toHaveLength(0);
+  });
+
+  it('undoes two different change sets in a row and returns null when empty', async () => {
+    const { ctx } = await nextUser();
+    expect(await undoLatest(ctx)).toBeNull();
+
+    const tripId = await makeTrip(ctx);
+    const stop = await makeStop(ctx, tripId);
+    await updateStop(ctx, stop.id, { city: 'Budapest' });
+    await updateStop(ctx, stop.id, { nights: 5 });
+
+    const first = await undoLatest(ctx);
+    const second = await undoLatest(ctx);
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    expect(first).not.toBe(second);
+
+    const restored = await getStop(ctx, stop.id);
+    expect(restored.city).toBe('Vienna');
+    expect(restored.nights).toBe(1);
+
+    await undoLatest(ctx);
+    await expect(getStop(ctx, stop.id)).rejects.toBeInstanceOf(NotFoundError);
+    await undoLatest(ctx);
+    await expect(getTrip(ctx, tripId)).rejects.toBeInstanceOf(NotFoundError);
+    expect(await undoLatest(ctx)).toBeNull();
+  });
+
+  it('moveStop renumbers positions and undo restores every position', async () => {
+    const { ctx } = await nextUser();
+    const tripId = await makeTrip(ctx);
+    const cities = ['Vienna', 'Budapest', 'Belgrade', 'Sofia'];
+    for (const [position, city] of cities.entries()) {
+      await makeStop(ctx, tripId, { position, city });
+    }
+    const before = [...(await listStops(ctx, tripId))].sort((a, b) => a.position - b.position);
+    const target = requireRow(before.find((row) => row.city === 'Sofia'));
+
+    await moveStop(ctx, target.id, 0);
+    const moved = [...(await listStops(ctx, tripId))].sort((a, b) => a.position - b.position);
+    expect(moved.map((row) => row.city)).toEqual(['Sofia', 'Vienna', 'Budapest', 'Belgrade']);
+    expect(moved.map((row) => row.position)).toEqual([0, 1, 2, 3]);
+
+    await undoLatest(ctx);
+    const restored = [...(await listStops(ctx, tripId))].sort((a, b) => a.position - b.position);
+    expect(restored.map((row) => row.id)).toEqual(before.map((row) => row.id));
+    expect(restored.map((row) => row.position)).toEqual([0, 1, 2, 3]);
+  });
+
+  it('handles trip, pass, leg, segment and stop updates, lists and deletes', async () => {
+    const { ctx } = await nextUser();
+    const tripRow = await createTrip(ctx, { name: 'Coverage Trip' });
+    expect((await getTrip(ctx, tripRow.id)).name).toBe('Coverage Trip');
+    expect(await listTrips(ctx)).toHaveLength(1);
+    const updatedTrip = await updateTrip(ctx, tripRow.id, { name: 'Renamed Trip' });
+    expect(updatedTrip.name).toBe('Renamed Trip');
+
+    const passRow = await createPass(ctx, { tripId: tripRow.id });
+    expect(passRow.startDate).toBeNull();
+    expect(passRow.travelDays).toBe(7);
+    expect(await listPasses(ctx, tripRow.id)).toHaveLength(1);
+    expect((await getPass(ctx, passRow.id)).id).toBe(passRow.id);
+    expect((await updatePass(ctx, passRow.id, { notes: 'updated' })).notes).toBe('updated');
+
+    const firstStop = await makeStop(ctx, tripRow.id, { position: 0 });
+    const secondStop = await makeStop(ctx, tripRow.id, { position: 1 });
+    const legRow = await makeLeg(ctx, tripRow.id, firstStop.id, secondStop.id);
+    const segmentRow = await createSegment(ctx, segmentInput(legRow.id, 0));
+    expect(await listLegs(ctx, tripRow.id)).toHaveLength(1);
+    expect(await listSegments(ctx, legRow.id)).toHaveLength(1);
+    expect((await updateSegment(ctx, segmentRow.id, { operator: 'Test Rail' })).operator).toBe(
+      'Test Rail',
+    );
+    await deleteSegment(ctx, segmentRow.id);
+    await expect(getSegment(ctx, segmentRow.id)).rejects.toBeInstanceOf(NotFoundError);
+    await deletePass(ctx, passRow.id);
+    await expect(getPass(ctx, passRow.id)).rejects.toBeInstanceOf(NotFoundError);
+    await deleteStop(ctx, firstStop.id);
+    await expect(getStop(ctx, firstStop.id)).rejects.toBeInstanceOf(NotFoundError);
+    await deleteTrip(ctx, tripRow.id);
+    await expect(getTrip(ctx, tripRow.id)).rejects.toBeInstanceOf(NotFoundError);
+    expect(await listTrips(ctx)).toHaveLength(0);
+  });
+
+  it('isolates two users and rejects ids already used by another owner', async () => {
+    const userA = await nextUser();
+    const userB = await nextUser();
+    const ctxA = userA.ctx;
+    const ctxB = userB.ctx;
+
+    const tripId = await makeTrip(ctxA, 'User A Trip');
+    const stop = await makeStop(ctxA, tripId);
+    const place = await createPlace(ctxA, { name: 'A Place', kind: 'stay', city: 'Vienna' });
+    const pass = await createPass(ctxA, { tripId });
+    const toStop = await makeStop(ctxA, tripId, { position: 1, city: 'Budapest' });
+    const leg = await makeLeg(ctxA, tripId, stop.id, toStop.id);
+    const segment = await createSegment(ctxA, segmentInput(leg.id, 0));
+    await updateStop(ctxA, stop.id, { city: 'Edited Vienna' });
+
+    await expect(getStop(ctxB, stop.id)).rejects.toMatchObject({
+      name: 'NotFoundError',
+      message: 'stop not found',
+    });
+    await expect(getStop(ctxB, uuidv7())).rejects.toMatchObject({
+      name: 'NotFoundError',
+      message: 'stop not found',
+    });
+    for (const attempt of [
+      getTrip(ctxB, tripId),
+      getPlace(ctxB, place.id),
+      getPass(ctxB, pass.id),
+      getLeg(ctxB, leg.id),
+      getSegment(ctxB, segment.id),
+      assertCanAccessTrip(ctxB, tripId),
+    ]) {
+      await expect(attempt).rejects.toBeInstanceOf(NotFoundError);
+    }
+
+    expect(await listTrips(ctxB)).toHaveLength(0);
+    expect(await listStops(ctxB)).toHaveLength(0);
+    expect(await listPlaces(ctxB)).toHaveLength(0);
+    expect(await listPasses(ctxB)).toHaveLength(0);
+    expect(await listLegs(ctxB)).toHaveLength(0);
+    expect(await listSegments(ctxB)).toHaveLength(0);
+    await expect(listStops(ctxB, tripId)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(listPasses(ctxB, tripId)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(listLegs(ctxB, tripId)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(listSegments(ctxB, leg.id)).rejects.toBeInstanceOf(NotFoundError);
+
+    const denied = [
+      updateStop(ctxB, stop.id, { city: 'Nope' }),
+      deleteStop(ctxB, stop.id),
+      updatePlace(ctxB, place.id, { name: 'Nope' }),
+      deletePlace(ctxB, place.id),
+      updateTrip(ctxB, tripId, { name: 'Nope' }),
+      deleteTrip(ctxB, tripId),
+      updatePass(ctxB, pass.id, { notes: 'Nope' }),
+      deletePass(ctxB, pass.id),
+      updateLeg(ctxB, leg.id, { notes: 'Nope' }),
+      deleteLeg(ctxB, leg.id),
+      updateSegment(ctxB, segment.id, { operator: 'Nope' }),
+      deleteSegment(ctxB, segment.id),
+    ];
+    for (const attempt of denied) {
+      await expect(attempt).rejects.toBeInstanceOf(NotFoundError);
+    }
+    expect((await getStop(ctxA, stop.id)).city).toBe('Edited Vienna');
+
+    expect(await undoLatest(ctxB)).toBeNull();
+    expect((await getStop(ctxA, stop.id)).city).toBe('Edited Vienna');
+
+    const tripB = await makeTrip(ctxB, 'User B Trip');
+    const duplicateIdAttempt = createStop(ctxB, {
+      ...stopInput(tripB),
+      id: stop.id,
+    });
+    await expect(duplicateIdAttempt).rejects.toMatchObject({
+      name: 'ValidationError',
+      message: 'Invalid id',
+    });
+    await expect(duplicateIdAttempt).rejects.toBeInstanceOf(ValidationError);
+    const malformedAttempt = createStop(ctxB, {
+      ...stopInput(tripB),
+      id: 'not-a-uuid',
+    });
+    await expect(malformedAttempt).rejects.toMatchObject({
+      name: 'ValidationError',
+      message: 'Invalid id',
+    });
+
+    const ownId = uuidv7();
+    const ownStop = await createStop(ctxB, { ...stopInput(tripB), id: ownId });
+    expect(ownStop.id).toBe(ownId);
+    expect(await listStops(ctxB, tripB)).toHaveLength(1);
+    expect(await findOwned(ctxB, (await import('@interrail/db')).stop, ownId)).not.toBeNull();
+    expect(await listOwned(ctxB, (await import('@interrail/db')).stop, undefined)).toHaveLength(1);
+  });
+
+  it('writes change_log rows with the right actor and undo flag', async () => {
+    const user = await nextUser('user');
+    const tokenCtx: ServiceContext = { ...user.ctx, actor: 'claude' };
+    const tripId = await makeTrip(user.ctx, 'Log Trip');
+    const stop = await makeStop(user.ctx, tripId);
+    await updateStop(tokenCtx, stop.id, { nights: 2 });
+    await deleteStop(tokenCtx, stop.id);
+
+    const rows = await db.select().from(changeLog).where(eq(changeLog.ownerId, user.ctx.ownerId));
+    expect(rows).toHaveLength(4);
+    expect(rows.map((row) => row.actor)).toEqual(['user', 'user', 'claude', 'claude']);
+    expect(rows.map((row) => row.entity)).toEqual(['trip', 'stop', 'stop', 'stop']);
+    expect(rows[0]?.beforeJson).toBeNull();
+    expect(rows[1]?.beforeJson).toBeNull();
+    expect(rows[2]?.beforeJson).not.toBeNull();
+    expect(rows[3]?.afterJson.deletedAt).not.toBeNull();
+    expect(rows.every((row) => !row.isUndo && row.undoneAt === null)).toBe(true);
+    expect(new Set(rows.map((row) => row.changeSetId)).size).toBe(4);
+
+    await undoLatest(tokenCtx);
+    const afterUndo = await db
+      .select()
+      .from(changeLog)
+      .where(eq(changeLog.ownerId, user.ctx.ownerId));
+    expect(afterUndo).toHaveLength(5);
+    const undoRow = requireRow(afterUndo.find((row) => row.isUndo));
+    expect(undoRow.actor).toBe('claude');
+    expect(undoRow.entity).toBe('stop');
+    const originalDelete = requireRow(
+      afterUndo.find((row) => !row.isUndo && row.undoneAt !== null),
+    );
+    expect(originalDelete.afterJson.deletedAt).not.toBeNull();
+    expect(nowInstant()).toEqual(expect.any(String));
+  });
+});

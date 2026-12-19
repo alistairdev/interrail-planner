@@ -1,0 +1,22 @@
+{
+  "name": "@interrail/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "@js-temporal/polyfill": "^0.5.1",
+    "tz-lookup": "^6.1.25"
+  },
+  "devDependencies": {
+    "@types/tz-lookup": "^6.1.2"
+  }
+}
