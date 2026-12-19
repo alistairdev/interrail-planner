@@ -18,6 +18,9 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontFamily: 'NotoSans',
     fontWeight: 700,
+    // The page's line height is resolved against its 10pt body text, which is too short for
+    // the title and makes the next line overlap it.
+    lineHeight: 1.2,
     marginBottom: 6,
   },
   subtitle: {
@@ -87,12 +90,12 @@ function formatReservation(
   reservation: TripDocument['days'][number]['segments'][number]['reservations'][number],
 ): string {
   const parts = [
-    `Coach: ${reservation.coach ?? 'None'}`,
-    `Seat: ${reservation.seat ?? 'None'}`,
-    `Reference: ${reservation.reference ?? 'None'}`,
+    reservation.coach === null ? null : `Coach: ${reservation.coach}`,
+    reservation.seat === null ? null : `Seat: ${reservation.seat}`,
+    reservation.reference === null ? null : `Reference: ${reservation.reference}`,
     `Booked: ${reservation.booked ? 'yes' : 'no'}`,
     `Required: ${reservation.required}`,
-  ];
+  ].filter((part) => part !== null);
   if (reservation.bookByDate !== null) {
     parts.push(`Book by: ${reservation.bookByDate}`);
   }
@@ -163,7 +166,9 @@ function DaySection({ day }: { day: TripDocument['days'][number] }) {
             {stay.checkInTime === null ? '' : ` ${stay.checkInTime}`} | Check-out:{' '}
             {stay.checkOutDate}
           </Text>
-          <Text style={styles.line}>Reference: {stay.reference ?? 'None'}</Text>
+          {stay.reference === null ? null : (
+            <Text style={styles.line}>Reference: {stay.reference}</Text>
+          )}
         </View>
       ))}
     </View>
@@ -188,10 +193,11 @@ function Cover({ document }: { document: TripDocument }) {
               ? ` (${String(document.pass.estimatedDays)} estimated)`
               : ''}
           </Text>
-          <Text>
-            Validity: {document.pass.validityStart ?? 'Not set'} to{' '}
-            {document.pass.validityEnd ?? 'Not set'}
-          </Text>
+          {document.pass.validityStart === null || document.pass.validityEnd === null ? null : (
+            <Text>
+              Valid {document.pass.validityStart} to {document.pass.validityEnd}
+            </Text>
+          )}
         </View>
       )}
     </View>
