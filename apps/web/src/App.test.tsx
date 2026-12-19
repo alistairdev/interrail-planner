@@ -18,6 +18,27 @@ import type {
 } from './data/types';
 import { defaultMapLoader, type MapLoader } from './library/mapLoader';
 import { searchPlaces, type PlaceSearchFn, type PlaceSearchResult } from './library/placeSearch';
+import { loadMap as realLoadMap, type LoadMapFn } from './map/loadMap';
+import type { MapFeature, MapFeatureCollection } from './map/mapFeatures';
+
+interface SourceRecord {
+  data: unknown;
+  setDataCalls: unknown[];
+}
+
+interface LayerRecord {
+  id: string;
+  type: string;
+  source: string;
+  filter?: unknown;
+  layout?: Record<string, unknown>;
+  paint?: Record<string, unknown>;
+}
+
+interface PopupRecord {
+  options: unknown;
+  content: Node | null;
+}
 
 interface MapRecord {
   options: {
@@ -29,20 +50,43 @@ interface MapRecord {
   };
   handlers: Record<string, ((event: unknown) => void) | undefined>;
   center: [number, number] | undefined;
+  bounds: [[number, number], [number, number]] | null;
+  fitOptions: Record<string, unknown> | null;
+  sources: Record<string, SourceRecord>;
+  layers: LayerRecord[];
   removed: boolean;
 }
 
 interface MarkerRecord {
   coordinates: [number, number] | undefined;
   map: unknown;
+  element: HTMLElement | null;
+  popup: PopupRecord | null;
+  removed: boolean;
 }
 
 const mapHarness = vi.hoisted(() => ({
   maps: [] as MapRecord[],
   markers: [] as MarkerRecord[],
+  popups: [] as PopupRecord[],
 }));
 
 vi.mock('maplibre-gl', () => {
+  class FakeGeoJSONSource {
+    data: unknown;
+    setDataCalls: unknown[] = [];
+
+    constructor(data: unknown) {
+      this.data = data;
+    }
+
+    setData(data: unknown) {
+      this.data = data;
+      this.setDataCalls.push(data);
+      return Promise.resolve();
+    }
+  }
+
   class FakeMap {
     private readonly record: MapRecord;
 
@@ -51,6 +95,10 @@ vi.mock('maplibre-gl', () => {
         options,
         handlers: {},
         center: undefined,
+        bounds: null,
+        fitOptions: null,
+        sources: {},
+        layers: [],
         removed: false,
       };
       mapHarness.maps.push(this.record);
@@ -64,15 +112,41 @@ vi.mock('maplibre-gl', () => {
       this.record.center = center;
     }
 
+    addSource(id: string, source: { data?: unknown }) {
+      this.record.sources[id] = new FakeGeoJSONSource(source.data);
+    }
+
+    getSource(id: string) {
+      return this.record.sources[id];
+    }
+
+    addLayer(layer: LayerRecord) {
+      this.record.layers.push(layer);
+      return this;
+    }
+
+    fitBounds(bounds: [[number, number], [number, number]], options: Record<string, unknown>) {
+      this.record.bounds = bounds;
+      this.record.fitOptions = options;
+      return this;
+    }
+
     remove() {
       this.record.removed = true;
     }
   }
 
   class FakeMarker {
-    private readonly record: MarkerRecord = { coordinates: undefined, map: null };
+    private readonly record: MarkerRecord;
 
-    constructor() {
+    constructor(options?: { element?: HTMLElement }) {
+      this.record = {
+        coordinates: undefined,
+        map: null,
+        element: options?.element ?? null,
+        popup: null,
+        removed: false,
+      };
       mapHarness.markers.push(this.record);
     }
 
@@ -81,13 +155,37 @@ vi.mock('maplibre-gl', () => {
       return this;
     }
 
+    setPopup(popup: FakePopup) {
+      this.record.popup = popup.record;
+      return this;
+    }
+
     addTo(map: unknown) {
       this.record.map = map;
       return this;
     }
+
+    remove() {
+      this.record.removed = true;
+      return this;
+    }
   }
 
-  return { Map: FakeMap, Marker: FakeMarker };
+  class FakePopup {
+    readonly record: PopupRecord;
+
+    constructor(options: unknown) {
+      this.record = { options, content: null };
+      mapHarness.popups.push(this.record);
+    }
+
+    setDOMContent(content: Node) {
+      this.record.content = content;
+      return this;
+    }
+  }
+
+  return { Map: FakeMap, Marker: FakeMarker, Popup: FakePopup, GeoJSONSource: FakeGeoJSONSource };
 });
 
 function makeTrip(id: string, name: string): Trip {
@@ -123,6 +221,92 @@ function makeFullPlan(trip: Trip): FullPlan {
     passUsage: null,
     suggestedPassStartDate: null,
     today: '2027-05-01',
+  };
+}
+
+const MAP_AUDIT = {
+  ownerId: 'user-1',
+  createdAt: '2027-01-01T00:00:00Z',
+  updatedAt: '2027-01-01T00:00:00Z',
+  deletedAt: null,
+  version: 1,
+};
+
+function makeMapStop(
+  id: string,
+  position: number,
+  city: string,
+  lat: number,
+  lon: number,
+  arrivalDate: string,
+  departureDate: string,
+): FullPlan['stops'][number] {
+  return {
+    ...MAP_AUDIT,
+    id,
+    tripId: 'trip-1',
+    position,
+    city,
+    country: 'AT',
+    lat,
+    lon,
+    timeZone: 'Europe/Vienna',
+    nights: 1,
+    fixedArrivalDate: null,
+    fixedDepartureDate: null,
+    budgetOverride: null,
+    notes: null,
+    arrivalDate,
+    departureDate,
+  };
+}
+
+function makeMapPlan(trip: Trip): FullPlan {
+  return {
+    ...makeFullPlan(trip),
+    stops: [
+      makeMapStop('stop-vienna', 0, 'Vienna', 48.2082, 16.3738, '2027-05-01', '2027-05-03'),
+      makeMapStop('stop-budapest', 1, 'Budapest', 47.4979, 19.0402, '2027-05-03', '2027-05-06'),
+    ],
+    legs: [
+      {
+        ...MAP_AUDIT,
+        id: 'leg-1',
+        tripId: trip.id,
+        fromStopId: 'stop-vienna',
+        toStopId: 'stop-budapest',
+        mode: 'train',
+        payment: 'pass',
+        status: 'confirmed',
+        notes: null,
+        chosenOptionRef: null,
+        segments: [
+          {
+            ...MAP_AUDIT,
+            id: 'seg-1',
+            legId: 'leg-1',
+            position: 0,
+            operator: 'Test Rail',
+            serviceName: 'TR 100',
+            fromStation: 'Wien Hbf',
+            toStation: 'Budapest-Keleti',
+            fromLat: null,
+            fromLon: null,
+            toLat: null,
+            toLon: null,
+            departsAt: '2027-05-03T08:00:00Z',
+            departsTz: 'Europe/Vienna',
+            arrivesAt: '2027-05-03T10:30:00Z',
+            arrivesTz: 'Europe/Budapest',
+            usesPass: true,
+            isNight: false,
+            geometry: null,
+            source: 'manual',
+            reservations: [],
+          },
+        ],
+      },
+    ],
   };
 }
 
@@ -178,6 +362,7 @@ class FakeAuth implements AuthClient {
 class FakeDataSource implements DataSource {
   trips: Trip[] = [];
   places: Place[] = [];
+  plan: FullPlan | null = null;
   apiKeys: ApiKey[] = [];
   createTripCalls: NewTripInput[] = [];
   fullPlanCalls: string[] = [];
@@ -215,7 +400,7 @@ class FakeDataSource implements DataSource {
   getFullPlan(tripId: string): Promise<FullPlan> {
     this.fullPlanCalls.push(tripId);
     const trip = this.trips.find((item) => item.id === tripId) ?? makeTrip(tripId, 'Test trip');
-    return Promise.resolve(makeFullPlan(trip));
+    return Promise.resolve(this.plan ?? makeFullPlan(trip));
   }
 
   listPlaces(): Promise<Place[]> {
@@ -530,7 +715,7 @@ function renderAt(
   path: string,
   dataSource: FakeDataSource,
   auth: FakeAuth = signedInAuth(),
-  options: { placeSearch?: PlaceSearchFn; mapLoader?: MapLoader } = {},
+  options: { placeSearch?: PlaceSearchFn; mapLoader?: MapLoader; loadMap?: LoadMapFn } = {},
 ) {
   window.history.pushState({}, '', path);
   render(
@@ -539,6 +724,7 @@ function renderAt(
       auth={auth}
       placeSearch={options.placeSearch ?? emptyPlaceSearch}
       mapLoader={options.mapLoader ?? workingMapLoader}
+      loadMap={options.loadMap}
     />,
   );
   return auth;
@@ -1035,6 +1221,93 @@ describe('Photon place search client', () => {
   });
 });
 
+function setupMapDataSource(): FakeDataSource {
+  const dataSource = new FakeDataSource();
+  const trip = makeTrip('trip-1', 'Test trip');
+  dataSource.trips = [trip];
+  dataSource.plan = makeMapPlan(trip);
+  return dataSource;
+}
+
+describe('map page', () => {
+  it('shows the fallback stop and leg list when loadMap throws, while the app still works', async () => {
+    const user = userEvent.setup();
+    const dataSource = setupMapDataSource();
+    const failingLoader: LoadMapFn = () => Promise.reject(new Error('No WebGL'));
+    renderAt('/trips/trip-1/map', dataSource, signedInAuth(), { loadMap: failingLoader });
+
+    expect(await screen.findByRole('heading', { name: 'Map' })).toBeTruthy();
+    expect(
+      await screen.findByText('Map unavailable. Showing stops and legs instead.'),
+    ).toBeTruthy();
+    expect(screen.getByText('Vienna (2027-05-01 to 2027-05-03)')).toBeTruthy();
+    expect(screen.getByText('Budapest (2027-05-03 to 2027-05-06)')).toBeTruthy();
+    expect(
+      screen.getByText('Vienna to Budapest — train, confirmed (Wien Hbf to Budapest-Keleti)'),
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'OpenStreetMap' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'OpenFreeMap' })).toBeTruthy();
+
+    await user.click(screen.getByRole('link', { name: 'Library' }));
+    expect(await screen.findByRole('heading', { name: 'Library' })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy();
+  });
+
+  it('loads map features and updates them when the library toggle changes', async () => {
+    const user = userEvent.setup();
+    const dataSource = setupMapDataSource();
+    dataSource.places = [
+      makePlace({ id: 'p1', name: 'Library Cafe', kind: 'food', lat: 48.21, lon: 16.38 }),
+    ];
+    const updates: MapFeatureCollection[] = [];
+    const initialFeatures: MapFeatureCollection[] = [];
+    const fakeLoader: LoadMapFn = (container, options) => {
+      expect(container).toBeInstanceOf(HTMLElement);
+      initialFeatures.push(options.features);
+      return Promise.resolve({
+        setFeatures: (features) => {
+          updates.push(features);
+        },
+        destroy: () => undefined,
+      });
+    };
+    renderAt('/trips/trip-1/map', dataSource, signedInAuth(), { loadMap: fakeLoader });
+
+    await waitFor(() => {
+      expect(initialFeatures).toHaveLength(1);
+    });
+    const first = initialFeatures[0];
+    if (first === undefined) {
+      throw new Error('Expected initial map features');
+    }
+    expect(first.features.some((feature) => feature.properties.kind === 'library-place')).toBe(
+      false,
+    );
+    expect(
+      first.features.some(
+        (feature) =>
+          feature.geometry.type === 'LineString' &&
+          feature.properties.kind === 'line' &&
+          feature.properties.mode === 'train',
+      ),
+    ).toBe(true);
+
+    await user.click(await screen.findByLabelText('Show library'));
+    await waitFor(() => {
+      expect(updates.length).toBeGreaterThanOrEqual(1);
+    });
+    const latest = updates[updates.length - 1];
+    const libraryFeatures =
+      latest?.features.filter((feature) => feature.properties.kind === 'library-place') ?? [];
+    expect(libraryFeatures).toHaveLength(1);
+    const libraryFeature = libraryFeatures[0];
+    if (libraryFeature?.properties.kind !== 'library-place') {
+      throw new Error('Expected a library place feature');
+    }
+    expect(libraryFeature.properties.faded).toBe(true);
+  });
+});
+
 describe('default map loader', () => {
   it('creates a map, reports clicks and errors, moves the marker and removes the map', async () => {
     mapHarness.maps.length = 0;
@@ -1092,6 +1365,186 @@ describe('default map loader', () => {
       map.handlers.error?.({});
     }).not.toThrow();
     handle.destroy();
+  });
+});
+
+function routeFeaturesFixture(): MapFeatureCollection {
+  const stop: MapFeature = {
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [16.37, 48.2] },
+    properties: {
+      kind: 'stop',
+      stopId: 's1',
+      name: 'Vienna',
+      number: 1,
+      dates: '2027-05-01 to 2027-05-03',
+      arrivalDate: '2027-05-01',
+      departureDate: '2027-05-03',
+    },
+  };
+  const line: MapFeature = {
+    type: 'Feature',
+    geometry: {
+      type: 'LineString',
+      coordinates: [
+        [16.37, 48.2],
+        [19.04, 47.5],
+      ],
+    },
+    properties: {
+      kind: 'line',
+      legId: 'leg-1',
+      segmentId: 'seg-1',
+      mode: 'train',
+      status: 'confirmed',
+    },
+  };
+  const planned: MapFeature = {
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [16.4, 48.21] },
+    properties: {
+      kind: 'planned-place',
+      placeId: 'p1',
+      name: 'Planned Place',
+      placeKind: 'stay',
+      dates: '2027-05-01 to 2027-05-03',
+      faded: false,
+    },
+  };
+  const library: MapFeature = {
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [16.3, 48.22] },
+    properties: {
+      kind: 'library-place',
+      placeId: 'p2',
+      name: 'Library Place',
+      placeKind: 'food',
+      dates: '',
+      faded: true,
+    },
+  };
+  return { type: 'FeatureCollection', features: [stop, line, planned, library] };
+}
+
+describe('trip map loader', () => {
+  it('adds lines and markers, updates features and cleans up', async () => {
+    mapHarness.maps.length = 0;
+    mapHarness.markers.length = 0;
+    mapHarness.popups.length = 0;
+    const contextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({} as WebGL2RenderingContext);
+    try {
+      const container = document.createElement('div');
+      const onError = vi.fn();
+      const features = routeFeaturesFixture();
+      const handle = await realLoadMap(container, { features, onError });
+      const map = mapHarness.maps[0];
+      if (map === undefined) {
+        throw new Error('Expected map');
+      }
+      expect(map.options.container).toBe(container);
+      expect(map.options.style).toBe('https://tiles.openfreemap.org/styles/liberty');
+      expect(map.options.center).toEqual([17.67, 47.86]);
+      expect(mapHarness.markers).toHaveLength(3);
+      expect(mapHarness.markers[0]?.element?.textContent).toBe('1');
+      expect(mapHarness.markers[0]?.element?.getAttribute('aria-label')).toContain('Vienna');
+      expect(mapHarness.markers[1]?.element?.className).toContain('map-marker-place');
+      expect(mapHarness.markers[2]?.element?.className).toContain('map-marker-library');
+      const popupText = mapHarness.popups[0]?.content?.textContent ?? '';
+      expect(popupText).toContain('Stop 1: Vienna');
+      expect(popupText).toContain('2027-05-01 to 2027-05-03');
+
+      map.handlers.load?.({});
+      const source = Object.values(map.sources)[0];
+      if (source === undefined) {
+        throw new Error('Expected line source');
+      }
+      expect(source.data).toMatchObject({
+        type: 'FeatureCollection',
+        features: [{ geometry: { type: 'LineString' } }],
+      });
+      expect(map.layers).toHaveLength(4);
+      expect(map.layers.find((layer) => layer.id.endsWith('-train'))?.paint).toEqual({
+        'line-color': '#1e4f8f',
+        'line-width': 3,
+      });
+      expect(map.layers.find((layer) => layer.id.endsWith('-bus'))?.paint).toMatchObject({
+        'line-dasharray': [2, 2],
+      });
+      expect(map.layers.find((layer) => layer.id.endsWith('-ferry'))?.paint).toMatchObject({
+        'line-dasharray': [0.5, 2],
+      });
+      expect(map.bounds).toEqual([
+        [16.3, 47.5],
+        [19.04, 48.22],
+      ]);
+      expect(map.fitOptions).toMatchObject({ padding: 40, maxZoom: 10, duration: 0 });
+
+      map.handlers.error?.({});
+      map.handlers.error?.({});
+      expect(onError).toHaveBeenCalledTimes(1);
+
+      handle.setFeatures({
+        type: 'FeatureCollection',
+        features: features.features.slice(0, 1),
+      });
+      expect(mapHarness.markers.filter((marker) => !marker.removed)).toHaveLength(1);
+      expect(source.setDataCalls).toHaveLength(1);
+      handle.destroy();
+      expect(map.removed).toBe(true);
+      expect(mapHarness.markers.every((marker) => marker.removed)).toBe(true);
+    } finally {
+      contextSpy.mockRestore();
+    }
+  });
+
+  it('handles empty features and reports unavailable WebGL', async () => {
+    mapHarness.maps.length = 0;
+    mapHarness.markers.length = 0;
+    const contextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({} as WebGL2RenderingContext);
+    try {
+      const container = document.createElement('div');
+      const handle = await realLoadMap(container, {
+        features: { type: 'FeatureCollection', features: [] },
+        onError: vi.fn(),
+      });
+      const map = mapHarness.maps[0];
+      if (map === undefined) {
+        throw new Error('Expected map');
+      }
+      expect(map.options.center).toEqual([16.37, 48.2]);
+      map.handlers.load?.({});
+      expect(map.bounds).toBeNull();
+      expect(map.layers).toHaveLength(4);
+      handle.destroy();
+    } finally {
+      contextSpy.mockRestore();
+    }
+
+    const noContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    await expect(
+      realLoadMap(document.createElement('div'), {
+        features: { type: 'FeatureCollection', features: [] },
+        onError: vi.fn(),
+      }),
+    ).rejects.toThrow('WebGL is unavailable');
+    noContext.mockRestore();
+
+    const throwingContext = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(() => {
+        throw new Error('Canvas blocked');
+      });
+    await expect(
+      realLoadMap(document.createElement('div'), {
+        features: { type: 'FeatureCollection', features: [] },
+        onError: vi.fn(),
+      }),
+    ).rejects.toThrow('WebGL is unavailable');
+    throwingContext.mockRestore();
   });
 });
 

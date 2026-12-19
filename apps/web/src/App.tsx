@@ -11,7 +11,9 @@ import { LibraryPage } from './library/LibraryPage';
 import type { MapLoader } from './library/mapLoader';
 import type { PlaceSearchFn } from './library/placeSearch';
 import { Layout } from './layout/Layout';
-import { CostsPage, MapPage, TodayPage } from './pages/Pages';
+import type { LoadMapFn } from './map/loadMap';
+import { MapPage } from './map/MapPage';
+import { CostsPage, TodayPage } from './pages/Pages';
 import { PlanPage } from './plan/PlanPage';
 import { SettingsPage } from './settings/SettingsPage';
 
@@ -23,14 +25,17 @@ export interface AppProps {
   queryClient?: QueryClient;
   placeSearch?: PlaceSearchFn | undefined;
   mapLoader?: MapLoader | undefined;
+  loadMap?: LoadMapFn | undefined;
 }
 
 function AppRoutes({
   placeSearch,
   mapLoader,
+  loadMap,
 }: {
   placeSearch?: PlaceSearchFn | undefined;
   mapLoader?: MapLoader | undefined;
+  loadMap?: LoadMapFn | undefined;
 }) {
   const { user, loading } = useAuth();
 
@@ -55,7 +60,7 @@ function AppRoutes({
         />
         <Route path="trips/:tripId/plan" element={<PlanPage placeSearch={placeSearch} />} />
         <Route path="trips/:tripId/costs" element={<CostsPage />} />
-        <Route path="trips/:tripId/map" element={<MapPage />} />
+        <Route path="trips/:tripId/map" element={<MapPage loadMap={loadMap} />} />
         <Route path="trips/:tripId/today" element={<TodayPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/library" replace />} />
@@ -64,7 +69,14 @@ function AppRoutes({
   );
 }
 
-export function App({ dataSource, auth, queryClient, placeSearch, mapLoader }: AppProps = {}) {
+export function App({
+  dataSource,
+  auth,
+  queryClient,
+  placeSearch,
+  mapLoader,
+  loadMap,
+}: AppProps = {}) {
   const [client] = useState(
     () =>
       queryClient ??
@@ -78,7 +90,7 @@ export function App({ dataSource, auth, queryClient, placeSearch, mapLoader }: A
       <DataSourceProvider dataSource={dataSource ?? defaultDataSource}>
         <AuthProvider client={auth ?? defaultAuthClient}>
           <BrowserRouter>
-            <AppRoutes placeSearch={placeSearch} mapLoader={mapLoader} />
+            <AppRoutes placeSearch={placeSearch} mapLoader={mapLoader} loadMap={loadMap} />
           </BrowserRouter>
         </AuthProvider>
       </DataSourceProvider>
