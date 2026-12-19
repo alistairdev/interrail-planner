@@ -42,6 +42,8 @@ pnpm dev
 
 `pnpm setup-user` asks for an email, name and password. Then open http://localhost:5173.
 
+For sample data, set `SEED_PASSWORD` in `.env` and run `pnpm db:seed`, then sign in as `test@example.com`.
+
 With Docker, `docker compose up db` starts Postgres on port 5432, matching the default `DATABASE_URL`.
 
 `pnpm check` runs formatting, types, lint, tests, and checks for unused and duplicated code.

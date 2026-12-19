@@ -1,5 +1,14 @@
 import { asInstant, asLocalDate } from '@interrail/core';
-import { createDb, planItem, reservation, runMigrations, stay, trip, user } from '@interrail/db';
+import {
+  createDb,
+  place,
+  planItem,
+  reservation,
+  runMigrations,
+  stay,
+  trip,
+  user,
+} from '@interrail/db';
 import { describe, expect, it } from 'vitest';
 import { createAuth } from './auth/createAuth.js';
 import { normalizeInstant, normalizeTimestamps } from './instant.js';
@@ -80,5 +89,18 @@ describe('setup user', () => {
     expect(await db.select().from(stay)).toHaveLength(4);
     expect(await db.select().from(reservation)).toHaveLength(3);
     expect(await db.select().from(planItem)).toHaveLength(4);
+    const names = (await db.select({ name: place.name }).from(place)).map((row) => row.name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('lets the sample user sign in with SEED_PASSWORD when one is given', async () => {
+    const db = createDb('pglite://memory');
+    await runMigrations(db);
+    await seedTestDatabase(db, AUTH_CONFIG, 'sample-password-123');
+    const auth = createAuth({ db, ...AUTH_CONFIG }, { allowSignUp: false });
+    const result = await auth.api.signInEmail({
+      body: { email: 'test@example.com', password: 'sample-password-123' },
+    });
+    expect(result.user.email).toBe('test@example.com');
   });
 });

@@ -17,7 +17,7 @@ import {
   trip,
   type Database,
 } from '@interrail/db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import { createAuth, type AuthDeps } from './auth/createAuth.js';
 import { loadEnv } from './env.js';
@@ -84,6 +84,22 @@ async function seedPdfDetails(db: Database, ownerId: string): Promise<void> {
 
   const stayPlaceIds = new Map<string, string>();
   for (const seed of STAY_SEEDS) {
+    // The base seed may already have this place in the library; give it the address instead of
+    // adding a second place with the same name.
+    const existing = await db
+      .select({ id: place.id })
+      .from(place)
+      .where(and(eq(place.ownerId, ownerId), eq(place.name, seed.name)))
+      .limit(1);
+    const existingId = existing[0]?.id;
+    if (existingId !== undefined) {
+      await db
+        .update(place)
+        .set({ address: seed.address, updatedAt: now })
+        .where(eq(place.id, existingId));
+      stayPlaceIds.set(seed.city, existingId);
+      continue;
+    }
     const id = uuidv7();
     stayPlaceIds.set(seed.city, id);
     await db.insert(place).values({
@@ -235,8 +251,14 @@ async function seedPdfDetails(db: Database, ownerId: string): Promise<void> {
 export async function seedTestDatabase(
   db: Database,
   authConfig: Omit<AuthDeps, 'db'>,
+  seedPassword?: string,
 ): Promise<void> {
-  const password = randomBytes(32).toString('base64url');
+  // Without SEED_PASSWORD the sample user gets a password nobody knows, so a seeded database
+  // can't be signed into by accident.
+  const password =
+    seedPassword !== undefined && seedPassword.length > 0
+      ? seedPassword
+      : randomBytes(32).toString('base64url');
   const auth = createAuth({ db, ...authConfig }, { allowSignUp: true });
   const result = await auth.api.signUpEmail({
     body: { email: 'test@example.com', password, name: 'Test User' },
@@ -250,12 +272,16 @@ async function main(): Promise<void> {
   const db = createDb(env.DATABASE_URL);
   try {
     await runMigrations(db);
-    await seedTestDatabase(db, {
-      appOrigin: env.APP_ORIGIN,
-      authUrl: env.BETTER_AUTH_URL,
-      nodeEnv: env.NODE_ENV,
-      secret: env.BETTER_AUTH_SECRET,
-    });
+    await seedTestDatabase(
+      db,
+      {
+        appOrigin: env.APP_ORIGIN,
+        authUrl: env.BETTER_AUTH_URL,
+        nodeEnv: env.NODE_ENV,
+        secret: env.BETTER_AUTH_SECRET,
+      },
+      process.env.SEED_PASSWORD,
+    );
   } finally {
     await closeDb(db);
   }
