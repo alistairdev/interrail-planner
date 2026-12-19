@@ -3,8 +3,5 @@ dist
 coverage
 pnpm-lock.yaml
 *.tsbuildinfo
-AGENTS.md
-interrail-planner-plan.md
-docs/briefs
 .impeccable
 packages/db/migrations

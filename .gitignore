@@ -12,8 +12,3 @@ coverage/
 .impeccable/
 *.tsbuildinfo
 .data/
-
-# Local build notes, not part of the project
-.agent/
-/docs/briefs/
-/interrail-planner-plan.md

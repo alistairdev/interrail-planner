@@ -81,7 +81,9 @@ function groupTravelDays(ordered: DatedSegment[]): TravelDay[] {
 
 function validityWindow(validity: PassInput['validity'], startDate: LocalDate): ValidityWindow {
   const start = startDate;
-  const end = addDays(addMonths(startDate, VALIDITY_MONTHS[validity]), -1); // TO VERIFY against current Interrail conditions (plan section 7, rule 6).
+  // Assumes a pass is valid until the day before the same date next month. Not yet checked
+  // against the current Interrail conditions.
+  const end = addDays(addMonths(startDate, VALIDITY_MONTHS[validity]), -1);
   return { start, end };
 }
 
