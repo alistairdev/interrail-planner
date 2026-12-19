@@ -1,6 +1,7 @@
 import { pass, type Pass } from '@interrail/db';
 import { eq } from 'drizzle-orm';
 import type { ServiceContext } from '../context.js';
+import { ConflictError } from '../errors.js';
 import {
   deleteInChangeSet,
   getRequired,
@@ -15,6 +16,10 @@ import type { InsertRow, UpdateRow } from '../tables.js';
 export async function createPass(ctx: ServiceContext, input: unknown): Promise<Pass> {
   const parsed = parseInput(createPassSchema, input);
   await assertCanAccessTrip(ctx, parsed.tripId);
+  const existing = await listOwned(ctx, pass, eq(pass.tripId, parsed.tripId));
+  if (existing.length > 0) {
+    throw new ConflictError('Trip already has a pass');
+  }
   const values: InsertRow<typeof pass> = {
     ...parsed,
     type: parsed.type ?? 'global',

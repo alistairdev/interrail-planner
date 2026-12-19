@@ -1,28 +1,13 @@
-import { leg, segment, stop, type Leg, type Stop } from '@interrail/db';
+import { leg, segment, type Leg } from '@interrail/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import { runChangeSet, softDeleteRow } from '../changeSet.js';
 import type { ServiceContext } from '../context.js';
-import { ValidationError } from '../errors.js';
 import { getRequired, insertInChangeSet, updateInChangeSet } from '../entityHelpers.js';
 import { assertCanAccessTrip } from '../ownership.js';
-import { findOwned, listOwned } from '../reads.js';
+import { listOwned } from '../reads.js';
+import { assertStopInTrip } from '../relations.js';
 import { createLegSchema, parseInput, updateLegSchema } from '../schemas.js';
 import type { InsertRow, UpdateRow } from '../tables.js';
-
-async function assertStopInTrip(
-  ctx: ServiceContext,
-  tripId: string,
-  stopId: string,
-): Promise<Stop> {
-  const stopRow = await findOwned(ctx, stop, stopId);
-  if (stopRow === null) {
-    throw new ValidationError('Invalid stop');
-  }
-  if (stopRow.tripId !== tripId) {
-    throw new ValidationError('Invalid stop');
-  }
-  return stopRow;
-}
 
 export async function createLeg(ctx: ServiceContext, input: unknown): Promise<Leg> {
   const parsed = parseInput(createLegSchema, input);

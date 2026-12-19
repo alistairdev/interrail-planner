@@ -1,17 +1,22 @@
 import { isInstantString, isLocalDate, isTimeZoneId } from '@interrail/core';
 import {
+  COST_CATEGORIES,
+  COST_STATUSES,
   LEG_MODES,
   LEG_PAYMENTS,
   LEG_STATUSES,
   PASS_CLASSES,
   PASS_TYPES,
   PASS_VALIDITIES,
+  PLAN_ITEM_SLOTS,
   PLACE_KINDS,
   PLACE_MEALS,
   PLACE_PRIORITIES,
   PLACE_SOURCES,
   PLACE_STATUSES,
+  RESERVATION_REQUIRED,
   SEGMENT_SOURCES,
+  STAY_STATUSES,
 } from '@interrail/db';
 import { z } from 'zod';
 import { ValidationError } from './errors.js';
@@ -19,6 +24,9 @@ import { UUIDV7_PATTERN } from './ids.js';
 
 const optionalId = z.string().regex(UUIDV7_PATTERN, 'Invalid id').optional();
 const nullableText = z.string().nullable().optional();
+const nullableId = z.string().regex(UUIDV7_PATTERN, 'Invalid id').nullable().optional();
+const requiredLocalDate = z.string().refine(isLocalDate, 'Invalid local date');
+const rateNumber = z.number().positive();
 const nullableInstant = z.string().refine(isInstantString, 'Invalid instant').nullable().optional();
 const nullableLocalDate = z
   .string()
@@ -171,8 +179,8 @@ const segmentFields = {
   source: z.enum(SEGMENT_SOURCES).optional(),
 };
 
-export const createSegmentSchema = z
-  .object({ id: optionalId, ...segmentFields })
+export const segmentInputObject = z.object({ id: optionalId, ...segmentFields });
+export const createSegmentSchema = segmentInputObject
   .refine(
     (value) => pairIsSet(value.departsAt, value.departsTz),
     'Departure instant and time zone must be set together',
@@ -182,3 +190,77 @@ export const createSegmentSchema = z
     'Arrival instant and time zone must be set together',
   );
 export const updateSegmentSchema = z.object(segmentFields).omit({ legId: true }).partial();
+
+const reservationFields = {
+  segmentId: z.string().regex(UUIDV7_PATTERN, 'Invalid id'),
+  required: z.enum(RESERVATION_REQUIRED).optional(),
+  booked: z.boolean().optional(),
+  bookByDate: nullableLocalDate,
+  opensDate: nullableLocalDate,
+  reference: nullableText,
+  coach: nullableText,
+  seat: nullableText,
+  ticketFileId: nullableId,
+};
+
+export const createReservationSchema = z.object({ id: optionalId, ...reservationFields });
+export const updateReservationSchema = z
+  .object(reservationFields)
+  .omit({ segmentId: true })
+  .partial();
+
+const stayFields = {
+  stopId: z.string().regex(UUIDV7_PATTERN, 'Invalid id'),
+  placeId: z.string().regex(UUIDV7_PATTERN, 'Invalid id'),
+  checkInDate: requiredLocalDate,
+  checkOutDate: requiredLocalDate,
+  checkInTime: nullableText,
+  freeCancelUntil: nullableInstant,
+  freeCancelUntilTz: nullableTimeZone,
+  reference: nullableText,
+  status: z.enum(STAY_STATUSES).optional(),
+};
+
+export const stayInputObject = z.object({ id: optionalId, ...stayFields });
+export const createStaySchema = stayInputObject.refine(
+  (value) => pairIsSet(value.freeCancelUntil, value.freeCancelUntilTz),
+  'Free cancellation instant and time zone must be set together',
+);
+export const stayUpdateObject = z.object(stayFields).omit({ stopId: true }).partial();
+export const updateStaySchema = stayUpdateObject.refine(
+  (value) => pairIsSet(value.freeCancelUntil, value.freeCancelUntilTz),
+  'Free cancellation instant and time zone must be set together',
+);
+
+const planItemFields = {
+  stopId: z.string().regex(UUIDV7_PATTERN, 'Invalid id'),
+  placeId: z.string().regex(UUIDV7_PATTERN, 'Invalid id'),
+  date: nullableLocalDate,
+  slot: z.enum(PLAN_ITEM_SLOTS).optional(),
+  fixedTime: nullableText,
+  booked: z.boolean().optional(),
+};
+
+export const createPlanItemSchema = z.object({ id: optionalId, ...planItemFields });
+export const updatePlanItemSchema = z.object(planItemFields).omit({ stopId: true }).partial();
+
+const moneySchema = z.object({
+  amountMinor: safeInt,
+  currency: currencyField,
+});
+
+const costFields = {
+  tripId: z.string().regex(UUIDV7_PATTERN, 'Invalid id'),
+  stopId: nullableId,
+  category: z.enum(COST_CATEGORIES),
+  linkedType: nullableText,
+  linkedId: nullableId,
+  amount: moneySchema,
+  rate: rateNumber,
+  rateDate: requiredLocalDate,
+  rateSource: z.enum(['manual', 'frankfurter']),
+  status: z.enum(COST_STATUSES).optional(),
+};
+
+export const createCostSchema = z.object({ id: optionalId, ...costFields });
+export const updateCostSchema = z.object(costFields).omit({ tripId: true }).partial();

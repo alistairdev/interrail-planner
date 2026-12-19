@@ -130,13 +130,13 @@ export const apiToken = pgTable(
     name: text('name').notNull(),
     tokenPrefix: text('token_prefix').notNull(),
     tokenHash: text('token_hash').notNull(),
-    scopes: text('scopes').notNull(),
+    scopes: text('scopes').array().notNull(),
     lastUsedAt: timestamptz('last_used_at'),
     revokedAt: timestamptz('revoked_at'),
   },
   (t) => [
     index('api_token_owner_id_idx').on(t.ownerId),
-    check('api_token_scopes_check', textIn(t.scopes, API_TOKEN_SCOPES)),
+    check('api_token_scopes_check', textArrayCheck(t.scopes, API_TOKEN_SCOPES)),
   ],
 );
 

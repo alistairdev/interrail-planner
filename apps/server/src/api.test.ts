@@ -1,0 +1,1132 @@
+import { changeLog, createDb, runMigrations, user } from '@interrail/db';
+import { seedTestData } from '../../../packages/db/src/seed.js';
+import { eq } from 'drizzle-orm';
+import { uuidv7 } from 'uuidv7';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from './app.js';
+import { hashPassword } from './auth/password.js';
+import { upsertUser } from './auth/service.js';
+import type { Database } from '@interrail/db';
+
+const ORIGIN = 'http://localhost:3000';
+const PASSWORD = 'correct horse battery staple';
+
+interface MutableClock {
+  now(): string;
+  set(value: string): void;
+}
+
+function makeClock(initial: string): MutableClock {
+  let current = initial;
+  return {
+    now: () => current,
+    set: (value: string) => {
+      current = value;
+    },
+  };
+}
+
+function makeApp(db: Database, clock: MutableClock, nodeEnv = 'test') {
+  return createApp({
+    db,
+    checkDatabase: () => Promise.resolve(true),
+    appOrigin: ORIGIN,
+    nodeEnv,
+    clock,
+  });
+}
+
+async function setupTestApp(): Promise<{
+  db: Database;
+  clock: MutableClock;
+  app: ReturnType<typeof createApp>;
+}> {
+  const db = createDb('pglite://memory');
+  await runMigrations(db);
+  const clock = makeClock('2027-05-02T10:00:00Z');
+  const app = makeApp(db, clock);
+  return { db, clock, app };
+}
+
+const STANDARD_SEGMENT = {
+  position: 0,
+  fromStation: 'Wien Hbf',
+  toStation: 'Budapest-Keleti',
+  departsAt: '2027-05-03T08:00:00Z',
+  departsTz: 'Europe/Vienna',
+  arrivesAt: '2027-05-03T10:30:00Z',
+  arrivesTz: 'Europe/Budapest',
+  usesPass: true,
+};
+
+interface RequestOptions {
+  cookie?: string;
+  bearer?: string;
+  origin?: string;
+  body?: unknown;
+  ip?: string;
+  headers?: Record<string, string>;
+}
+
+async function call(
+  app: ReturnType<typeof createApp>,
+  method: string,
+  path: string,
+  options: RequestOptions = {},
+) {
+  const headers: Record<string, string> = { ...(options.headers ?? {}) };
+  if (options.cookie !== undefined) {
+    headers.cookie = options.cookie;
+  }
+  if (options.bearer !== undefined) {
+    headers.authorization = `Bearer ${options.bearer}`;
+  }
+  if (options.origin !== undefined) {
+    headers.origin = options.origin;
+  }
+  if (options.ip !== undefined) {
+    headers['x-forwarded-for'] = options.ip;
+  }
+  const init: RequestInit = { method, headers };
+  if (options.body !== undefined) {
+    headers['content-type'] = 'application/json';
+    init.body = JSON.stringify(options.body);
+  }
+  return app.request(path, init);
+}
+
+function cookiePair(res: Response): string {
+  const header = res.headers.get('set-cookie');
+  if (header === null) {
+    throw new Error('Missing set-cookie header');
+  }
+  const pair = header.split(';')[0];
+  if (pair === undefined) {
+    throw new Error('Invalid set-cookie header');
+  }
+  return pair;
+}
+
+async function login(
+  app: ReturnType<typeof createApp>,
+  email: string,
+  password = PASSWORD,
+  ip?: string,
+): Promise<{ res: Response; cookie: string }> {
+  const res = await call(app, 'POST', '/api/v1/auth/login', {
+    body: { email, password },
+    ...(ip === undefined ? {} : { ip }),
+  });
+  return { res, cookie: res.status === 200 ? cookiePair(res) : '' };
+}
+
+let emailCounter = 0;
+
+async function makeUser(
+  db: Database,
+  app: ReturnType<typeof createApp>,
+  clock: MutableClock,
+): Promise<{ email: string; userId: string; cookie: string }> {
+  emailCounter += 1;
+  const email = `api${String(emailCounter)}@example.com`;
+  const row = await upsertUser(
+    db,
+    {
+      email,
+      displayName: `User ${String(emailCounter)}`,
+      passwordHash: await hashPassword(PASSWORD),
+    },
+    clock,
+  );
+  const { res, cookie } = await login(app, email);
+  expect(res.status).toBe(200);
+  return { email, userId: row.id, cookie };
+}
+
+async function authCall(
+  app: ReturnType<typeof createApp>,
+  cookie: string,
+  method: string,
+  path: string,
+  body?: unknown,
+  extra: RequestOptions = {},
+) {
+  return call(app, method, path, {
+    cookie,
+    ...(method === 'GET' ? {} : { origin: ORIGIN }),
+    ...(body === undefined ? {} : { body }),
+    ...extra,
+  });
+}
+
+async function json<T>(res: Response): Promise<T> {
+  return (await res.json()) as T;
+}
+
+interface IdRow {
+  id: string;
+  version?: number;
+}
+async function addStop(
+  app: ReturnType<typeof createApp>,
+  cookie: string,
+  tripId: string,
+  position: number,
+  nights: number,
+): Promise<IdRow> {
+  const res = await authCall(app, cookie, 'POST', `/api/v1/trips/${tripId}/stops`, {
+    position,
+    city: 'Budapest',
+    country: 'HU',
+    lat: 47.5,
+    lon: 19.04,
+    timeZone: 'Europe/Budapest',
+    nights,
+  });
+  return json<IdRow>(res);
+}
+
+interface ErrorBody {
+  error: { code: string; message: string; details?: { current?: IdRow } };
+  sideEffects?: {
+    passUsage: { daysUsedChange: number };
+    stopDates: { before: unknown[]; after: unknown[] };
+    checks: { added: unknown[]; resolved: unknown[] };
+    lostFreeCancellation: { stayId: string } | null;
+  };
+}
+
+let db: Database;
+let clock: MutableClock;
+let app: ReturnType<typeof createApp>;
+
+beforeAll(async () => {
+  const setup = await setupTestApp();
+  db = setup.db;
+  clock = setup.clock;
+  app = setup.app;
+});
+
+describe('authentication and sessions', () => {
+  it('logs in with right and wrong passwords and enforces the login limit', async () => {
+    const email = 'login@example.com';
+    await upsertUser(
+      db,
+      { email, displayName: 'Login User', passwordHash: await hashPassword(PASSWORD) },
+      clock,
+    );
+    const wrong = await login(app, email, 'wrong password', '10.0.0.1');
+    expect(wrong.res.status).toBe(401);
+    expect(await wrong.res.text()).toContain('unauthorized');
+    const unknown = await login(app, 'missing@example.com', PASSWORD, '10.0.0.2');
+    expect(unknown.res.status).toBe(401);
+    const ok = await login(app, email, PASSWORD, '10.0.0.1');
+    expect(ok.res.status).toBe(200);
+    const setCookie = ok.res.headers.get('set-cookie') ?? '';
+    expect(setCookie).toContain('irp_session=');
+    expect(setCookie).toContain('HttpOnly');
+    expect(setCookie).toContain('SameSite=Lax');
+    expect(setCookie).toContain('Path=/');
+    expect(setCookie).toContain('Max-Age=7776000');
+    expect(setCookie).not.toContain('Secure');
+
+    const limitedEmail = 'limited@example.com';
+    await upsertUser(
+      db,
+      { email: limitedEmail, displayName: 'Limited', passwordHash: await hashPassword(PASSWORD) },
+      clock,
+    );
+    for (let i = 0; i < 10; i += 1) {
+      const failed = await login(app, limitedEmail, 'nope', '10.0.1.1');
+      expect(failed.res.status).toBe(401);
+    }
+    const blocked = await login(app, limitedEmail, PASSWORD, '10.0.1.1');
+    expect(blocked.res.status).toBe(429);
+    clock.set('2027-05-02T10:16:00Z');
+    const afterWindow = await login(app, limitedEmail, PASSWORD, '10.0.1.1');
+    expect(afterWindow.res.status).toBe(200);
+
+    for (let i = 0; i < 10; i += 1) {
+      const failed = await login(app, `ip${String(i)}@example.com`, 'nope', '10.0.2.1');
+      expect(failed.res.status).toBe(401);
+    }
+    const ipBlocked = await login(app, 'new@example.com', PASSWORD, '10.0.2.1');
+    expect(ipBlocked.res.status).toBe(429);
+    clock.set('2027-05-02T10:00:00Z');
+  });
+
+  it('rejects unauthenticated requests and returns me and revokes on logout', async () => {
+    const unauth = await call(app, 'GET', '/api/v1/trips');
+    expect(unauth.status).toBe(401);
+    const badBearer = await call(app, 'GET', '/api/v1/trips', { bearer: 'irp_unknown' });
+    expect(badBearer.status).toBe(401);
+    const badHeader = await call(app, 'GET', '/api/v1/trips', {
+      headers: { authorization: 'Basic abc' },
+    });
+    expect(badHeader.status).toBe(401);
+
+    const { cookie, email, userId } = await makeUser(db, app, clock);
+    const me = await authCall(app, cookie, 'GET', '/api/v1/auth/me');
+    expect(me.status).toBe(200);
+    const meBody = await json<Record<string, unknown>>(me);
+    expect(meBody.email).toBe(email);
+    expect(meBody.id).toBe(userId);
+    expect('passwordHash' in meBody).toBe(false);
+
+    const logout = await authCall(app, cookie, 'POST', '/api/v1/auth/logout');
+    expect(logout.status).toBe(200);
+    const afterLogout = await authCall(app, cookie, 'GET', '/api/v1/auth/me');
+    expect(afterLogout.status).toBe(401);
+  });
+
+  it('uses a session cookie on protected routes and enforces CSRF origin', async () => {
+    const { cookie } = await makeUser(db, app, clock);
+    const trips = await authCall(app, cookie, 'GET', '/api/v1/trips');
+    expect(trips.status).toBe(200);
+    const noOrigin = await call(app, 'POST', '/api/v1/trips', {
+      cookie,
+      body: { name: 'No origin' },
+    });
+    expect(noOrigin.status).toBe(403);
+    const wrongOrigin = await call(app, 'POST', '/api/v1/trips', {
+      cookie,
+      origin: 'http://evil.example',
+      body: { name: 'Bad origin' },
+    });
+    expect(wrongOrigin.status).toBe(403);
+    const withOrigin = await authCall(app, cookie, 'POST', '/api/v1/trips', { name: 'Good' });
+    expect(withOrigin.status).toBe(201);
+  });
+
+  it('supports bearer tokens, records token actor and refuses bearer on token routes', async () => {
+    const { cookie, userId } = await makeUser(db, app, clock);
+    const tokenRes = await authCall(app, cookie, 'POST', '/api/v1/tokens', {
+      name: 'claude',
+      scopes: ['read', 'write'],
+    });
+    expect(tokenRes.status).toBe(201);
+    const created = await json<{
+      token: string;
+      id: string;
+      tokenPrefix: string;
+      scopes: string[];
+      name: string;
+    }>(tokenRes);
+    expect(created.token.startsWith('irp_')).toBe(true);
+    expect(created.token.length).toBe(4 + 43);
+    expect(created.tokenPrefix).toBe(created.token.slice(4, 12));
+    expect(created.scopes).toEqual(['read', 'write']);
+    expect('tokenHash' in created).toBe(false);
+
+    const list = await authCall(app, cookie, 'GET', '/api/v1/tokens');
+    expect(list.status).toBe(200);
+    const listed = await json<Record<string, unknown>[]>(list);
+    expect(listed).toHaveLength(1);
+    expect('tokenHash' in (listed[0] ?? {})).toBe(false);
+
+    const bearerCreate = await call(app, 'POST', '/api/v1/trips', {
+      bearer: created.token,
+      body: { name: 'Token Trip' },
+    });
+    expect(bearerCreate.status).toBe(201);
+    const trip = await json<IdRow>(bearerCreate);
+    const bearerGet = await call(app, 'GET', '/api/v1/trips', { bearer: created.token });
+    expect(bearerGet.status).toBe(200);
+    const rows = await db.select().from(changeLog).where(eq(changeLog.ownerId, userId));
+    expect(rows.some((row) => row.actor === 'claude' && row.entity === 'trip')).toBe(true);
+
+    for (const method of ['GET', 'POST', 'DELETE'] as const) {
+      const path = method === 'DELETE' ? `/api/v1/tokens/${trip.id}` : '/api/v1/tokens';
+      const refused = await call(app, method, path, {
+        bearer: created.token,
+        ...(method === 'POST' ? { body: { name: 'x', scopes: ['read'] } } : {}),
+      });
+      expect(refused.status).toBe(403);
+    }
+
+    const readTokenRes = await authCall(app, cookie, 'POST', '/api/v1/tokens', {
+      name: 'reader',
+      scopes: ['read'],
+    });
+    const readToken = await json<{ token: string; id: string }>(readTokenRes);
+    const readGet = await call(app, 'GET', '/api/v1/trips', { bearer: readToken.token });
+    expect(readGet.status).toBe(200);
+    const readPost = await call(app, 'POST', '/api/v1/trips', {
+      bearer: readToken.token,
+      body: { name: 'Nope' },
+    });
+    expect(readPost.status).toBe(403);
+
+    const revoke = await authCall(app, cookie, 'DELETE', `/api/v1/tokens/${created.id}`);
+    expect(revoke.status).toBe(200);
+    const revokedBody = await json<{ revokedAt: string }>(revoke);
+    expect(revokedBody.revokedAt).not.toBeNull();
+    const afterRevoke = await call(app, 'GET', '/api/v1/trips', { bearer: created.token });
+    expect(afterRevoke.status).toBe(401);
+  });
+
+  it('sets Secure cookies outside development and test', async () => {
+    const prodApp = makeApp(db, clock, 'production');
+    const email = 'secure@example.com';
+    await upsertUser(
+      db,
+      { email, displayName: 'Secure', passwordHash: await hashPassword(PASSWORD) },
+      clock,
+    );
+    const { res } = await login(prodApp, email);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('set-cookie') ?? '').toContain('Secure');
+  });
+});
+
+describe('API CRUD, locking, versions and ownership', () => {
+  async function setupTrip() {
+    const user = await makeUser(db, app, clock);
+    const tripRes = await authCall(app, user.cookie, 'POST', '/api/v1/trips', {
+      name: 'API Trip',
+      startDate: '2027-05-01',
+      budgetTotalMinor: 100000,
+    });
+    const trip = await json<IdRow>(tripRes);
+    const stopRes = await authCall(app, user.cookie, 'POST', `/api/v1/trips/${trip.id}/stops`, {
+      position: 0,
+      city: 'Vienna',
+      country: 'AT',
+      lat: 48.2,
+      lon: 16.37,
+      timeZone: 'Europe/Vienna',
+      nights: 2,
+    });
+    const stop = await json<IdRow>(stopRes);
+    return { ...user, tripId: trip.id, stopId: stop.id };
+  }
+
+  it('handles trips, pass, places, stops, legs, segments, reservations, stays, plan items, costs and undo', async () => {
+    const { cookie, tripId, stopId } = await setupTrip();
+
+    const invalidBody = await authCall(app, cookie, 'POST', '/api/v1/trips', { name: '' });
+    expect(invalidBody.status).toBe(400);
+    const invalidBodyJson = await json<ErrorBody>(invalidBody);
+    expect(invalidBodyJson.error.code).toBe('validation');
+
+    const tripGet = await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}`);
+    expect(tripGet.status).toBe(200);
+    const tripPatch = await authCall(app, cookie, 'PATCH', `/api/v1/trips/${tripId}`, {
+      name: 'Renamed',
+      version: 1,
+    });
+    expect(tripPatch.status).toBe(200);
+    const tripPatched = await json<IdRow>(tripPatch);
+    expect(tripPatched.version).toBe(2);
+
+    const passCreate = await authCall(app, cookie, 'POST', `/api/v1/trips/${tripId}/pass`, {
+      travelDays: 7,
+    });
+    expect(passCreate.status).toBe(201);
+    await json<IdRow>(passCreate);
+    const passDup = await authCall(app, cookie, 'POST', `/api/v1/trips/${tripId}/pass`, {
+      travelDays: 7,
+    });
+    expect(passDup.status).toBe(409);
+    const passGet = await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/pass`);
+    expect(passGet.status).toBe(200);
+    const passPatch = await authCall(app, cookie, 'PATCH', `/api/v1/trips/${tripId}/pass`, {
+      notes: 'pass notes',
+      version: 1,
+    });
+    expect(passPatch.status).toBe(200);
+
+    const placeRes = await authCall(app, cookie, 'POST', '/api/v1/places', {
+      name: 'Museum',
+      kind: 'attraction',
+      city: 'Vienna',
+      country: 'AT',
+      priceLevel: 2,
+      links: [{ url: 'https://example.test/museum', label: 'Site' }],
+    });
+    expect(placeRes.status).toBe(201);
+    const place = await json<IdRow & { links: { id: string }[] }>(placeRes);
+    expect(place.links).toHaveLength(1);
+    const placeList = await authCall(app, cookie, 'GET', '/api/v1/places');
+    expect(placeList.status).toBe(200);
+    const placeGet = await authCall(app, cookie, 'GET', `/api/v1/places/${place.id}`);
+    expect(placeGet.status).toBe(200);
+    const placePatch = await authCall(app, cookie, 'PATCH', `/api/v1/places/${place.id}`, {
+      name: 'Museum Updated',
+      links: [{ url: 'https://example.test/new', label: 'New' }],
+      version: 1,
+    });
+    expect(placePatch.status).toBe(200);
+
+    const secondStop = await addStop(app, cookie, tripId, 1, 2);
+    const stopList = await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/stops`);
+    expect(stopList.status).toBe(200);
+    const stopPatch = await authCall(
+      app,
+      cookie,
+      'PATCH',
+      `/api/v1/trips/${tripId}/stops/${stopId}`,
+      {
+        notes: 'stop notes',
+        version: 1,
+      },
+    );
+    expect(stopPatch.status).toBe(200);
+    const stopGet = await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/stops/${stopId}`);
+    expect(stopGet.status).toBe(200);
+    const move = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/stops/${stopId}/move`,
+      { position: 1 },
+    );
+    expect(move.status).toBe(200);
+    const moved = await json<IdRow>(move);
+    expect(moved.id).toBe(stopId);
+
+    const legRes = await authCall(app, cookie, 'POST', `/api/v1/trips/${tripId}/legs`, {
+      fromStopId: stopId,
+      toStopId: secondStop.id,
+      mode: 'train',
+      payment: 'pass',
+      status: 'idea',
+    });
+    expect(legRes.status).toBe(201);
+    const leg = await json<IdRow>(legRes);
+    const legList = await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/legs`);
+    expect(legList.status).toBe(200);
+    const legGet = await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/legs/${leg.id}`);
+    expect(legGet.status).toBe(200);
+    const legPatch = await authCall(
+      app,
+      cookie,
+      'PATCH',
+      `/api/v1/trips/${tripId}/legs/${leg.id}`,
+      {
+        notes: 'leg notes',
+        version: 1,
+      },
+    );
+    expect(legPatch.status).toBe(200);
+
+    const segmentRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/legs/${leg.id}/segments`,
+      STANDARD_SEGMENT,
+    );
+    expect(segmentRes.status).toBe(201);
+    const segment = await json<IdRow & { departsAt: string }>(segmentRes);
+    expect(segment.departsAt).toBe('2027-05-03T08:00:00Z');
+    const segmentList = await authCall(
+      app,
+      cookie,
+      'GET',
+      `/api/v1/trips/${tripId}/legs/${leg.id}/segments`,
+    );
+    expect(segmentList.status).toBe(200);
+    const segmentGet = await authCall(
+      app,
+      cookie,
+      'GET',
+      `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}`,
+    );
+    expect(segmentGet.status).toBe(200);
+    const segmentPatch = await authCall(
+      app,
+      cookie,
+      'PATCH',
+      `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}`,
+      { operator: 'Test Rail', version: 1 },
+    );
+    expect(segmentPatch.status).toBe(200);
+
+    const reservationRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}/reservations`,
+      { required: 'yes', booked: false, bookByDate: '2027-04-20' },
+    );
+    expect(reservationRes.status).toBe(201);
+    const reservation = await json<IdRow>(reservationRes);
+    const reservationList = await authCall(
+      app,
+      cookie,
+      'GET',
+      `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}/reservations`,
+    );
+    expect(reservationList.status).toBe(200);
+    const reservationGet = await authCall(
+      app,
+      cookie,
+      'GET',
+      `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}/reservations/${reservation.id}`,
+    );
+    expect(reservationGet.status).toBe(200);
+    const reservationPatch = await authCall(
+      app,
+      cookie,
+      'PATCH',
+      `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}/reservations/${reservation.id}`,
+      { reference: 'ABC123', version: 1 },
+    );
+    expect(reservationPatch.status).toBe(200);
+
+    const stayRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/stops/${stopId}/stays`,
+      {
+        placeId: place.id,
+        checkInDate: '2027-05-01',
+        checkOutDate: '2027-05-03',
+        status: 'considering',
+        freeCancelUntil: '2027-06-01T12:00:00Z',
+        freeCancelUntilTz: 'Europe/Vienna',
+      },
+    );
+    expect(stayRes.status).toBe(201);
+    const stay = await json<IdRow>(stayRes);
+    const stayList = await authCall(
+      app,
+      cookie,
+      'GET',
+      `/api/v1/trips/${tripId}/stops/${stopId}/stays`,
+    );
+    expect(stayList.status).toBe(200);
+    const stayGet = await authCall(
+      app,
+      cookie,
+      'GET',
+      `/api/v1/trips/${tripId}/stops/${stopId}/stays/${stay.id}`,
+    );
+    expect(stayGet.status).toBe(200);
+    const stayPatch = await authCall(
+      app,
+      cookie,
+      'PATCH',
+      `/api/v1/trips/${tripId}/stops/${stopId}/stays/${stay.id}`,
+      { reference: 'HOTEL1', version: 1 },
+    );
+    expect(stayPatch.status).toBe(200);
+
+    const planItemRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/stops/${stopId}/plan-items`,
+      { placeId: place.id, date: '2027-05-02', slot: 'morning' },
+    );
+    expect(planItemRes.status).toBe(201);
+    const planItem = await json<IdRow>(planItemRes);
+    const planList = await authCall(
+      app,
+      cookie,
+      'GET',
+      `/api/v1/trips/${tripId}/stops/${stopId}/plan-items`,
+    );
+    expect(planList.status).toBe(200);
+    const planGet = await authCall(
+      app,
+      cookie,
+      'GET',
+      `/api/v1/trips/${tripId}/stops/${stopId}/plan-items/${planItem.id}`,
+    );
+    expect(planGet.status).toBe(200);
+    const planPatch = await authCall(
+      app,
+      cookie,
+      'PATCH',
+      `/api/v1/trips/${tripId}/stops/${stopId}/plan-items/${planItem.id}`,
+      { booked: true, version: 1 },
+    );
+    expect(planPatch.status).toBe(200);
+
+    const costRes = await authCall(app, cookie, 'POST', `/api/v1/trips/${tripId}/costs`, {
+      stopId,
+      category: 'activity',
+      linkedType: 'plan_item',
+      linkedId: planItem.id,
+      amount: { amountMinor: 10000, currency: 'EUR' },
+      rate: 1.2,
+      rateDate: '2027-05-01',
+      rateSource: 'manual',
+      status: 'planned',
+    });
+    expect(costRes.status).toBe(201);
+    const cost = await json<
+      IdRow & { gbpMinor: number; rateSource: string; rate: string; amountMinor: number }
+    >(costRes);
+    expect(cost.gbpMinor).toBe(8333);
+    expect(cost.rateSource).toBe('manual');
+    expect(cost.amountMinor).toBe(10000);
+    const costList = await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/costs`);
+    expect(costList.status).toBe(200);
+    const costGet = await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/costs/${cost.id}`);
+    expect(costGet.status).toBe(200);
+    const costPatch = await authCall(
+      app,
+      cookie,
+      'PATCH',
+      `/api/v1/trips/${tripId}/costs/${cost.id}`,
+      {
+        status: 'booked',
+        version: 1,
+      },
+    );
+    expect(costPatch.status).toBe(200);
+    const costAmountPatch = await authCall(
+      app,
+      cookie,
+      'PATCH',
+      `/api/v1/trips/${tripId}/costs/${cost.id}`,
+      { amount: { amountMinor: 12000, currency: 'EUR' }, rate: 1.2, version: 2 },
+    );
+    expect(costAmountPatch.status).toBe(200);
+    const costActual = await authCall(app, cookie, 'PATCH', `/api/v1/costs/${cost.id}/actual`, {
+      gbpMinor: 9000,
+      version: 3,
+    });
+    expect(costActual.status).toBe(200);
+    const actualRow = await json<IdRow & { gbpMinor: number; rateSource: string }>(costActual);
+    expect(actualRow.gbpMinor).toBe(9000);
+    expect(actualRow.rateSource).toBe('actual');
+
+    const fullRes = await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/full`);
+    expect(fullRes.status).toBe(200);
+    const full = await json<{
+      today: string;
+      stops: { arrivalDate: string; departureDate: string }[];
+      legs: { segments: { reservations: unknown[] }[] }[];
+      planItems: { place: { name: string } }[];
+      checks: unknown[];
+      budget: { totals: { pool: number } };
+      passUsage: { daysUsed: number };
+      costs: unknown[];
+    }>(fullRes);
+    expect(full.today).toBe('2027-05-02');
+    expect(full.stops[0]?.arrivalDate).toBe('2027-05-01');
+    expect(full.legs[0]?.segments[0]?.reservations).toHaveLength(1);
+    expect(full.planItems[0]?.place.name).toBe('Museum Updated');
+    expect(Array.isArray(full.checks)).toBe(true);
+    expect(full.budget.totals.pool).toBe(100000);
+    expect(full.passUsage.daysUsed).toBe(1);
+    expect(full.costs).toHaveLength(1);
+
+    const undo = await authCall(app, cookie, 'POST', '/api/v1/undo');
+    expect(undo.status).toBe(200);
+    const undoBody = await json<{ changeSetId: string }>(undo);
+    expect(undoBody.changeSetId).toBeTruthy();
+
+    const deleteReservation = await authCall(
+      app,
+      cookie,
+      'DELETE',
+      `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}/reservations/${reservation.id}`,
+    );
+    expect(deleteReservation.status).toBe(200);
+    const deleteSegment = await authCall(
+      app,
+      cookie,
+      'DELETE',
+      `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}`,
+    );
+    expect(deleteSegment.status).toBe(200);
+    const deleteStay = await authCall(
+      app,
+      cookie,
+      'DELETE',
+      `/api/v1/trips/${tripId}/stops/${stopId}/stays/${stay.id}`,
+    );
+    expect(deleteStay.status).toBe(200);
+    const deletePlan = await authCall(
+      app,
+      cookie,
+      'DELETE',
+      `/api/v1/trips/${tripId}/stops/${stopId}/plan-items/${planItem.id}`,
+    );
+    expect(deletePlan.status).toBe(200);
+    const deleteCost = await authCall(
+      app,
+      cookie,
+      'DELETE',
+      `/api/v1/trips/${tripId}/costs/${cost.id}`,
+    );
+    expect(deleteCost.status).toBe(200);
+    const deleteLeg = await authCall(
+      app,
+      cookie,
+      'DELETE',
+      `/api/v1/trips/${tripId}/legs/${leg.id}`,
+    );
+    expect(deleteLeg.status).toBe(200);
+    const deleteStop = await authCall(
+      app,
+      cookie,
+      'DELETE',
+      `/api/v1/trips/${tripId}/stops/${stopId}`,
+    );
+    expect(deleteStop.status).toBe(200);
+    const deletePlace = await authCall(app, cookie, 'DELETE', `/api/v1/places/${place.id}`);
+    expect(deletePlace.status).toBe(200);
+    const deletePass = await authCall(app, cookie, 'DELETE', `/api/v1/trips/${tripId}/pass`);
+    expect(deletePass.status).toBe(200);
+    const deleteTrip = await authCall(app, cookie, 'DELETE', `/api/v1/trips/${tripId}`);
+    expect(deleteTrip.status).toBe(200);
+  });
+
+  it('returns 404 when there is nothing to undo', async () => {
+    const { cookie } = await makeUser(db, app, clock);
+    const res = await authCall(app, cookie, 'POST', '/api/v1/undo');
+    expect(res.status).toBe(404);
+  });
+
+  it('detects version conflicts and returns the current row', async () => {
+    const { cookie, tripId } = await setupTrip();
+    const conflict = await authCall(app, cookie, 'PATCH', `/api/v1/trips/${tripId}`, {
+      name: 'Stale',
+      version: 99,
+    });
+    expect(conflict.status).toBe(409);
+    const body = await json<ErrorBody>(conflict);
+    expect(body.error.code).toBe('version_conflict');
+    expect(body.error.details?.current?.id).toBe(tripId);
+    expect(body.error.details?.current?.version).toBe(1);
+  });
+
+  it('locks booked stays, legs and reservations and reports side effects', async () => {
+    const { cookie, tripId, stopId } = await setupTrip();
+    const passSetup = await authCall(app, cookie, 'POST', `/api/v1/trips/${tripId}/pass`, {});
+    expect(passSetup.status).toBe(201);
+    clock.set('2027-07-01T10:00:00Z');
+    const placeRes = await authCall(app, cookie, 'POST', '/api/v1/places', {
+      name: 'Locked Stay Place',
+      kind: 'stay',
+      city: 'Vienna',
+    });
+    const place = await json<IdRow>(placeRes);
+    const stayRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/stops/${stopId}/stays`,
+      {
+        placeId: place.id,
+        checkInDate: '2027-05-01',
+        checkOutDate: '2027-05-03',
+        status: 'booked',
+        reference: 'ORIGINAL',
+        freeCancelUntil: '2027-06-01T12:00:00Z',
+        freeCancelUntilTz: 'Europe/Vienna',
+      },
+    );
+    const stay = await json<IdRow>(stayRes);
+    const patchPath = `/api/v1/trips/${tripId}/stops/${stopId}/stays/${stay.id}`;
+    const dryRun = await authCall(app, cookie, 'PATCH', patchPath, {
+      reference: 'CHANGED',
+      version: 1,
+    });
+    expect(dryRun.status).toBe(409);
+    const dryBody = await json<ErrorBody>(dryRun);
+    expect(dryBody.error.code).toBe('locked');
+    expect(dryBody.sideEffects?.lostFreeCancellation?.stayId).toBe(stay.id);
+    expect(dryBody.sideEffects?.passUsage.daysUsedChange).toBe(0);
+    expect(Array.isArray(dryBody.sideEffects?.checks.added)).toBe(true);
+    const unchanged = await authCall(app, cookie, 'GET', patchPath);
+    const unchangedBody = await json<{ reference: string; version: number }>(unchanged);
+    expect(unchangedBody.reference).toBe('ORIGINAL');
+    expect(unchangedBody.version).toBe(1);
+
+    const confirmed = await authCall(app, cookie, 'PATCH', `${patchPath}?confirm=true`, {
+      reference: 'CHANGED',
+      version: 1,
+    });
+    expect(confirmed.status).toBe(200);
+    const confirmedBody = await json<{ reference: string; version: number }>(confirmed);
+    expect(confirmedBody.reference).toBe('CHANGED');
+    expect(confirmedBody.version).toBe(2);
+
+    const deleteStayDry = await authCall(app, cookie, 'DELETE', patchPath);
+    expect(deleteStayDry.status).toBe(409);
+    const deleteStayConfirmed = await authCall(app, cookie, 'DELETE', `${patchPath}?confirm=true`);
+    expect(deleteStayConfirmed.status).toBe(200);
+
+    const secondStop = await addStop(app, cookie, tripId, 1, 1);
+    const legRes = await authCall(app, cookie, 'POST', `/api/v1/trips/${tripId}/legs`, {
+      fromStopId: stopId,
+      toStopId: secondStop.id,
+      status: 'booked',
+    });
+    const leg = await json<IdRow>(legRes);
+    const segRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/legs/${leg.id}/segments`,
+      STANDARD_SEGMENT,
+    );
+    const segment = await json<IdRow>(segRes);
+    const resRes = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}/reservations`,
+      { required: 'yes', booked: true, bookByDate: '2027-04-20' },
+    );
+    const reservation = await json<IdRow>(resRes);
+    const resPath = `/api/v1/trips/${tripId}/legs/${leg.id}/segments/${segment.id}/reservations/${reservation.id}`;
+    const resDry = await authCall(app, cookie, 'PATCH', resPath, { booked: false, version: 1 });
+    expect(resDry.status).toBe(409);
+    const resDryBody = await json<ErrorBody>(resDry);
+    expect(resDryBody.sideEffects?.lostFreeCancellation).toBeNull();
+    expect(resDryBody.sideEffects?.checks.added.length).toBeGreaterThan(0);
+    const resConfirm = await authCall(app, cookie, 'PATCH', `${resPath}?confirm=true`, {
+      booked: false,
+      version: 1,
+    });
+    expect(resConfirm.status).toBe(200);
+
+    const legPath = `/api/v1/trips/${tripId}/legs/${leg.id}`;
+    const legDry = await authCall(app, cookie, 'DELETE', legPath);
+    expect(legDry.status).toBe(409);
+    const legDryBody = await json<ErrorBody>(legDry);
+    expect(legDryBody.sideEffects?.passUsage.daysUsedChange).toBe(-1);
+    const legCheck = await authCall(app, cookie, 'GET', legPath);
+    expect(legCheck.status).toBe(200);
+    const legConfirm = await authCall(app, cookie, 'DELETE', `${legPath}?confirm=true`);
+    expect(legConfirm.status).toBe(200);
+    clock.set('2027-05-02T10:00:00Z');
+  });
+
+  it('returns 404 for another user on every verb and does not leak records', async () => {
+    const owner = await setupTrip();
+    const other = await makeUser(db, app, clock);
+    const placeRes = await authCall(app, owner.cookie, 'POST', '/api/v1/places', {
+      name: 'Owner Place',
+      kind: 'food',
+    });
+    const place = await json<IdRow>(placeRes);
+    const passRes = await authCall(
+      app,
+      owner.cookie,
+      'POST',
+      `/api/v1/trips/${owner.tripId}/pass`,
+      {},
+    );
+    expect(passRes.status).toBe(201);
+    const foreign = other.cookie;
+
+    const attempts: Promise<Response>[] = [
+      authCall(app, foreign, 'GET', `/api/v1/trips/${owner.tripId}`),
+      authCall(app, foreign, 'PATCH', `/api/v1/trips/${owner.tripId}`, { name: 'Nope' }),
+      authCall(app, foreign, 'DELETE', `/api/v1/trips/${owner.tripId}`),
+      authCall(app, foreign, 'GET', `/api/v1/trips/${owner.tripId}/full`),
+      authCall(app, foreign, 'GET', `/api/v1/trips/${owner.tripId}/stops`),
+      authCall(app, foreign, 'POST', `/api/v1/trips/${owner.tripId}/stops`, {
+        position: 0,
+        city: 'X',
+        country: 'AT',
+        lat: 48,
+        lon: 16,
+        timeZone: 'Europe/Vienna',
+        nights: 1,
+      }),
+      authCall(app, foreign, 'GET', `/api/v1/trips/${owner.tripId}/stops/${owner.stopId}`),
+      authCall(app, foreign, 'PATCH', `/api/v1/trips/${owner.tripId}/stops/${owner.stopId}`, {
+        city: 'Nope',
+      }),
+      authCall(app, foreign, 'DELETE', `/api/v1/trips/${owner.tripId}/stops/${owner.stopId}`),
+      authCall(app, foreign, 'POST', `/api/v1/trips/${owner.tripId}/stops/${owner.stopId}/move`, {
+        position: 0,
+      }),
+      authCall(app, foreign, 'GET', `/api/v1/trips/${owner.tripId}/pass`),
+      authCall(app, foreign, 'POST', `/api/v1/trips/${owner.tripId}/pass`, {}),
+      authCall(app, foreign, 'PATCH', `/api/v1/trips/${owner.tripId}/pass`, { notes: 'x' }),
+      authCall(app, foreign, 'DELETE', `/api/v1/trips/${owner.tripId}/pass`),
+      authCall(app, foreign, 'GET', `/api/v1/trips/${owner.tripId}/legs`),
+      authCall(app, foreign, 'GET', `/api/v1/trips/${owner.tripId}/costs`),
+      authCall(app, foreign, 'GET', `/api/v1/places/${place.id}`),
+      authCall(app, foreign, 'PATCH', `/api/v1/places/${place.id}`, { name: 'Nope' }),
+      authCall(app, foreign, 'DELETE', `/api/v1/places/${place.id}`),
+      authCall(app, foreign, 'PATCH', `/api/v1/costs/${uuidv7()}/actual`, { gbpMinor: 100 }),
+    ];
+    for (const attempt of attempts) {
+      const res = await attempt;
+      expect(res.status).toBe(404);
+    }
+    const dupTrip = await authCall(app, foreign, 'POST', '/api/v1/trips', {
+      id: owner.tripId,
+      name: 'Dup',
+    });
+    expect(dupTrip.status).toBe(400);
+    const dupPlace = await authCall(app, foreign, 'POST', '/api/v1/places', {
+      id: place.id,
+      name: 'Dup',
+      kind: 'food',
+    });
+    expect(dupPlace.status).toBe(400);
+    const ownList = await authCall(app, owner.cookie, 'GET', '/api/v1/trips');
+    const ownTrips = await json<IdRow[]>(ownList);
+    expect(ownTrips.some((row) => row.id === owner.tripId)).toBe(true);
+    const otherList = await authCall(app, foreign, 'GET', '/api/v1/trips');
+    const otherTrips = await json<IdRow[]>(otherList);
+    expect(otherTrips.some((row) => row.id === owner.tripId)).toBe(false);
+  });
+
+  it('serves the OpenAPI spec listing every route', async () => {
+    const res = await call(app, 'GET', '/api/v1/openapi.json');
+    expect(res.status).toBe(200);
+    const spec = await json<{ paths: Record<string, Record<string, unknown>> }>(res);
+    const expected: [string, string][] = [
+      ['/api/v1/health', 'get'],
+      ['/api/v1/openapi.json', 'get'],
+      ['/api/v1/auth/login', 'post'],
+      ['/api/v1/auth/logout', 'post'],
+      ['/api/v1/auth/me', 'get'],
+      ['/api/v1/tokens', 'get'],
+      ['/api/v1/tokens', 'post'],
+      ['/api/v1/tokens/{tokenId}', 'delete'],
+      ['/api/v1/trips', 'get'],
+      ['/api/v1/trips', 'post'],
+      ['/api/v1/trips/{tripId}', 'get'],
+      ['/api/v1/trips/{tripId}', 'patch'],
+      ['/api/v1/trips/{tripId}', 'delete'],
+      ['/api/v1/trips/{tripId}/full', 'get'],
+      ['/api/v1/undo', 'post'],
+      ['/api/v1/trips/{tripId}/pass', 'get'],
+      ['/api/v1/trips/{tripId}/pass', 'post'],
+      ['/api/v1/trips/{tripId}/pass', 'patch'],
+      ['/api/v1/trips/{tripId}/pass', 'delete'],
+      ['/api/v1/places', 'get'],
+      ['/api/v1/places', 'post'],
+      ['/api/v1/places/{placeId}', 'get'],
+      ['/api/v1/places/{placeId}', 'patch'],
+      ['/api/v1/places/{placeId}', 'delete'],
+      ['/api/v1/trips/{tripId}/stops', 'get'],
+      ['/api/v1/trips/{tripId}/stops', 'post'],
+      ['/api/v1/trips/{tripId}/stops/{stopId}', 'get'],
+      ['/api/v1/trips/{tripId}/stops/{stopId}', 'patch'],
+      ['/api/v1/trips/{tripId}/stops/{stopId}', 'delete'],
+      ['/api/v1/trips/{tripId}/stops/{stopId}/move', 'post'],
+      ['/api/v1/trips/{tripId}/legs', 'get'],
+      ['/api/v1/trips/{tripId}/legs', 'post'],
+      ['/api/v1/trips/{tripId}/legs/{legId}', 'get'],
+      ['/api/v1/trips/{tripId}/legs/{legId}', 'patch'],
+      ['/api/v1/trips/{tripId}/legs/{legId}', 'delete'],
+      ['/api/v1/trips/{tripId}/legs/{legId}/segments', 'get'],
+      ['/api/v1/trips/{tripId}/legs/{legId}/segments', 'post'],
+      ['/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}', 'get'],
+      ['/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}', 'patch'],
+      ['/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}', 'delete'],
+      ['/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}/reservations', 'get'],
+      ['/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}/reservations', 'post'],
+      [
+        '/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}/reservations/{reservationId}',
+        'get',
+      ],
+      [
+        '/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}/reservations/{reservationId}',
+        'patch',
+      ],
+      [
+        '/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}/reservations/{reservationId}',
+        'delete',
+      ],
+      ['/api/v1/trips/{tripId}/stops/{stopId}/stays', 'get'],
+      ['/api/v1/trips/{tripId}/stops/{stopId}/stays', 'post'],
+      ['/api/v1/trips/{tripId}/stops/{stopId}/stays/{stayId}', 'get'],
+      ['/api/v1/trips/{tripId}/stops/{stopId}/stays/{stayId}', 'patch'],
+      ['/api/v1/trips/{tripId}/stops/{stopId}/stays/{stayId}', 'delete'],
+      ['/api/v1/trips/{tripId}/stops/{stopId}/plan-items', 'get'],
+      ['/api/v1/trips/{tripId}/stops/{stopId}/plan-items', 'post'],
+      ['/api/v1/trips/{tripId}/stops/{stopId}/plan-items/{planItemId}', 'get'],
+      ['/api/v1/trips/{tripId}/stops/{stopId}/plan-items/{planItemId}', 'patch'],
+      ['/api/v1/trips/{tripId}/stops/{stopId}/plan-items/{planItemId}', 'delete'],
+      ['/api/v1/trips/{tripId}/costs', 'get'],
+      ['/api/v1/trips/{tripId}/costs', 'post'],
+      ['/api/v1/trips/{tripId}/costs/{costId}', 'get'],
+      ['/api/v1/trips/{tripId}/costs/{costId}', 'patch'],
+      ['/api/v1/trips/{tripId}/costs/{costId}', 'delete'],
+      ['/api/v1/costs/{costId}/actual', 'patch'],
+    ];
+    for (const [path, method] of expected) {
+      expect(spec.paths[path]?.[method], `${method} ${path}`).toBeDefined();
+    }
+  });
+});
+
+describe('full trip on the seeded fixture', () => {
+  let db: Database;
+  let app: ReturnType<typeof createApp>;
+  let cookie: string;
+
+  beforeAll(async () => {
+    db = createDb('pglite://memory');
+    await runMigrations(db);
+    await seedTestData(db);
+    const clock = makeClock('2027-05-02T10:00:00Z');
+    const seeded = await db.select().from(user).where(eq(user.email, 'test@example.com'));
+    const seededUser = seeded[0];
+    if (seededUser === undefined) {
+      throw new Error('Seeded user missing');
+    }
+    await upsertUser(
+      db,
+      {
+        email: seededUser.email,
+        displayName: seededUser.displayName,
+        passwordHash: await hashPassword(PASSWORD),
+      },
+      clock,
+    );
+    app = makeApp(db, clock);
+    const result = await login(app, seededUser.email);
+    expect(result.res.status).toBe(200);
+    cookie = result.cookie;
+  });
+
+  it('returns checks, budget, pass usage and full structure with a fixed clock', async () => {
+    const res = await authCall(app, cookie, 'GET', '/api/v1/trips');
+    expect(res.status).toBe(200);
+    const trips = await json<IdRow[]>(res);
+    const tripId = trips[0]?.id;
+    expect(tripId).toBeDefined();
+    const fullRes = await authCall(app, cookie, 'GET', `/api/v1/trips/${String(tripId)}/full`);
+    expect(fullRes.status).toBe(200);
+    const full = await json<{
+      today: string;
+      stops: { city: string; arrivalDate: string; departureDate: string }[];
+      legs: { segments: { reservations: unknown[] }[] }[];
+      stays: unknown[];
+      planItems: unknown[];
+      costs: unknown[];
+      checks: { code: string }[];
+      budget: { totals: { pool: number }; stops: unknown[] };
+      passUsage: { daysUsed: number; travelDays: { date: string }[] };
+      pass: { travelDays: number } | null;
+    }>(fullRes);
+    expect(full.today).toBe('2027-05-02');
+    expect(full.pass?.travelDays).toBe(7);
+    expect(full.stops).toHaveLength(4);
+    expect(full.stops[0]?.arrivalDate).toBe('2027-05-01');
+    expect(full.stops[0]?.departureDate).toBe('2027-05-03');
+    expect(full.legs).toHaveLength(3);
+    expect(full.legs[0]?.segments).toHaveLength(1);
+    expect(full.stays).toEqual([]);
+    expect(full.planItems).toEqual([]);
+    expect(full.costs).toEqual([]);
+    expect(full.passUsage.daysUsed).toBe(3);
+    expect(full.passUsage.travelDays.map((day) => day.date)).toEqual([
+      '2027-05-03',
+      '2027-05-04',
+      '2027-05-06',
+    ]);
+    expect(full.budget.totals.pool).toBe(150000);
+    expect(full.budget.stops).toHaveLength(4);
+    expect(full.checks.some((check) => check.code === 'pass_no_start_date')).toBe(true);
+  });
+});

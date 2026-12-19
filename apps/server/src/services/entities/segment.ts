@@ -1,4 +1,4 @@
-import { leg, segment, type Segment } from '@interrail/db';
+import { segment, type Segment } from '@interrail/db';
 import { eq } from 'drizzle-orm';
 import type { ServiceContext } from '../context.js';
 import {
@@ -7,14 +7,13 @@ import {
   insertInChangeSet,
   updateInChangeSet,
 } from '../entityHelpers.js';
-import { assertCanAccessTrip } from '../ownership.js';
+import { assertCanAccessLeg } from '../ownership.js';
 import { listOwned } from '../reads.js';
 import { createSegmentSchema, parseInput, updateSegmentSchema } from '../schemas.js';
 import type { InsertRow, UpdateRow } from '../tables.js';
 
 async function assertLegAccess(ctx: ServiceContext, legId: string): Promise<string> {
-  const legRow = await getRequired(ctx, leg, legId);
-  await assertCanAccessTrip(ctx, legRow.tripId);
+  const legRow = await assertCanAccessLeg(ctx, legId);
   return legRow.tripId;
 }
 

@@ -11,3 +11,51 @@ export class ValidationError extends Error {
     this.name = 'ValidationError';
   }
 }
+
+export class UnauthorizedError extends Error {
+  constructor(message = 'Unauthorized') {
+    super(message);
+    this.name = 'UnauthorizedError';
+  }
+}
+
+export class ForbiddenError extends Error {
+  constructor(message = 'Forbidden') {
+    super(message);
+    this.name = 'ForbiddenError';
+  }
+}
+
+export class ConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConflictError';
+  }
+}
+
+export class RateLimitError extends Error {
+  constructor(message = 'Too many attempts') {
+    super(message);
+    this.name = 'RateLimitError';
+  }
+}
+
+export class VersionConflictError extends Error {
+  readonly current: unknown;
+
+  constructor(current: unknown) {
+    super('Version conflict');
+    this.name = 'VersionConflictError';
+    this.current = current;
+  }
+}
+
+export class LockedError extends Error {
+  readonly sideEffects: unknown;
+
+  constructor(sideEffects: unknown) {
+    super('Item is locked');
+    this.name = 'LockedError';
+    this.sideEffects = sideEffects;
+  }
+}
