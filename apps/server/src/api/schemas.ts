@@ -380,6 +380,10 @@ const passUsageSchema = z.object({
   warnings: z.array(passWarningSchema),
 });
 
+const stayWithPlaceSchema = staySchema.extend({
+  place: placeSchema,
+});
+
 const fullTripSchema = z.object({
   trip: tripSchema,
   pass: passSchema.nullable(),
@@ -389,7 +393,7 @@ const fullTripSchema = z.object({
       segments: z.array(segmentSchema.extend({ reservations: z.array(reservationSchema) })),
     }),
   ),
-  stays: z.array(staySchema),
+  stays: z.array(stayWithPlaceSchema),
   planItems: z.array(planItemSchema.extend({ place: placeSchema })),
   costs: z.array(costSchema),
   checks: z.array(checkResultSchema),

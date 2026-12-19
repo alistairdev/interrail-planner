@@ -69,7 +69,7 @@ export interface FullTripResponse {
   legs: (LegRow & {
     segments: (SegmentRow & { reservations: ReservationRow[] })[];
   })[];
-  stays: StayRow[];
+  stays: (StayRow & { place: PlaceRow })[];
   planItems: (PlanItemRow & { place: PlaceRow })[];
   costs: CostRow[];
   checks: CheckResult[];
@@ -365,6 +365,13 @@ export async function loadFullTrip(
         reservations: reservationsBySegment.get(segmentRow.id) ?? [],
       })),
   }));
+  const stays = data.stays.map((row) => {
+    const placeRow = data.places.get(row.placeId);
+    if (placeRow === undefined) {
+      throw new Error(`Missing place for stay ${row.id}`);
+    }
+    return { ...row, place: placeRow };
+  });
   const planItems = data.planItems.map((row) => {
     const placeRow = data.places.get(row.placeId);
     if (placeRow === undefined) {
@@ -377,7 +384,7 @@ export async function loadFullTrip(
     pass: data.pass,
     stops,
     legs,
-    stays: data.stays,
+    stays,
     planItems,
     costs: data.costs,
     checks,

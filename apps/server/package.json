@@ -10,14 +10,19 @@
     "@hono/zod-openapi": "^1.6.4",
     "@interrail/core": "workspace:*",
     "@interrail/db": "workspace:*",
+    "@react-pdf/renderer": "^4.9.2",
     "better-auth": "1.7.30",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.3",
+    "react": "^19.3.1",
     "uuidv7": "^1.2.1",
     "zod": "^4.6.7"
   },
   "scripts": {
     "setup-user": "tsc -b && cd ../.. && node --env-file-if-exists=.env apps/server/dist/setupUser.js",
     "dev": "tsc -b --watch --preserveWatchOutput & cd ../.. && node --watch --env-file-if-exists=.env apps/server/dist/index.js"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4"
   }
 }

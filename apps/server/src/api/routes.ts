@@ -69,6 +69,9 @@ import {
 } from './schemas.js';
 import type { StayCancelInfo } from '../plan/lockEffects.js';
 import { loadFullTrip } from '../plan/snapshot.js';
+import { attachmentDisposition, tripPdfFilename } from '../pdf/filename.js';
+import { registerPdfFonts } from '../pdf/fonts.js';
+import { renderTripPdf } from '../pdf/render.js';
 import { getFxRates, saveManualRate } from '../fx/index.js';
 import { APIError } from 'better-auth';
 import { NotFoundError, VersionConflictError } from '../services/errors.js';
@@ -366,6 +369,21 @@ const fullTripRoute = createRoute({
   middleware: [requireAuth],
   request: { params: tripParams },
   responses: { 200: okResponse(fullTripResponse), ...errorResponses },
+});
+
+const exportTripPdfRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/trips/{tripId}/export.pdf',
+  tags: ['trips'],
+  middleware: [requireAuth],
+  request: { params: tripParams },
+  responses: {
+    200: {
+      description: 'The trip as a PDF',
+      content: { 'application/pdf': { schema: z.string() } },
+    },
+    ...errorResponses,
+  },
 });
 
 const undoRoute = createRoute({
@@ -1012,6 +1030,20 @@ export function createApiApp(deps: ApiDeps) {
         200,
       ),
     )
+    .openapi(exportTripPdfRoute, async (c) => {
+      registerPdfFonts();
+      const fullPlan = await loadFullTrip(
+        c.var.serviceContext,
+        c.req.valid('param').tripId,
+        c.var.deps.clock,
+      );
+      const pdf = await renderTripPdf(fullPlan, c.var.deps.clock.now());
+      const filename = tripPdfFilename(fullPlan.trip.name);
+      return c.body(new Uint8Array(pdf), 200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': attachmentDisposition(filename),
+      });
+    })
     .openapi(undoRoute, async (c) => {
       const changeSetId = await undoLatest(c.var.serviceContext);
       if (changeSetId === null) {
