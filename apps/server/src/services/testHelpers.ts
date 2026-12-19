@@ -22,9 +22,10 @@ export async function createTestUser(
   const now = nowInstant();
   await db.insert(user).values({
     id: userId,
+    name: 'Test User',
     email,
-    passwordHash: '!disabled-test-hash!',
-    displayName: 'Test User',
+    emailVerified: false,
+    image: null,
     createdAt: now,
     updatedAt: now,
     deletedAt: null,

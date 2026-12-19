@@ -19,7 +19,7 @@
     "check": "pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm knip && pnpm dup",
     "db:generate": "pnpm --filter @interrail/db db:generate",
     "db:migrate": "tsc -b packages/db && node packages/db/dist/migrate.js",
-    "db:seed": "tsc -b packages/db && node packages/db/dist/seed.js"
+    "db:seed": "tsc -b && node apps/server/dist/seed.js"
   },
   "devDependencies": {
     "@types/node": "^22",

@@ -1,6 +1,8 @@
 import { eq } from 'drizzle-orm';
+import { uuidv7 } from 'uuidv7';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createDb, runMigrations, type Database } from './client.js';
+import { nowInstant } from './clock.js';
 import { leg, pass, place, segment, stop, trip, user } from './schema.js';
 import { seedTestData } from './seed.js';
 
@@ -11,7 +13,20 @@ describe('seedTestData', () => {
     db = createDb('pglite://memory');
     await runMigrations(db);
     await runMigrations(db);
-    await seedTestData(db);
+    const ownerId = uuidv7();
+    const now = nowInstant();
+    await db.insert(user).values({
+      id: ownerId,
+      name: 'Test User',
+      email: 'test@example.com',
+      emailVerified: false,
+      image: null,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+      version: 1,
+    });
+    await seedTestData(db, ownerId);
   });
 
   it('inserts the fictional test data', async () => {

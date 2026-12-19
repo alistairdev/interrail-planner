@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { serveStatic } from '@hono/node-server/serve-static';
 import type { Database } from '@interrail/db';
 import { Hono, type Context } from 'hono';
-import { LoginLimiter } from './auth/limiter.js';
+import { createAuth } from './auth/createAuth.js';
 import { systemClock, type Clock } from './clock.js';
 import { createApiApp } from './api/routes.js';
 import type { AppEnv } from './api/context.js';
@@ -13,7 +13,6 @@ import {
   ForbiddenError,
   LockedError,
   NotFoundError,
-  RateLimitError,
   UnauthorizedError,
   ValidationError,
   VersionConflictError,
@@ -24,6 +23,8 @@ export interface AppDeps {
   db: Database;
   checkDatabase: () => Promise<boolean>;
   appOrigin: string;
+  authUrl: string;
+  authSecret: string;
   nodeEnv: string;
   clock?: Clock;
 }
@@ -50,9 +51,6 @@ function handleError(error: Error, c: Context<AppEnv>) {
   if (error instanceof ForbiddenError) {
     return c.json(errorBody('forbidden', error.message), 403);
   }
-  if (error instanceof RateLimitError) {
-    return c.json(errorBody('rate_limited', error.message), 429);
-  }
   if (error instanceof VersionConflictError) {
     return c.json(
       errorBody('version_conflict', error.message, {
@@ -77,13 +75,23 @@ function handleError(error: Error, c: Context<AppEnv>) {
 }
 
 export function createApp(deps: AppDeps) {
+  const auth = createAuth(
+    {
+      db: deps.db,
+      appOrigin: deps.appOrigin,
+      authUrl: deps.authUrl,
+      nodeEnv: deps.nodeEnv,
+      secret: deps.authSecret,
+    },
+    { allowSignUp: false },
+  );
   const apiDeps = {
     db: deps.db,
     appOrigin: deps.appOrigin,
     nodeEnv: deps.nodeEnv,
     clock: deps.clock ?? systemClock,
-    limiter: new LoginLimiter(),
     checkDatabase: deps.checkDatabase,
+    auth,
   };
   const apiApp = createApiApp(apiDeps);
 
@@ -99,6 +107,7 @@ export function createApp(deps: AppDeps) {
   });
 
   const app = base
+    .on(['GET', 'POST'], '/api/v1/auth/*', (c) => auth.handler(c.req.raw))
     .route('/', apiApp)
     .all('/api/*', (c) => c.json(errorBody('not_found', 'Not found'), 404))
     .get('*', async (c) => {

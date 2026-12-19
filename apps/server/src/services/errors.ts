@@ -33,13 +33,6 @@ export class ConflictError extends Error {
   }
 }
 
-export class RateLimitError extends Error {
-  constructor(message = 'Too many attempts') {
-    super(message);
-    this.name = 'RateLimitError';
-  }
-}
-
 export class VersionConflictError extends Error {
   readonly current: unknown;
 

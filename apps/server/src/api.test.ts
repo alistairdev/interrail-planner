@@ -1,15 +1,14 @@
-import { changeLog, createDb, runMigrations, user } from '@interrail/db';
-import { seedTestData } from '../../../packages/db/src/seed.js';
+import { changeLog, createDb, runMigrations, seedTestData, user } from '@interrail/db';
 import { eq } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
-import { hashPassword } from './auth/password.js';
-import { upsertUser } from './auth/service.js';
+import { createAuth, type AuthInstance } from './auth/createAuth.js';
 import type { Database } from '@interrail/db';
 
 const ORIGIN = 'http://localhost:3000';
 const PASSWORD = 'correct horse battery staple';
+const AUTH_SECRET = 'test-secret-that-is-at-least-32-chars';
 
 interface MutableClock {
   now(): string;
@@ -31,9 +30,18 @@ function makeApp(db: Database, clock: MutableClock, nodeEnv = 'test') {
     db,
     checkDatabase: () => Promise.resolve(true),
     appOrigin: ORIGIN,
+    authUrl: ORIGIN,
+    authSecret: AUTH_SECRET,
     nodeEnv,
     clock,
   });
+}
+
+function makeSignupAuth(db: Database): AuthInstance {
+  return createAuth(
+    { db, appOrigin: ORIGIN, authUrl: ORIGIN, nodeEnv: 'test', secret: AUTH_SECRET },
+    { allowSignUp: true },
+  );
 }
 
 async function setupTestApp(): Promise<{
@@ -95,16 +103,21 @@ async function call(
   return app.request(path, init);
 }
 
-function cookiePair(res: Response): string {
-  const header = res.headers.get('set-cookie');
-  if (header === null) {
-    throw new Error('Missing set-cookie header');
+let ipCounter = 0;
+function nextIp(): string {
+  ipCounter += 1;
+  return `198.18.${String(Math.floor(ipCounter / 250))}.${String(ipCounter % 250)}`;
+}
+
+function cookieHeader(res: Response): string {
+  const headers = res.headers.getSetCookie();
+  const pairs = headers
+    .map((header) => header.split(';')[0] ?? '')
+    .filter((pair) => pair.includes('irp.'));
+  if (pairs.length === 0) {
+    throw new Error('Missing session cookie');
   }
-  const pair = header.split(';')[0];
-  if (pair === undefined) {
-    throw new Error('Invalid set-cookie header');
-  }
-  return pair;
+  return pairs.join('; ');
 }
 
 async function login(
@@ -113,34 +126,35 @@ async function login(
   password = PASSWORD,
   ip?: string,
 ): Promise<{ res: Response; cookie: string }> {
-  const res = await call(app, 'POST', '/api/v1/auth/login', {
+  const res = await call(app, 'POST', '/api/v1/auth/sign-in/email', {
     body: { email, password },
-    ...(ip === undefined ? {} : { ip }),
+    ip: ip ?? nextIp(),
   });
-  return { res, cookie: res.status === 200 ? cookiePair(res) : '' };
+  return { res, cookie: res.status === 200 ? cookieHeader(res) : '' };
 }
 
 let emailCounter = 0;
+let signupAuth: AuthInstance;
+
+async function createAccount(
+  email: string,
+  name: string,
+): Promise<{ email: string; userId: string }> {
+  const created = await signupAuth.api.signUpEmail({
+    body: { email, password: PASSWORD, name },
+  });
+  return { email, userId: created.user.id };
+}
 
 async function makeUser(
-  db: Database,
   app: ReturnType<typeof createApp>,
-  clock: MutableClock,
 ): Promise<{ email: string; userId: string; cookie: string }> {
   emailCounter += 1;
   const email = `api${String(emailCounter)}@example.com`;
-  const row = await upsertUser(
-    db,
-    {
-      email,
-      displayName: `User ${String(emailCounter)}`,
-      passwordHash: await hashPassword(PASSWORD),
-    },
-    clock,
-  );
+  const account = await createAccount(email, `User ${String(emailCounter)}`);
   const { res, cookie } = await login(app, email);
   expect(res.status).toBe(200);
-  return { email, userId: row.id, cookie };
+  return { ...account, cookie };
 }
 
 async function authCall(
@@ -205,57 +219,47 @@ beforeAll(async () => {
   db = setup.db;
   clock = setup.clock;
   app = setup.app;
+  signupAuth = makeSignupAuth(db);
 });
 
 describe('authentication and sessions', () => {
-  it('logs in with right and wrong passwords and enforces the login limit', async () => {
-    const email = 'login@example.com';
-    await upsertUser(
-      db,
-      { email, displayName: 'Login User', passwordHash: await hashPassword(PASSWORD) },
-      clock,
-    );
-    const wrong = await login(app, email, 'wrong password', '10.0.0.1');
+  it('signs in with right and wrong passwords and enforces the login limit', async () => {
+    const { email } = await createAccount('login@example.com', 'Login User');
+    const wrong = await login(app, email, 'wrong password', '192.0.2.10');
     expect(wrong.res.status).toBe(401);
-    expect(await wrong.res.text()).toContain('unauthorized');
-    const unknown = await login(app, 'missing@example.com', PASSWORD, '10.0.0.2');
+    const unknown = await login(app, 'missing@example.com', PASSWORD, '192.0.2.11');
     expect(unknown.res.status).toBe(401);
-    const ok = await login(app, email, PASSWORD, '10.0.0.1');
+    const ok = await login(app, email, PASSWORD, '192.0.2.12');
     expect(ok.res.status).toBe(200);
-    const setCookie = ok.res.headers.get('set-cookie') ?? '';
-    expect(setCookie).toContain('irp_session=');
+    const setCookie = ok.res.headers.getSetCookie().join('\n');
+    expect(setCookie).toContain('irp.session_token=');
     expect(setCookie).toContain('HttpOnly');
     expect(setCookie).toContain('SameSite=Lax');
     expect(setCookie).toContain('Path=/');
     expect(setCookie).toContain('Max-Age=7776000');
     expect(setCookie).not.toContain('Secure');
 
-    const limitedEmail = 'limited@example.com';
-    await upsertUser(
-      db,
-      { email: limitedEmail, displayName: 'Limited', passwordHash: await hashPassword(PASSWORD) },
-      clock,
-    );
+    const limited = await createAccount('limited@example.com', 'Limited');
     for (let i = 0; i < 10; i += 1) {
-      const failed = await login(app, limitedEmail, 'nope', '10.0.1.1');
+      const failed = await login(app, limited.email, 'nope', '192.0.2.20');
       expect(failed.res.status).toBe(401);
     }
-    const blocked = await login(app, limitedEmail, PASSWORD, '10.0.1.1');
+    const blocked = await login(app, limited.email, PASSWORD, '192.0.2.20');
     expect(blocked.res.status).toBe(429);
-    clock.set('2027-05-02T10:16:00Z');
-    const afterWindow = await login(app, limitedEmail, PASSWORD, '10.0.1.1');
-    expect(afterWindow.res.status).toBe(200);
-
-    for (let i = 0; i < 10; i += 1) {
-      const failed = await login(app, `ip${String(i)}@example.com`, 'nope', '10.0.2.1');
-      expect(failed.res.status).toBe(401);
-    }
-    const ipBlocked = await login(app, 'new@example.com', PASSWORD, '10.0.2.1');
-    expect(ipBlocked.res.status).toBe(429);
-    clock.set('2027-05-02T10:00:00Z');
+    const otherIp = await login(app, limited.email, PASSWORD, '192.0.2.21');
+    expect(otherIp.res.status).toBe(200);
   });
 
-  it('rejects unauthenticated requests and returns me and revokes on logout', async () => {
+  it('refuses public sign-up and handles session lookup and sign-out', async () => {
+    const signUp = await call(app, 'POST', '/api/v1/auth/sign-up/email', {
+      body: { email: 'signup@example.com', password: PASSWORD, name: 'Signup' },
+      ip: '192.0.2.30',
+    });
+    expect(signUp.status).toBeGreaterThanOrEqual(400);
+    expect(await db.select().from(user).where(eq(user.email, 'signup@example.com'))).toHaveLength(
+      0,
+    );
+
     const unauth = await call(app, 'GET', '/api/v1/trips');
     expect(unauth.status).toBe(401);
     const badBearer = await call(app, 'GET', '/api/v1/trips', { bearer: 'irp_unknown' });
@@ -265,22 +269,23 @@ describe('authentication and sessions', () => {
     });
     expect(badHeader.status).toBe(401);
 
-    const { cookie, email, userId } = await makeUser(db, app, clock);
-    const me = await authCall(app, cookie, 'GET', '/api/v1/auth/me');
-    expect(me.status).toBe(200);
-    const meBody = await json<Record<string, unknown>>(me);
-    expect(meBody.email).toBe(email);
-    expect(meBody.id).toBe(userId);
-    expect('passwordHash' in meBody).toBe(false);
+    const { cookie, email, userId } = await makeUser(app);
+    const sessionRes = await authCall(app, cookie, 'GET', '/api/v1/auth/get-session');
+    expect(sessionRes.status).toBe(200);
+    const sessionBody = await json<{ user: { id: string; email: string; name: string } }>(
+      sessionRes,
+    );
+    expect(sessionBody.user.email).toBe(email);
+    expect(sessionBody.user.id).toBe(userId);
 
-    const logout = await authCall(app, cookie, 'POST', '/api/v1/auth/logout');
-    expect(logout.status).toBe(200);
-    const afterLogout = await authCall(app, cookie, 'GET', '/api/v1/auth/me');
-    expect(afterLogout.status).toBe(401);
+    const signOut = await authCall(app, cookie, 'POST', '/api/v1/auth/sign-out');
+    expect(signOut.status).toBe(200);
+    const afterSignOut = await authCall(app, cookie, 'GET', '/api/v1/trips');
+    expect(afterSignOut.status).toBe(401);
   });
 
   it('uses a session cookie on protected routes and enforces CSRF origin', async () => {
-    const { cookie } = await makeUser(db, app, clock);
+    const { cookie } = await makeUser(app);
     const trips = await authCall(app, cookie, 'GET', '/api/v1/trips');
     expect(trips.status).toBe(200);
     const noOrigin = await call(app, 'POST', '/api/v1/trips', {
@@ -298,8 +303,8 @@ describe('authentication and sessions', () => {
     expect(withOrigin.status).toBe(201);
   });
 
-  it('supports bearer tokens, records token actor and refuses bearer on token routes', async () => {
-    const { cookie, userId } = await makeUser(db, app, clock);
+  it('supports bearer and x-api-key auth, records token actor and refuses key management', async () => {
+    const { cookie, userId } = await makeUser(app);
     const tokenRes = await authCall(app, cookie, 'POST', '/api/v1/tokens', {
       name: 'claude',
       scopes: ['read', 'write'],
@@ -308,35 +313,45 @@ describe('authentication and sessions', () => {
     const created = await json<{
       token: string;
       id: string;
-      tokenPrefix: string;
-      scopes: string[];
       name: string;
+      permissions: { api: string[] };
+      enabled: boolean;
     }>(tokenRes);
     expect(created.token.startsWith('irp_')).toBe(true);
-    expect(created.token.length).toBe(4 + 43);
-    expect(created.tokenPrefix).toBe(created.token.slice(4, 12));
-    expect(created.scopes).toEqual(['read', 'write']);
-    expect('tokenHash' in created).toBe(false);
+    expect(created.token.length).toBeGreaterThan(20);
+    expect(created.name).toBe('claude');
+    expect(created.permissions).toEqual({ api: ['read', 'write'] });
+    expect(created.enabled).toBe(true);
+    expect(typeof (created as { createdAt?: unknown }).createdAt).toBe('string');
+    expect('key' in created).toBe(false);
 
     const list = await authCall(app, cookie, 'GET', '/api/v1/tokens');
     expect(list.status).toBe(200);
     const listed = await json<Record<string, unknown>[]>(list);
     expect(listed).toHaveLength(1);
-    expect('tokenHash' in (listed[0] ?? {})).toBe(false);
+    expect('key' in (listed[0] ?? {})).toBe(false);
 
     const bearerCreate = await call(app, 'POST', '/api/v1/trips', {
       bearer: created.token,
       body: { name: 'Token Trip' },
     });
     expect(bearerCreate.status).toBe(201);
-    const trip = await json<IdRow>(bearerCreate);
     const bearerGet = await call(app, 'GET', '/api/v1/trips', { bearer: created.token });
     expect(bearerGet.status).toBe(200);
+    const headerGet = await call(app, 'GET', '/api/v1/trips', {
+      headers: { 'x-api-key': created.token },
+    });
+    expect(headerGet.status).toBe(200);
+    const headerCreate = await call(app, 'POST', '/api/v1/trips', {
+      headers: { 'x-api-key': created.token },
+      body: { name: 'Header Trip' },
+    });
+    expect(headerCreate.status).toBe(201);
     const rows = await db.select().from(changeLog).where(eq(changeLog.ownerId, userId));
     expect(rows.some((row) => row.actor === 'claude' && row.entity === 'trip')).toBe(true);
 
     for (const method of ['GET', 'POST', 'DELETE'] as const) {
-      const path = method === 'DELETE' ? `/api/v1/tokens/${trip.id}` : '/api/v1/tokens';
+      const path = method === 'DELETE' ? `/api/v1/tokens/${created.id}` : '/api/v1/tokens';
       const refused = await call(app, method, path, {
         bearer: created.token,
         ...(method === 'POST' ? { body: { name: 'x', scopes: ['read'] } } : {}),
@@ -359,29 +374,24 @@ describe('authentication and sessions', () => {
 
     const revoke = await authCall(app, cookie, 'DELETE', `/api/v1/tokens/${created.id}`);
     expect(revoke.status).toBe(200);
-    const revokedBody = await json<{ revokedAt: string }>(revoke);
-    expect(revokedBody.revokedAt).not.toBeNull();
+    const revokedBody = await json<{ enabled: boolean }>(revoke);
+    expect(revokedBody.enabled).toBe(false);
     const afterRevoke = await call(app, 'GET', '/api/v1/trips', { bearer: created.token });
     expect(afterRevoke.status).toBe(401);
   });
 
   it('sets Secure cookies outside development and test', async () => {
     const prodApp = makeApp(db, clock, 'production');
-    const email = 'secure@example.com';
-    await upsertUser(
-      db,
-      { email, displayName: 'Secure', passwordHash: await hashPassword(PASSWORD) },
-      clock,
-    );
+    const { email } = await createAccount('secure@example.com', 'Secure');
     const { res } = await login(prodApp, email);
     expect(res.status).toBe(200);
-    expect(res.headers.get('set-cookie') ?? '').toContain('Secure');
+    expect(res.headers.getSetCookie().join('\n')).toContain('Secure');
   });
 });
 
 describe('API CRUD, locking, versions and ownership', () => {
   async function setupTrip() {
-    const user = await makeUser(db, app, clock);
+    const user = await makeUser(app);
     const tripRes = await authCall(app, user.cookie, 'POST', '/api/v1/trips', {
       name: 'API Trip',
       startDate: '2027-05-01',
@@ -780,7 +790,7 @@ describe('API CRUD, locking, versions and ownership', () => {
   });
 
   it('returns 404 when there is nothing to undo', async () => {
-    const { cookie } = await makeUser(db, app, clock);
+    const { cookie } = await makeUser(app);
     const res = await authCall(app, cookie, 'POST', '/api/v1/undo');
     expect(res.status).toBe(404);
   });
@@ -904,7 +914,7 @@ describe('API CRUD, locking, versions and ownership', () => {
 
   it('returns 404 for another user on every verb and does not leak records', async () => {
     const owner = await setupTrip();
-    const other = await makeUser(db, app, clock);
+    const other = await makeUser(app);
     const placeRes = await authCall(app, owner.cookie, 'POST', '/api/v1/places', {
       name: 'Owner Place',
       kind: 'food',
@@ -984,9 +994,6 @@ describe('API CRUD, locking, versions and ownership', () => {
     const expected: [string, string][] = [
       ['/api/v1/health', 'get'],
       ['/api/v1/openapi.json', 'get'],
-      ['/api/v1/auth/login', 'post'],
-      ['/api/v1/auth/logout', 'post'],
-      ['/api/v1/auth/me', 'get'],
       ['/api/v1/tokens', 'get'],
       ['/api/v1/tokens', 'post'],
       ['/api/v1/tokens/{tokenId}', 'delete'],
@@ -1067,24 +1074,14 @@ describe('full trip on the seeded fixture', () => {
   beforeAll(async () => {
     db = createDb('pglite://memory');
     await runMigrations(db);
-    await seedTestData(db);
-    const clock = makeClock('2027-05-02T10:00:00Z');
-    const seeded = await db.select().from(user).where(eq(user.email, 'test@example.com'));
-    const seededUser = seeded[0];
-    if (seededUser === undefined) {
-      throw new Error('Seeded user missing');
-    }
-    await upsertUser(
-      db,
-      {
-        email: seededUser.email,
-        displayName: seededUser.displayName,
-        passwordHash: await hashPassword(PASSWORD),
-      },
-      clock,
-    );
-    app = makeApp(db, clock);
-    const result = await login(app, seededUser.email);
+    const seedAuth = makeSignupAuth(db);
+    const seededUser = await seedAuth.api.signUpEmail({
+      body: { email: 'test@example.com', password: PASSWORD, name: 'Test User' },
+    });
+    await seedTestData(db, seededUser.user.id);
+    const fixedClock = makeClock('2027-05-02T10:00:00Z');
+    app = makeApp(db, fixedClock);
+    const result = await login(app, 'test@example.com');
     expect(result.res.status).toBe(200);
     cookie = result.cookie;
   });

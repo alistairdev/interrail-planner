@@ -75,23 +75,22 @@ export function normalizeInstant(value: string): InstantString {
   )}:${pad(second)}${fraction}Z`;
 }
 
-export function addDaysToInstant(value: InstantString, days: number): InstantString {
-  const normalized = normalizeInstant(value);
-  const datePart = normalized.slice(0, 10);
-  const timePart = normalized.slice(10);
-  const parsed = civilFromDays(
-    daysFromCivil(
-      Number(datePart.slice(0, 4)),
-      Number(datePart.slice(5, 7)),
-      Number(datePart.slice(8, 10)),
-    ) + days,
+function isDateLike(value: unknown): value is { toISOString(): string } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Object.prototype.toString.call(value) === '[object Date]' &&
+    'toISOString' in value &&
+    typeof value.toISOString === 'function'
   );
-  return `${pad(parsed.year, 4)}-${pad(parsed.month)}-${pad(parsed.day)}${timePart}`;
 }
 
 export function normalizeTimestamps(value: unknown): unknown {
   if (typeof value === 'string') {
     return PG_TIMESTAMP_PATTERN.test(value) ? normalizeInstant(value) : value;
+  }
+  if (isDateLike(value)) {
+    return value.toISOString();
   }
   if (Array.isArray(value)) {
     return value.map((item) => normalizeTimestamps(item));

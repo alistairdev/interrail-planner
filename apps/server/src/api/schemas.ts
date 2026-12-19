@@ -66,10 +66,6 @@ export const costActualBody = z.object({
 export const createPlaceBody = createPlaceSchema;
 export const updatePlaceBody = updatePlaceSchema.extend({ version: versionField });
 
-export const loginBody = z.object({
-  email: z.string().min(1),
-  password: z.string().min(1),
-});
 export const createTokenBody = z.object({
   name: z.string().min(1),
   scopes: z.array(z.enum(['read', 'write'])).min(1),

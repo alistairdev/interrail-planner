@@ -28,7 +28,11 @@ describe('startServer', () => {
     mocks.openDatabase.mockResolvedValue(fakeDb);
     mocks.checkDatabase.mockResolvedValue(true);
 
-    await startServer({ PORT: '4321', DATABASE_URL: 'pglite://memory' });
+    await startServer({
+      PORT: '4321',
+      DATABASE_URL: 'pglite://memory',
+      BETTER_AUTH_SECRET: 'test-secret-that-is-at-least-32-chars',
+    });
 
     expect(mocks.openDatabase).toHaveBeenCalledWith('pglite://memory');
     expect(mocks.serve).toHaveBeenCalledTimes(1);

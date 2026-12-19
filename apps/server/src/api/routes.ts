@@ -2,13 +2,7 @@ import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { normalizeTimestamps } from '../instant.js';
 import { dryRunLockedChange, isTrue } from './locked.js';
 import type { ApiDeps, AppEnv } from './context.js';
-import {
-  clearSessionCookie,
-  clientIp,
-  requireAuth,
-  requireSession,
-  setSessionCookie,
-} from './middleware.js';
+import { requireAuth, requireSession } from './middleware.js';
 import {
   costActualBody,
   costIdParams,
@@ -29,7 +23,6 @@ import {
   errorResponses,
   jsonResponse,
   legParams,
-  loginBody,
   moveStopBody,
   okResponse,
   placeParams,
@@ -53,24 +46,8 @@ import {
 } from './schemas.js';
 import type { StayCancelInfo } from '../plan/lockEffects.js';
 import { loadFullTrip } from '../plan/snapshot.js';
-import {
-  createApiToken,
-  createSession,
-  findUserByEmail,
-  findUserById,
-  listApiTokens,
-  publicUser,
-  revokeApiToken,
-  revokeSession,
-  tokenView,
-} from '../auth/service.js';
-import { verifyPassword } from '../auth/password.js';
-import {
-  NotFoundError,
-  RateLimitError,
-  UnauthorizedError,
-  VersionConflictError,
-} from '../services/errors.js';
+import { APIError } from 'better-auth';
+import { NotFoundError, VersionConflictError } from '../services/errors.js';
 import type { ServiceContext } from '../services/context.js';
 import {
   assertCanAccessTrip,
@@ -271,32 +248,6 @@ const openapiRoute = createRoute({
   path: '/api/v1/openapi.json',
   tags: ['openapi'],
   responses: { 200: okResponse },
-});
-
-const loginRoute = createRoute({
-  method: 'post',
-  path: '/api/v1/auth/login',
-  tags: ['auth'],
-  request: {
-    body: { content: { 'application/json': { schema: loginBody } }, required: true },
-  },
-  responses: { 200: okResponse, ...errorResponses },
-});
-
-const logoutRoute = createRoute({
-  method: 'post',
-  path: '/api/v1/auth/logout',
-  tags: ['auth'],
-  middleware: [requireAuth],
-  responses: { 200: okResponse, ...errorResponses },
-});
-
-const meRoute = createRoute({
-  method: 'get',
-  path: '/api/v1/auth/me',
-  tags: ['auth'],
-  middleware: [requireAuth],
-  responses: { 200: okResponse, ...errorResponses },
 });
 
 const listTokensRoute = createRoute({
@@ -910,68 +861,43 @@ export function createApiApp(deps: ApiDeps) {
         200,
       ),
     )
-    .openapi(loginRoute, async (c) => {
-      const body = c.req.valid('json');
-      const deps = c.var.deps;
-      const email = body.email.trim();
-      const ip = clientIp(c);
-      const now = deps.clock.now();
-      if (deps.limiter.isLimited(email, ip, now)) {
-        throw new RateLimitError();
-      }
-      const user = await findUserByEmail(deps.db, email);
-      if (user === null) {
-        deps.limiter.recordFailure(email, ip, now);
-        throw new UnauthorizedError('Invalid email or password');
-      }
-      const passwordOk = await verifyPassword(body.password, user.passwordHash);
-      if (!passwordOk) {
-        deps.limiter.recordFailure(email, ip, now);
-        throw new UnauthorizedError('Invalid email or password');
-      }
-      deps.limiter.clearEmail(email);
-      const session = await createSession(deps.db, user.id, deps.clock);
-      setSessionCookie(c, session.token);
-      return c.json(normalizeTimestamps(publicUser(user)), 200);
-    })
-    .openapi(logoutRoute, async (c) => {
-      const auth = c.var.auth;
-      if (auth.kind === 'session' && auth.sessionId !== undefined) {
-        await revokeSession(c.var.deps.db, auth.userId, auth.sessionId, c.var.deps.clock);
-      }
-      clearSessionCookie(c);
-      return c.json({ ok: true }, 200);
-    })
-    .openapi(meRoute, async (c) => {
-      const user = await findUserById(c.var.deps.db, c.var.auth.userId);
-      if (user === null) {
-        throw new UnauthorizedError();
-      }
-      return c.json(normalizeTimestamps(publicUser(user)), 200);
-    })
     .openapi(listTokensRoute, async (c) =>
-      c.json(normalizeTimestamps(await listApiTokens(c.var.deps.db, c.var.auth.userId)), 200),
+      c.json(
+        normalizeTimestamps(
+          (await c.var.deps.auth.api.listApiKeys({ headers: c.req.raw.headers })).apiKeys,
+        ),
+        200,
+      ),
     )
     .openapi(createTokenRoute, async (c) => {
       const body = c.req.valid('json');
-      const created = await createApiToken(
-        c.var.deps.db,
-        c.var.auth.userId,
-        body.name,
-        body.scopes,
-        c.var.deps.clock,
-      );
-      return c.json(normalizeTimestamps({ token: created.token, ...tokenView(created.row) }), 201);
+      const created = await c.var.deps.auth.api.createApiKey({
+        body: {
+          userId: c.var.auth.userId,
+          name: body.name,
+          permissions: { api: body.scopes },
+        },
+      });
+      const { key, ...rest } = created;
+      return c.json(normalizeTimestamps({ token: key, ...rest }), 201);
     })
     .openapi(revokeTokenRoute, async (c) => {
       const { tokenId } = c.req.valid('param');
-      const view = await revokeApiToken(
-        c.var.deps.db,
-        c.var.auth.userId,
-        tokenId,
-        c.var.deps.clock,
-      );
-      return c.json(normalizeTimestamps(view), 200);
+      try {
+        const updated = await c.var.deps.auth.api.updateApiKey({
+          body: { keyId: tokenId, enabled: false },
+          headers: c.req.raw.headers,
+        });
+        return c.json(normalizeTimestamps(updated), 200);
+      } catch (error) {
+        if (
+          error instanceof APIError &&
+          (error.status === 'NOT_FOUND' || error.statusCode === 404)
+        ) {
+          throw new NotFoundError('api key');
+        }
+        throw error;
+      }
     })
     .openapi(listTripsRoute, async (c) =>
       c.json(normalizeTimestamps(await listTrips(c.var.serviceContext)), 200),

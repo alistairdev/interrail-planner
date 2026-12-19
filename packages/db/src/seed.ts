@@ -1,26 +1,14 @@
-import { fileURLToPath } from 'node:url';
 import { uuidv7 } from 'uuidv7';
-import { closeDb, createDb, runMigrations, type Database } from './client.js';
+import type { Database } from './client.js';
 import { nowInstant } from './clock.js';
-import { leg, pass, place, segment, stop, trip, user } from './schema.js';
-
-const PLACEHOLDER_PASSWORD_HASH = '!disabled-placeholder-password-hash!';
+import { leg, pass, place, segment, stop, trip } from './schema.js';
 
 function audit() {
   const now = nowInstant();
   return { createdAt: now, updatedAt: now, deletedAt: null, version: 1 };
 }
 
-export async function seedTestData(db: Database): Promise<void> {
-  const ownerId = uuidv7();
-  await db.insert(user).values({
-    id: ownerId,
-    email: 'test@example.com',
-    passwordHash: PLACEHOLDER_PASSWORD_HASH,
-    displayName: 'Test User',
-    ...audit(),
-  });
-
+export async function seedTestData(db: Database, ownerId: string): Promise<void> {
   const owned = () => ({ ownerId, ...audit() });
   const tripId = uuidv7();
   await db.insert(trip).values({
@@ -270,22 +258,4 @@ export async function seedTestData(db: Database): Promise<void> {
       openingCheckedAt: null,
     });
   }
-}
-
-async function main(): Promise<void> {
-  const url = process.env.DATABASE_URL;
-  if (url === undefined || url.length === 0) {
-    throw new Error('DATABASE_URL is required');
-  }
-  const db = createDb(url);
-  try {
-    await runMigrations(db);
-    await seedTestData(db);
-  } finally {
-    await closeDb(db);
-  }
-}
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await main();
 }

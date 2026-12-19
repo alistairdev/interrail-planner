@@ -10,6 +10,8 @@ export async function startServer(source: Record<string, string | undefined>): P
     db,
     checkDatabase: () => checkDatabase(db),
     appOrigin: env.APP_ORIGIN,
+    authUrl: env.BETTER_AUTH_URL,
+    authSecret: env.BETTER_AUTH_SECRET,
     nodeEnv: env.NODE_ENV,
   });
 

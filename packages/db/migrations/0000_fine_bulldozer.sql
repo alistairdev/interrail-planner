@@ -1,3 +1,19 @@
+CREATE TABLE "account" (
+	"id" uuid PRIMARY KEY NOT NULL,
+	"account_id" text NOT NULL,
+	"provider_id" text NOT NULL,
+	"user_id" uuid NOT NULL,
+	"access_token" text,
+	"refresh_token" text,
+	"id_token" text,
+	"access_token_expires_at" timestamp with time zone,
+	"refresh_token_expires_at" timestamp with time zone,
+	"scope" text,
+	"password" text,
+	"created_at" timestamp with time zone NOT NULL,
+	"updated_at" timestamp with time zone NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "actual" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"owner_id" uuid NOT NULL,
@@ -20,20 +36,29 @@ CREATE TABLE "actual" (
 	CONSTRAINT "actual_arrival_pair_check" CHECK (("actual"."actual_arrival_at" is null) = ("actual"."actual_arrival_at_tz" is null))
 );
 --> statement-breakpoint
-CREATE TABLE "api_token" (
+CREATE TABLE "apikey" (
 	"id" uuid PRIMARY KEY NOT NULL,
-	"owner_id" uuid NOT NULL,
+	"config_id" text DEFAULT 'default' NOT NULL,
+	"name" text,
+	"start" text,
+	"reference_id" uuid NOT NULL,
+	"prefix" text,
+	"key" text NOT NULL,
+	"refill_interval" integer,
+	"refill_amount" integer,
+	"last_refill_at" timestamp with time zone,
+	"enabled" boolean DEFAULT true,
+	"rate_limit_enabled" boolean DEFAULT true,
+	"rate_limit_time_window" integer DEFAULT 86400000,
+	"rate_limit_max" integer DEFAULT 10,
+	"request_count" integer DEFAULT 0,
+	"remaining" integer,
+	"last_request" timestamp with time zone,
+	"expires_at" timestamp with time zone,
 	"created_at" timestamp with time zone NOT NULL,
 	"updated_at" timestamp with time zone NOT NULL,
-	"deleted_at" timestamp with time zone,
-	"version" integer DEFAULT 1 NOT NULL,
-	"name" text NOT NULL,
-	"token_prefix" text NOT NULL,
-	"token_hash" text NOT NULL,
-	"scopes" text NOT NULL,
-	"last_used_at" timestamp with time zone,
-	"revoked_at" timestamp with time zone,
-	CONSTRAINT "api_token_scopes_check" CHECK ("api_token"."scopes" in ('read', 'write'))
+	"permissions" text,
+	"metadata" text
 );
 --> statement-breakpoint
 CREATE TABLE "change_log" (
@@ -254,15 +279,14 @@ CREATE TABLE "segment" (
 --> statement-breakpoint
 CREATE TABLE "session" (
 	"id" uuid PRIMARY KEY NOT NULL,
-	"owner_id" uuid NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"token" text NOT NULL,
 	"created_at" timestamp with time zone NOT NULL,
 	"updated_at" timestamp with time zone NOT NULL,
-	"deleted_at" timestamp with time zone,
-	"version" integer DEFAULT 1 NOT NULL,
-	"token_hash" text NOT NULL,
-	"expires_at" timestamp with time zone NOT NULL,
-	"last_used_at" timestamp with time zone,
-	"revoked_at" timestamp with time zone
+	"ip_address" text,
+	"user_agent" text,
+	"user_id" uuid NOT NULL,
+	CONSTRAINT "session_token_unique" UNIQUE("token")
 );
 --> statement-breakpoint
 CREATE TABLE "stay" (
@@ -322,19 +346,31 @@ CREATE TABLE "trip" (
 --> statement-breakpoint
 CREATE TABLE "user" (
 	"id" uuid PRIMARY KEY NOT NULL,
+	"name" text NOT NULL,
 	"email" text NOT NULL,
-	"password_hash" text NOT NULL,
-	"display_name" text NOT NULL,
+	"email_verified" boolean DEFAULT false NOT NULL,
+	"image" text,
 	"created_at" timestamp with time zone NOT NULL,
 	"updated_at" timestamp with time zone NOT NULL,
 	"deleted_at" timestamp with time zone,
-	"version" integer DEFAULT 1 NOT NULL
+	"version" integer DEFAULT 1 NOT NULL,
+	CONSTRAINT "user_email_unique" UNIQUE("email")
 );
 --> statement-breakpoint
+CREATE TABLE "verification" (
+	"id" uuid PRIMARY KEY NOT NULL,
+	"identifier" text NOT NULL,
+	"value" text NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"created_at" timestamp with time zone NOT NULL,
+	"updated_at" timestamp with time zone NOT NULL
+);
+--> statement-breakpoint
+ALTER TABLE "account" ADD CONSTRAINT "account_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "actual" ADD CONSTRAINT "actual_owner_id_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "actual" ADD CONSTRAINT "actual_trip_id_trip_id_fk" FOREIGN KEY ("trip_id") REFERENCES "public"."trip"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "actual" ADD CONSTRAINT "actual_photo_file_id_file_id_fk" FOREIGN KEY ("photo_file_id") REFERENCES "public"."file"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "api_token" ADD CONSTRAINT "api_token_owner_id_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "apikey" ADD CONSTRAINT "apikey_reference_id_user_id_fk" FOREIGN KEY ("reference_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "change_log" ADD CONSTRAINT "change_log_owner_id_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "cost" ADD CONSTRAINT "cost_owner_id_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "cost" ADD CONSTRAINT "cost_trip_id_trip_id_fk" FOREIGN KEY ("trip_id") REFERENCES "public"."trip"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
@@ -357,17 +393,20 @@ ALTER TABLE "reservation" ADD CONSTRAINT "reservation_segment_id_segment_id_fk" 
 ALTER TABLE "reservation" ADD CONSTRAINT "reservation_ticket_file_id_file_id_fk" FOREIGN KEY ("ticket_file_id") REFERENCES "public"."file"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "segment" ADD CONSTRAINT "segment_owner_id_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "segment" ADD CONSTRAINT "segment_leg_id_leg_id_fk" FOREIGN KEY ("leg_id") REFERENCES "public"."leg"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "session" ADD CONSTRAINT "session_owner_id_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "session" ADD CONSTRAINT "session_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "stay" ADD CONSTRAINT "stay_owner_id_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "stay" ADD CONSTRAINT "stay_stop_id_stop_id_fk" FOREIGN KEY ("stop_id") REFERENCES "public"."stop"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "stay" ADD CONSTRAINT "stay_place_id_place_id_fk" FOREIGN KEY ("place_id") REFERENCES "public"."place"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "stop" ADD CONSTRAINT "stop_owner_id_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "stop" ADD CONSTRAINT "stop_trip_id_trip_id_fk" FOREIGN KEY ("trip_id") REFERENCES "public"."trip"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "trip" ADD CONSTRAINT "trip_owner_id_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "account_user_id_idx" ON "account" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "actual_owner_id_idx" ON "actual" USING btree ("owner_id");--> statement-breakpoint
 CREATE INDEX "actual_trip_id_idx" ON "actual" USING btree ("trip_id");--> statement-breakpoint
 CREATE INDEX "actual_photo_file_id_idx" ON "actual" USING btree ("photo_file_id");--> statement-breakpoint
-CREATE INDEX "api_token_owner_id_idx" ON "api_token" USING btree ("owner_id");--> statement-breakpoint
+CREATE INDEX "apikey_config_id_idx" ON "apikey" USING btree ("config_id");--> statement-breakpoint
+CREATE INDEX "apikey_reference_id_idx" ON "apikey" USING btree ("reference_id");--> statement-breakpoint
+CREATE INDEX "apikey_key_idx" ON "apikey" USING btree ("key");--> statement-breakpoint
 CREATE INDEX "change_log_owner_id_idx" ON "change_log" USING btree ("owner_id");--> statement-breakpoint
 CREATE INDEX "change_log_owner_id_change_set_id_idx" ON "change_log" USING btree ("owner_id","change_set_id");--> statement-breakpoint
 CREATE INDEX "cost_owner_id_idx" ON "cost" USING btree ("owner_id");--> statement-breakpoint
@@ -391,12 +430,11 @@ CREATE INDEX "reservation_segment_id_idx" ON "reservation" USING btree ("segment
 CREATE INDEX "reservation_ticket_file_id_idx" ON "reservation" USING btree ("ticket_file_id");--> statement-breakpoint
 CREATE INDEX "segment_owner_id_idx" ON "segment" USING btree ("owner_id");--> statement-breakpoint
 CREATE INDEX "segment_leg_id_idx" ON "segment" USING btree ("leg_id");--> statement-breakpoint
-CREATE INDEX "session_owner_id_idx" ON "session" USING btree ("owner_id");--> statement-breakpoint
-CREATE INDEX "session_owner_id_token_hash_idx" ON "session" USING btree ("owner_id","token_hash");--> statement-breakpoint
+CREATE INDEX "session_user_id_idx" ON "session" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "stay_owner_id_idx" ON "stay" USING btree ("owner_id");--> statement-breakpoint
 CREATE INDEX "stay_stop_id_idx" ON "stay" USING btree ("stop_id");--> statement-breakpoint
 CREATE INDEX "stay_place_id_idx" ON "stay" USING btree ("place_id");--> statement-breakpoint
 CREATE INDEX "stop_owner_id_idx" ON "stop" USING btree ("owner_id");--> statement-breakpoint
 CREATE INDEX "stop_trip_id_idx" ON "stop" USING btree ("trip_id");--> statement-breakpoint
 CREATE INDEX "trip_owner_id_idx" ON "trip" USING btree ("owner_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "user_email_idx" ON "user" USING btree ("email");
+CREATE INDEX "verification_identifier_idx" ON "verification" USING btree ("identifier");

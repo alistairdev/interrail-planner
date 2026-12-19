@@ -1,71 +1,55 @@
-import type { MiddlewareHandler } from 'hono';
-import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import type { Context, MiddlewareHandler } from 'hono';
+import { z } from 'zod';
+import { apiKeyFromHeaders } from '../auth/apiKeyHeader.js';
 import { ForbiddenError, UnauthorizedError } from '../services/errors.js';
-import { authenticateApiToken, findSessionByToken } from '../auth/service.js';
 import type { AppEnv, AuthInfo } from './context.js';
 
-const SESSION_COOKIE = 'irp_session';
-const SESSION_MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
+const permissionsSchema = z.record(z.string(), z.array(z.string()));
 
 function methodRequiresWrite(method: string): boolean {
   return method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
 }
 
-function requiredScope(method: string): 'read' | 'write' {
-  return methodRequiresWrite(method) ? 'write' : 'read';
-}
-
-async function authenticateBearer(c: Parameters<MiddlewareHandler<AppEnv>>[0]): Promise<AuthInfo> {
-  const header = c.req.header('authorization');
-  if (!header?.startsWith('Bearer ')) {
-    throw new UnauthorizedError('Missing bearer token');
+async function authenticateApiKey(c: Context<AppEnv>, key: string): Promise<AuthInfo> {
+  const result = await c.var.deps.auth.api.verifyApiKey({ body: { key } });
+  if (!result.valid || result.key === null) {
+    throw new UnauthorizedError('Invalid API key');
   }
-  const token = header.slice('Bearer '.length).trim();
-  const deps = c.var.deps;
-  const row = await authenticateApiToken(deps.db, token, deps.clock);
-  if (row === null) {
-    throw new UnauthorizedError('Invalid token');
-  }
-  const scope = requiredScope(c.req.method);
-  if (!row.scopes.includes(scope)) {
-    throw new ForbiddenError('Insufficient scope');
+  if (methodRequiresWrite(c.req.method)) {
+    const permissions = permissionsSchema.safeParse(result.key.permissions);
+    const actions = permissions.success ? (permissions.data.api ?? []) : [];
+    if (!actions.includes('write')) {
+      throw new ForbiddenError('Insufficient scope');
+    }
   }
   return {
-    kind: 'token',
-    userId: row.ownerId,
-    actor: row.name,
-    tokenId: row.id,
-    scopes: row.scopes,
+    kind: 'api-key',
+    userId: result.key.referenceId,
+    actor: result.key.name ?? 'token',
   };
 }
 
-async function authenticateCookie(c: Parameters<MiddlewareHandler<AppEnv>>[0]): Promise<AuthInfo> {
-  const deps = c.var.deps;
-  const cookieToken = getCookie(c, SESSION_COOKIE);
-  if (cookieToken === undefined || cookieToken.length === 0) {
+async function authenticateSession(c: Context<AppEnv>): Promise<AuthInfo> {
+  const session = await c.var.deps.auth.api.getSession({ headers: c.req.raw.headers });
+  if (session === null) {
     throw new UnauthorizedError('Authentication required');
-  }
-  const row = await findSessionByToken(deps.db, cookieToken, deps.clock);
-  if (row === null) {
-    throw new UnauthorizedError('Invalid session');
   }
   if (methodRequiresWrite(c.req.method)) {
     const origin = c.req.header('origin');
-    if (origin !== deps.appOrigin) {
+    if (origin !== c.var.deps.appOrigin) {
       throw new ForbiddenError('Origin does not match');
     }
   }
   return {
     kind: 'session',
-    userId: row.ownerId,
+    userId: session.user.id,
     actor: 'user',
-    sessionId: row.id,
   };
 }
 
 export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const authHeader = c.req.header('authorization');
-  const auth = authHeader !== undefined ? await authenticateBearer(c) : await authenticateCookie(c);
+  const key = apiKeyFromHeaders(c.req.raw.headers);
+  const auth = key !== null ? await authenticateApiKey(c, key) : await authenticateSession(c);
   c.set('auth', auth);
   c.set('serviceContext', {
     db: c.var.deps.db,
@@ -81,27 +65,3 @@ export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
   }
   await next();
 };
-
-export function setSessionCookie(c: Parameters<MiddlewareHandler<AppEnv>>[0], token: string): void {
-  const nodeEnv = c.var.deps.nodeEnv;
-  const secure = nodeEnv !== 'development' && nodeEnv !== 'test';
-  setCookie(c, SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: 'Lax',
-    path: '/',
-    maxAge: SESSION_MAX_AGE_SECONDS,
-    secure,
-  });
-}
-
-export function clearSessionCookie(c: Parameters<MiddlewareHandler<AppEnv>>[0]): void {
-  deleteCookie(c, SESSION_COOKIE, { path: '/' });
-}
-
-export function clientIp(c: Parameters<MiddlewareHandler<AppEnv>>[0]): string {
-  const forwarded = c.req.header('x-forwarded-for');
-  if (forwarded !== undefined && forwarded.length > 0) {
-    return forwarded.split(',')[0]?.trim() ?? 'unknown';
-  }
-  return c.req.header('x-real-ip') ?? 'unknown';
-}

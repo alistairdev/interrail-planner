@@ -1,6 +1,5 @@
 import {
   actual,
-  apiToken,
   cost,
   file,
   leg,
@@ -10,7 +9,6 @@ import {
   planItem,
   reservation,
   segment,
-  session,
   stay,
   stop,
   trip,
@@ -43,8 +41,6 @@ export type RowOf<TTable extends OwnedTable> = TTable['$inferSelect'];
 
 const ownedTables = new Map<string, OwnedTable>(
   [
-    session,
-    apiToken,
     trip,
     pass,
     place,

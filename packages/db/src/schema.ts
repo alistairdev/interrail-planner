@@ -14,12 +14,10 @@ import {
   primaryKey,
   text,
   timestamp,
-  uniqueIndex,
   uuid,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
-export const API_TOKEN_SCOPES = ['read', 'write'] as const;
 export const PASS_TYPES = ['global'] as const;
 export const PASS_CLASSES = [1, 2] as const;
 export const PASS_VALIDITIES = ['P1M'] as const;
@@ -77,17 +75,17 @@ function auditColumns() {
   };
 }
 
-export const user = pgTable(
-  'user',
-  {
-    id: uuid('id').primaryKey(),
-    email: text('email').notNull(),
-    passwordHash: text('password_hash').notNull(),
-    displayName: text('display_name').notNull(),
-    ...auditColumns(),
-  },
-  (t) => [uniqueIndex('user_email_idx').on(t.email)],
-);
+export const user = pgTable('user', {
+  id: uuid('id').primaryKey(),
+  name: text('name').notNull(),
+  email: text('email').notNull().unique(),
+  emailVerified: boolean('email_verified').default(false).notNull(),
+  image: text('image'),
+  createdAt: timestamptz('created_at').notNull(),
+  updatedAt: timestamptz('updated_at').notNull(),
+  deletedAt: timestamptz('deleted_at'),
+  version: integer('version').notNull().default(1),
+});
 
 function commonColumns() {
   return {
@@ -110,33 +108,86 @@ export const session = pgTable(
   'session',
   {
     id: uuid('id').primaryKey(),
-    ...commonColumns(),
-    tokenHash: text('token_hash').notNull(),
     expiresAt: timestamptz('expires_at').notNull(),
-    lastUsedAt: timestamptz('last_used_at'),
-    revokedAt: timestamptz('revoked_at'),
+    token: text('token').notNull().unique(),
+    createdAt: timestamptz('created_at').notNull(),
+    updatedAt: timestamptz('updated_at').notNull(),
+    ipAddress: text('ip_address'),
+    userAgent: text('user_agent'),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
   },
-  (t) => [
-    index('session_owner_id_idx').on(t.ownerId),
-    index('session_owner_id_token_hash_idx').on(t.ownerId, t.tokenHash),
-  ],
+  (t) => [index('session_user_id_idx').on(t.userId)],
 );
 
-export const apiToken = pgTable(
-  'api_token',
+export const account = pgTable(
+  'account',
   {
     id: uuid('id').primaryKey(),
-    ...commonColumns(),
-    name: text('name').notNull(),
-    tokenPrefix: text('token_prefix').notNull(),
-    tokenHash: text('token_hash').notNull(),
-    scopes: text('scopes').array().notNull(),
-    lastUsedAt: timestamptz('last_used_at'),
-    revokedAt: timestamptz('revoked_at'),
+    accountId: text('account_id').notNull(),
+    providerId: text('provider_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    accessToken: text('access_token'),
+    refreshToken: text('refresh_token'),
+    idToken: text('id_token'),
+    accessTokenExpiresAt: timestamptz('access_token_expires_at'),
+    refreshTokenExpiresAt: timestamptz('refresh_token_expires_at'),
+    scope: text('scope'),
+    password: text('password'),
+    createdAt: timestamptz('created_at').notNull(),
+    updatedAt: timestamptz('updated_at').notNull(),
+  },
+  (t) => [index('account_user_id_idx').on(t.userId)],
+);
+
+export const verification = pgTable(
+  'verification',
+  {
+    id: uuid('id').primaryKey(),
+    identifier: text('identifier').notNull(),
+    value: text('value').notNull(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    createdAt: timestamptz('created_at').notNull(),
+    updatedAt: timestamptz('updated_at').notNull(),
+  },
+  (t) => [index('verification_identifier_idx').on(t.identifier)],
+);
+
+export const apikey = pgTable(
+  'apikey',
+  {
+    id: uuid('id').primaryKey(),
+    configId: text('config_id').default('default').notNull(),
+    name: text('name'),
+    start: text('start'),
+    referenceId: uuid('reference_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    prefix: text('prefix'),
+    key: text('key').notNull(),
+    refillInterval: integer('refill_interval'),
+    refillAmount: integer('refill_amount'),
+    lastRefillAt: timestamptz('last_refill_at'),
+    enabled: boolean('enabled').default(true),
+    rateLimitEnabled: boolean('rate_limit_enabled').default(true),
+    rateLimitTimeWindow: integer('rate_limit_time_window').default(86400000),
+    rateLimitMax: integer('rate_limit_max').default(10),
+    requestCount: integer('request_count').default(0),
+    remaining: integer('remaining'),
+    lastRequest: timestamptz('last_request'),
+    expiresAt: timestamptz('expires_at'),
+    createdAt: timestamptz('created_at').notNull(),
+    updatedAt: timestamptz('updated_at').notNull(),
+    permissions: text('permissions'),
+    metadata: text('metadata'),
   },
   (t) => [
-    index('api_token_owner_id_idx').on(t.ownerId),
-    check('api_token_scopes_check', textArrayCheck(t.scopes, API_TOKEN_SCOPES)),
+    index('apikey_config_id_idx').on(t.configId),
+    index('apikey_reference_id_idx').on(t.referenceId),
+    index('apikey_key_idx').on(t.key),
   ],
 );
 
@@ -493,7 +544,9 @@ export const changeLog = pgTable(
 export const schema = {
   user,
   session,
-  apiToken,
+  account,
+  verification,
+  apikey,
   trip,
   pass,
   place,

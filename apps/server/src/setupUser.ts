@@ -1,30 +1,42 @@
 import { createInterface } from 'node:readline';
 import { createInterface as createPromisesInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { closeDb, createDb, runMigrations, type Database, type User } from '@interrail/db';
-import { hashPassword } from './auth/password.js';
-import { upsertUser } from './auth/service.js';
-import { systemClock, type Clock } from './clock.js';
+import { closeDb, createDb, runMigrations, user, type Database } from '@interrail/db';
+import { eq } from 'drizzle-orm';
+import { createAuth, type AuthDeps } from './auth/createAuth.js';
 import { loadEnv } from './env.js';
 
 export interface SetupCredentials {
   email: string;
-  displayName: string;
+  name: string;
   password: string;
 }
+
+export type SetupAuthConfig = Omit<AuthDeps, 'db'>;
 
 export async function setupUser(
   db: Database,
   credentials: SetupCredentials,
-  clock: Clock = systemClock,
-): Promise<User> {
+  authConfig: SetupAuthConfig,
+): Promise<{ id: string; email: string; name: string }> {
   const email = credentials.email.trim();
-  const displayName = credentials.displayName.trim();
-  if (email.length === 0 || displayName.length === 0 || credentials.password.length === 0) {
-    throw new Error('Email, display name and password are required');
+  const name = credentials.name.trim();
+  if (email.length === 0 || name.length === 0 || credentials.password.length === 0) {
+    throw new Error('Email, name and password are required');
   }
-  const passwordHash = await hashPassword(credentials.password);
-  return upsertUser(db, { email, displayName, passwordHash }, clock);
+  const existing = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.email, email))
+    .limit(1);
+  if (existing.length > 0) {
+    throw new Error('A user with that email already exists');
+  }
+  const auth = createAuth({ db, ...authConfig }, { allowSignUp: true });
+  const result = await auth.api.signUpEmail({
+    body: { email, password: credentials.password, name },
+  });
+  return { id: result.user.id, email: result.user.email, name: result.user.name };
 }
 
 async function promptPiped(): Promise<SetupCredentials> {
@@ -40,9 +52,9 @@ async function promptPiped(): Promise<SetupCredentials> {
   };
   try {
     const email = await next('Email: ');
-    const displayName = await next('Display name: ');
+    const name = await next('Name: ');
     const password = await next('Password: ');
-    return { email, displayName, password };
+    return { email, name, password };
   } finally {
     rl.close();
   }
@@ -94,10 +106,10 @@ async function promptInteractive(): Promise<SetupCredentials> {
   });
   try {
     const email = await rl.question('Email: ');
-    const displayName = await rl.question('Display name: ');
+    const name = await rl.question('Name: ');
     rl.close();
     const password = await promptHidden('Password: ');
-    return { email, displayName, password };
+    return { email, name, password };
   } finally {
     rl.close();
   }
@@ -113,8 +125,13 @@ async function main(): Promise<void> {
   const db = createDb(env.DATABASE_URL);
   try {
     await runMigrations(db);
-    const user = await setupUser(db, credentials);
-    process.stdout.write(`User ${user.email} saved.\n`);
+    const saved = await setupUser(db, credentials, {
+      appOrigin: env.APP_ORIGIN,
+      authUrl: env.BETTER_AUTH_URL,
+      nodeEnv: env.NODE_ENV,
+      secret: env.BETTER_AUTH_SECRET,
+    });
+    process.stdout.write(`User ${saved.email} saved.\n`);
   } finally {
     await closeDb(db);
   }

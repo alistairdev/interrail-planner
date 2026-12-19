@@ -7,6 +7,8 @@ const testDb = createDb('pglite://memory');
 const baseDeps = {
   db: testDb,
   appOrigin: 'http://localhost:3000',
+  authUrl: 'http://localhost:3000',
+  authSecret: 'test-secret-that-is-at-least-32-chars',
   nodeEnv: 'test',
 };
 

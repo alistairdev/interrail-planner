@@ -1,6 +1,6 @@
 import type { Database } from '@interrail/db';
+import type { AuthInstance } from '../auth/createAuth.js';
 import type { Clock } from '../clock.js';
-import type { LoginLimiter } from '../auth/limiter.js';
 import type { ServiceContext } from '../services/context.js';
 
 export interface ApiDeps {
@@ -8,17 +8,14 @@ export interface ApiDeps {
   appOrigin: string;
   nodeEnv: string;
   clock: Clock;
-  limiter: LoginLimiter;
   checkDatabase: () => Promise<boolean>;
+  auth: AuthInstance;
 }
 
 export interface AuthInfo {
-  kind: 'session' | 'token';
+  kind: 'session' | 'api-key';
   userId: string;
   actor: string;
-  sessionId?: string;
-  tokenId?: string;
-  scopes?: string[];
 }
 
 export interface AppEnv {
