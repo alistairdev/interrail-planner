@@ -6,6 +6,10 @@
 # domain on the app service), and the password and secret are generated once
 # and kept. Turn automatic deploys off while the design is still changing.
 #
+# Set OWNER_EMAIL (and OWNER_NAME) in Coolify to have your account created on
+# start. Its password is SERVICE_PASSWORD_OWNER, which Coolify generates and
+# shows in the app's environment variables.
+#
 # Ticket files are kept on a volume. To use S3 instead, set FILE_STORE=s3 and
 # the S3_* variables (see .env.example).
 
@@ -27,7 +31,7 @@ services:
       - FILE_DIR=/data/files
       - OWNER_EMAIL=${OWNER_EMAIL:-}
       - OWNER_NAME=${OWNER_NAME:-}
-      - OWNER_PASSWORD=${OWNER_PASSWORD:-}
+      - OWNER_PASSWORD=${SERVICE_PASSWORD_OWNER}
     volumes:
       - files-data:/data/files
     depends_on:
