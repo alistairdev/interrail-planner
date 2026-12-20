@@ -68,6 +68,47 @@ export function networkCitySubtitle(countryCode: string): string {
   return countryNames.of(countryCode) ?? countryCode;
 }
 
+const DIRECT_LINKS_BY_PAIR = new Map<string, { minutes: number; mode: NetworkMode }>();
+const CITY_ID_BY_NAME = new Map<string, string>();
+for (const city of NETWORK_CITIES) {
+  CITY_ID_BY_NAME.set(city.name.toLowerCase(), city.id);
+}
+for (const conn of NETWORK_CONNECTIONS) {
+  const key = [conn.from, conn.to].sort().join('--');
+  if (!DIRECT_LINKS_BY_PAIR.has(key)) {
+    DIRECT_LINKS_BY_PAIR.set(key, { minutes: conn.minutes, mode: conn.mode });
+  }
+}
+
+export function directLinkBetweenIds(
+  fromCityId: string,
+  toCityId: string,
+): { minutes: number; mode: NetworkMode } | null {
+  const key = [fromCityId, toCityId].sort().join('--');
+  return DIRECT_LINKS_BY_PAIR.get(key) ?? null;
+}
+
+export function directLinkBetweenCities(
+  fromCityName: string,
+  toCityName: string,
+): { minutes: number; mode: NetworkMode } | null {
+  const fromId = CITY_ID_BY_NAME.get(fromCityName.trim().toLowerCase());
+  const toId = CITY_ID_BY_NAME.get(toCityName.trim().toLowerCase());
+  if (fromId === undefined || toId === undefined) {
+    return null;
+  }
+  return directLinkBetweenIds(fromId, toId);
+}
+
+export function formatDuration(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  if (hours === 0) {
+    return `${String(mins)}m`;
+  }
+  return mins === 0 ? `${String(hours)}h` : `${String(hours)}h ${String(mins)}m`;
+}
+
 export function networkLineCollection(
   cities: readonly NetworkCity[] = NETWORK_CITIES,
   connections: readonly NetworkConnection[] = NETWORK_CONNECTIONS,

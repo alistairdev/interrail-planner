@@ -4,6 +4,7 @@ import { useState, type SyntheticEvent } from 'react';
 import { useDataSource } from '../data/context';
 import type { BudgetStopRecord, FullPlan, StopRecord } from '../data/types';
 import { penceToPounds, poundsToPence } from '../layout/money';
+import { parseTravellers, TravellersInput } from '../layout/TravellersInput';
 
 function formatGbp(minor: number): string {
   return formatMoney({ amountMinor: minor, currency: 'GBP' });
@@ -170,8 +171,8 @@ function TripTravellersForm({ tripId, plan }: TripBudgetFormProps) {
   async function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    const count = Number(travellers);
-    if (!Number.isInteger(count) || count < 1) {
+    const count = parseTravellers(travellers);
+    if (count === null) {
       setError('Travellers must be at least 1');
       return;
     }
@@ -194,18 +195,7 @@ function TripTravellersForm({ tripId, plan }: TripBudgetFormProps) {
         void handleSubmit(event);
       }}
     >
-      <label>
-        Travellers
-        <input
-          type="number"
-          min={1}
-          step={1}
-          value={travellers}
-          onChange={(event) => {
-            setTravellers(event.target.value);
-          }}
-        />
-      </label>
+      <TravellersInput label="Travellers" value={travellers} onChange={setTravellers} />
       <button type="submit">Save travellers</button>
       {error !== null && (
         <p className="error" role="alert">

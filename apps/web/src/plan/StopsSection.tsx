@@ -13,18 +13,15 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { useEffect, useId, useState, type SyntheticEvent } from 'react';
+import { useState, type SyntheticEvent } from 'react';
 import { TripCreatorDialog } from '../creator/TripCreatorDialog';
 import { useDataSource } from '../data/context';
 import type { FullPlan, StopRecord } from '../data/types';
-import {
-  placeContext,
-  searchCities,
-  type PlaceSearchFn,
-  type PlaceSearchResult,
-} from '../library/placeSearch';
+import type { PlaceSearchFn } from '../library/placeSearch';
 import type { RunAction } from './actions';
+import { CitySearchBox } from './CitySearchBox';
 import { formatDayRange } from './format';
+import { StopMoveButtons } from './StopMoveButtons';
 
 interface StopsSectionProps {
   tripId: string;
@@ -102,28 +99,14 @@ function StopCard({ tripId, stop, index, total, runAction, highlighted }: StopCa
           <p className="stop-dates">{stopDates(stop)}</p>
         </div>
         <div className="stop-move">
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={`Move ${stop.city} up`}
-            disabled={index === 0}
-            onClick={() => {
-              void runAction(() => dataSource.moveStop(tripId, stop.id, index - 1));
-            }}
-          >
-            ↑
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={`Move ${stop.city} down`}
-            disabled={index === total - 1}
-            onClick={() => {
-              void runAction(() => dataSource.moveStop(tripId, stop.id, index + 1));
-            }}
-          >
-            ↓
-          </button>
+          <StopMoveButtons
+            tripId={tripId}
+            stopId={stop.id}
+            city={stop.city}
+            index={index}
+            total={total}
+            runAction={runAction}
+          />
           <button
             type="button"
             className="icon-button drag-handle"
@@ -200,82 +183,16 @@ export function StopsSection({
   tripId,
   plan,
   runAction,
-  placeSearch = searchCities,
+  placeSearch,
   highlightedIds,
 }: StopsSectionProps) {
   const dataSource = useDataSource();
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<PlaceSearchResult[]>([]);
-  const [searchError, setSearchError] = useState<string | null>(null);
   const [creatorOpen, setCreatorOpen] = useState(false);
-  const searchId = useId();
   const stops = plan.stops;
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-
-  // Search as you type, after a short pause. The button still searches at once.
-  useEffect(() => {
-    const query = searchQuery.trim();
-    if (query.length < 2) {
-      return;
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      placeSearch(query, controller.signal).then(
-        (results) => {
-          setSearchError(null);
-          setSearchResults(results);
-        },
-        (error: unknown) => {
-          if (!controller.signal.aborted) {
-            setSearchResults([]);
-            setSearchError(error instanceof Error ? error.message : 'Search failed');
-          }
-        },
-      );
-    }, 300);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [searchQuery, placeSearch]);
-
-  async function handleSearch(event: SyntheticEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSearchError(null);
-    try {
-      setSearchResults(await placeSearch(searchQuery));
-    } catch (error) {
-      setSearchResults([]);
-      setSearchError(error instanceof Error ? error.message : 'Search failed');
-    }
-  }
-
-  async function handleAddStop(result: PlaceSearchResult) {
-    setSearchError(null);
-    const country = result.country;
-    if (country === null) {
-      setSearchError('Choose a search result with a country');
-      return;
-    }
-    const city = result.city ?? result.name;
-    const resultStatus = await runAction(() =>
-      dataSource.createStop(tripId, {
-        position: stops.length,
-        city,
-        country,
-        lat: result.lat,
-        lon: result.lon,
-        nights: 1,
-      }),
-    );
-    if (resultStatus !== 'error') {
-      setSearchQuery('');
-      setSearchResults([]);
-    }
-  }
 
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
@@ -323,54 +240,12 @@ export function StopsSection({
           </ol>
         </SortableContext>
       </DndContext>
-      <form
-        className="stop-search"
-        onSubmit={(event) => {
-          void handleSearch(event);
-        }}
-      >
-        <label htmlFor={searchId}>
-          Search cities for a new stop
-          <input
-            id={searchId}
-            type="search"
-            autoComplete="off"
-            placeholder="Geneva, Vienna, Kraków…"
-            value={searchQuery}
-            onChange={(event) => {
-              setSearchQuery(event.target.value);
-              setSearchResults([]);
-              setSearchError(null);
-            }}
-          />
-        </label>
-        <button type="submit" className="button-quiet">
-          Search city
-        </button>
-      </form>
-      {searchError !== null && (
-        <p className="error" role="alert">
-          {searchError}
-        </p>
-      )}
-      {searchResults.length > 0 && (
-        <ul className="search-results" aria-label="City search results">
-          {searchResults.map((result) => (
-            <li key={result.id}>
-              <button
-                type="button"
-                className="search-result"
-                onClick={() => {
-                  void handleAddStop(result);
-                }}
-              >
-                <span className="search-result__name">{result.name}</span>
-                <span className="search-result__context">{placeContext(result)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <CitySearchBox
+        tripId={tripId}
+        position={stops.length}
+        runAction={runAction}
+        placeSearch={placeSearch}
+      />
       {creatorOpen && (
         <TripCreatorDialog
           existingTripId={tripId}

@@ -9,7 +9,7 @@ import type { PlaceSearchFn } from '../library/placeSearch';
 import { LENGTH_STYLES, type LoadMapFn, type MapPadding } from '../map/loadMap';
 import { MapCredit, TripMapView, useTripMap } from '../map/MapPage';
 import { NETWORK_BAND_STYLES } from '../map/networkFeatures';
-import { PlanPage } from '../plan/PlanPage';
+import { RouteSidebar } from './RouteSidebar';
 
 type SheetHeight = 'low' | 'half' | 'full';
 
@@ -63,6 +63,7 @@ interface MapNotice {
 export function TripHomePage({ placeSearch, loadMap }: TripHomePageProps = {}) {
   const [routeOnly, setRouteOnly] = useState(true);
   const [sheet, setSheet] = useState<SheetHeight>('half');
+  const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
   const [notice, setNotice] = useState<MapNotice | null>(null);
   const addingRef = useRef(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -136,12 +137,16 @@ export function TripHomePage({ placeSearch, loadMap }: TripHomePageProps = {}) {
               loadMap={loadMap}
               padding={padding}
               showNetwork={showNetwork}
+              selectedStopId={selectedStopId}
+              onSelectStop={(stopId) => {
+                setSelectedStopId(stopId);
+              }}
               onSelectNetworkCity={(city) => {
                 void handleAddNetworkCity(city);
               }}
             />
             <div className="trip-home__map-tools">
-              <label className="route-only">
+              <label className="route-only route-only-switch">
                 <input
                   type="checkbox"
                   checked={routeOnly}
@@ -149,6 +154,7 @@ export function TripHomePage({ placeSearch, loadMap }: TripHomePageProps = {}) {
                     setRouteOnly(event.target.checked);
                   }}
                 />
+                <span className="switch-track" aria-hidden="true" />
                 Route only
               </label>
               {notice !== null && (
@@ -178,7 +184,16 @@ export function TripHomePage({ placeSearch, loadMap }: TripHomePageProps = {}) {
           <span aria-hidden="true" />
         </button>
         <div className="trip-home__panel-body">
-          <PlanPage placeSearch={placeSearch} />
+          {plan !== undefined && (
+            <RouteSidebar
+              tripId={tripId}
+              plan={plan}
+              selectedStopId={selectedStopId}
+              onSelectStop={setSelectedStopId}
+              placeSearch={placeSearch}
+              showNetwork={showNetwork}
+            />
+          )}
         </div>
       </section>
     </div>

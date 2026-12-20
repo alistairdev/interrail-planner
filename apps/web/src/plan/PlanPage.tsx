@@ -1,65 +1,26 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useParams } from 'react-router';
-import { ApiError, isLockedSideEffects } from '../api/client';
 import { useFullPlan } from '../data/hooks';
-import type { LockedSideEffects } from '../data/types';
 import type { PlaceSearchFn } from '../library/placeSearch';
-import type { RunAction, RunActionResult } from './actions';
 import { ChecksPanel } from './ChecksPanel';
 import { LegsSection } from './LegsSection';
 import { LockedDialog } from './LockedDialog';
 import { PassCounter } from './PassCounter';
 import { StopExtras } from './StopExtras';
 import { StopsSection } from './StopsSection';
+import { usePlanAction } from './usePlanAction';
 
 interface PlanPageProps {
   placeSearch?: PlaceSearchFn | undefined;
 }
 
-interface PendingLock {
-  sideEffects: LockedSideEffects;
-  action: (confirm: boolean) => Promise<unknown>;
-}
-
 export function PlanPage({ placeSearch }: PlanPageProps = {}) {
   const params = useParams<{ tripId: string }>();
   const tripId = params.tripId ?? '';
-  const queryClient = useQueryClient();
   const planQuery = useFullPlan(tripId === '' ? null : tripId);
-  const [pendingLock, setPendingLock] = useState<PendingLock | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const { pendingLock, actionError, runAction, handleConfirmLocked, clearPendingLock } =
+    usePlanAction();
   const [highlightedIds, setHighlightedIds] = useState<string[]>([]);
-
-  async function execute(
-    action: (confirm: boolean) => Promise<unknown>,
-    confirm: boolean,
-  ): Promise<RunActionResult> {
-    setActionError(null);
-    try {
-      await action(confirm);
-      await queryClient.invalidateQueries();
-      return 'ok';
-    } catch (error) {
-      if (!confirm && error instanceof ApiError && isLockedSideEffects(error.sideEffects)) {
-        setPendingLock({ sideEffects: error.sideEffects, action });
-        return 'locked';
-      }
-      setActionError(error instanceof Error ? error.message : 'Action failed');
-      return 'error';
-    }
-  }
-
-  const runAction: RunAction = (action) => execute(action, false);
-
-  async function handleConfirmLocked() {
-    const pending = pendingLock;
-    setPendingLock(null);
-    if (pending === null) {
-      return;
-    }
-    await execute(pending.action, true);
-  }
 
   function handleCheckSelect(entityRefs: string[]) {
     setHighlightedIds(entityRefs);
@@ -128,9 +89,7 @@ export function PlanPage({ placeSearch }: PlanPageProps = {}) {
           onConfirm={() => {
             void handleConfirmLocked();
           }}
-          onCancel={() => {
-            setPendingLock(null);
-          }}
+          onCancel={clearPendingLock}
         />
       )}
     </section>

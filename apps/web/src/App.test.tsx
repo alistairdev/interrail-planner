@@ -25,7 +25,9 @@ import type {
   Stop,
   Trip,
   UndoResult,
+  UpdateLegInput,
   UpdatePlaceInput,
+  UpdateStopInput,
 } from './data/types';
 import { defaultMapLoader, type MapLoader } from './library/mapLoader';
 import { searchPlaces, type PlaceSearchFn, type PlaceSearchResult } from './library/placeSearch';
@@ -499,7 +501,9 @@ class FakeDataSource implements DataSource {
   mergeCalls: { keepId: string; mergeId: string }[] = [];
   createApiKeyCalls: NewApiKeyInput[] = [];
   createStopCalls: { tripId: string; input: NewStopInput }[] = [];
+  updateStopCalls: { tripId: string; stopId: string; input: UpdateStopInput }[] = [];
   createLegCalls: { tripId: string; input: NewLegInput }[] = [];
+  updateLegCalls: { tripId: string; legId: string; input: UpdateLegInput }[] = [];
   createStopError: Error | null = null;
   disabledKeyIds: string[] = [];
   private nextPlaceNumber = 1;
@@ -699,8 +703,43 @@ class FakeDataSource implements DataSource {
     return Promise.resolve(created);
   }
 
-  updateStop() {
-    return Promise.reject(new Error('not implemented'));
+  updateStop(tripId: string, stopId: string, input: UpdateStopInput): Promise<Stop> {
+    this.updateStopCalls.push({ tripId, stopId, input });
+    const existing = this.plan?.stops.find((stop) => stop.id === stopId);
+    if (existing === undefined) {
+      return Promise.reject(new Error('Stop not found'));
+    }
+    const updated: Stop = {
+      ...MAP_AUDIT,
+      id: existing.id,
+      tripId: existing.tripId,
+      position: input.position ?? existing.position,
+      city: input.city ?? existing.city,
+      country: input.country ?? existing.country,
+      lat: input.lat ?? existing.lat,
+      lon: input.lon ?? existing.lon,
+      timeZone: existing.timeZone,
+      nights: input.nights ?? existing.nights,
+      fixedArrivalDate: existing.fixedArrivalDate,
+      fixedDepartureDate: existing.fixedDepartureDate,
+      budgetOverride: existing.budgetOverride,
+      notes: existing.notes,
+      version: existing.version + 1,
+    };
+    if (this.plan !== null) {
+      this.plan = {
+        ...this.plan,
+        stops: this.plan.stops.map((stop) =>
+          stop.id === stopId
+            ? {
+                ...stop,
+                ...updated,
+              }
+            : stop,
+        ),
+      };
+    }
+    return Promise.resolve(updated);
   }
 
   deleteStop() {
@@ -727,8 +766,32 @@ class FakeDataSource implements DataSource {
     });
   }
 
-  updateLeg() {
-    return Promise.reject(new Error('not implemented'));
+  updateLeg(tripId: string, legId: string, input: UpdateLegInput): Promise<Leg> {
+    this.updateLegCalls.push({ tripId, legId, input });
+    const existing = this.plan?.legs.find((leg) => leg.id === legId);
+    if (existing === undefined) {
+      return Promise.reject(new Error('Leg not found'));
+    }
+    const updated: Leg = {
+      ...MAP_AUDIT,
+      id: existing.id,
+      tripId: existing.tripId,
+      fromStopId: input.fromStopId ?? existing.fromStopId,
+      toStopId: input.toStopId ?? existing.toStopId,
+      mode: input.mode ?? existing.mode,
+      payment: input.payment ?? existing.payment,
+      status: input.status ?? existing.status,
+      notes: existing.notes,
+      chosenOptionRef: existing.chosenOptionRef,
+      version: existing.version + 1,
+    };
+    if (this.plan !== null) {
+      this.plan = {
+        ...this.plan,
+        legs: this.plan.legs.map((leg) => (leg.id === legId ? { ...leg, ...updated } : leg)),
+      };
+    }
+    return Promise.resolve(updated);
   }
 
   deleteLeg() {
@@ -1024,7 +1087,7 @@ describe('web app foundation', () => {
         },
       ]);
     });
-    expect(await screen.findByRole('heading', { name: 'Plan' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Route' })).toBeTruthy();
   });
 
   it('validates the trip budget before creating a trip', async () => {
@@ -1457,18 +1520,25 @@ function recordingMapLoader() {
   const updates: MapFeatureCollection[] = [];
   const initialFeatures: MapFeatureCollection[] = [];
   const networkStates: boolean[] = [];
+  const selectedStops: (string | null)[] = [];
   let selectHandler: ((city: NetworkCity) => void) | undefined;
+  let selectStopHandler: ((stopId: string) => void) | undefined;
   const fakeLoader: LoadMapFn = (container, options) => {
     expect(container).toBeInstanceOf(HTMLElement);
     initialFeatures.push(options.features);
     networkStates.push(options.showNetwork === true);
+    selectedStops.push(options.selectedStopId ?? null);
     selectHandler = options.onSelectNetworkCity;
+    selectStopHandler = options.onSelectStop;
     return Promise.resolve({
       setFeatures: (features) => {
         updates.push(features);
       },
       setShowNetwork: (show) => {
         networkStates.push(show);
+      },
+      setSelectedStopId: (stopId) => {
+        selectedStops.push(stopId);
       },
       destroy: () => undefined,
     });
@@ -1478,8 +1548,12 @@ function recordingMapLoader() {
     initialFeatures,
     updates,
     networkStates,
+    selectedStops,
     selectCity: (city: NetworkCity) => {
       selectHandler?.(city);
+    },
+    selectStop: (stopId: string) => {
+      selectStopHandler?.(stopId);
     },
   };
 }
@@ -1568,7 +1642,7 @@ describe('trip home', () => {
     expect(within(strip).getByText('Pass days')).toBeTruthy();
     expect(within(strip).getByText('To book')).toBeTruthy();
     expect(within(strip).getByText('Spent')).toBeTruthy();
-    expect(await screen.findByRole('heading', { name: 'Plan' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Route' })).toBeTruthy();
     await waitFor(() => {
       expect(initialFeatures).toHaveLength(1);
     });
@@ -1652,6 +1726,39 @@ describe('trip home', () => {
     const strip = await screen.findByRole('group', { name: 'Trip at a glance' });
     expect(within(strip).getByText('£900.00')).toBeTruthy();
     expect(within(strip).getByText(/£300\.00 \/ person/)).toBeTruthy();
+  });
+
+  it('supports inline nights stepping, pass toggle, and synced stop selection', async () => {
+    const user = userEvent.setup();
+    const { dataSource, fakeLoader, selectedStops, selectStop } = setupMapWithLibraryPlace();
+    renderAt('/trips/trip-1', dataSource, signedInAuth(), { loadMap: fakeLoader });
+
+    await screen.findByRole('heading', { name: 'Route' });
+    expect(screen.getByText(/TR 100 · 2h 30m · Pass/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Increase nights in Vienna' }));
+    await waitFor(() => {
+      expect(dataSource.updateStopCalls[0]).toEqual({
+        tripId: 'trip-1',
+        stopId: 'stop-vienna',
+        input: { nights: 2, version: 1 },
+      });
+    });
+
+    await user.click(screen.getByLabelText('Use pass for Vienna to Budapest'));
+    await waitFor(() => {
+      expect(dataSource.updateLegCalls[0]).toEqual({
+        tripId: 'trip-1',
+        legId: 'leg-1',
+        input: { payment: 'ticket', version: 1 },
+      });
+    });
+
+    selectStop('stop-vienna');
+    await waitFor(() => {
+      expect(selectedStops.at(-1)).toBe('stop-vienna');
+    });
+    expect(await screen.findByRole('button', { name: 'Delete stop' })).toBeTruthy();
   });
 });
 
@@ -1849,7 +1956,12 @@ describe('trip map loader', () => {
       expect(map.options.center).toEqual([17.67, 47.86]);
       expect(mapHarness.markers).toHaveLength(3);
       expect(mapHarness.markers[0]?.element?.textContent).toBe('1');
+      expect(mapHarness.markers[0]?.element?.dataset.city).toBe('Vienna');
       expect(mapHarness.markers[0]?.element?.getAttribute('aria-label')).toContain('Vienna');
+      handle.setSelectedStopId?.('s1');
+      expect(mapHarness.markers[0]?.element?.className).toContain('map-marker-stop--selected');
+      handle.setSelectedStopId?.(null);
+      expect(mapHarness.markers[0]?.element?.className).not.toContain('map-marker-stop--selected');
       expect(mapHarness.markers[1]?.element?.className).toContain('map-marker-place');
       expect(mapHarness.markers[2]?.element?.className).toContain('map-marker-library');
       const popupText = mapHarness.popups[0]?.content?.textContent ?? '';

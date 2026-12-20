@@ -27,11 +27,14 @@ export interface MapLoadOptions {
   padding?: MapPadding | undefined;
   showNetwork?: boolean | undefined;
   onSelectNetworkCity?: ((city: NetworkCity) => void) | undefined;
+  selectedStopId?: string | null | undefined;
+  onSelectStop?: ((stopId: string) => void) | undefined;
 }
 
 export interface MapLoadHandle {
   setFeatures: (features: MapFeatureCollection) => void;
   setShowNetwork?: ((show: boolean) => void) | undefined;
+  setSelectedStopId?: ((stopId: string | null) => void) | undefined;
   destroy: () => void;
 }
 
@@ -245,9 +248,11 @@ export async function loadMap(
   let styleReady = false;
   let failed = false;
   let showNetwork = options.showNetwork === true;
+  let selectedStopId = options.selectedStopId ?? null;
   let networkAdded = false;
   let lastClickEvent: MouseEvent | null = null;
   const markers: InstanceType<typeof maplibregl.Marker>[] = [];
+  const stopButtons = new Map<string, HTMLButtonElement>();
   let hoverPopup: InstanceType<typeof maplibregl.Popup> | null = null;
 
   function fail(): void {
@@ -271,6 +276,14 @@ export async function loadMap(
       marker.remove();
     }
     markers.length = 0;
+    stopButtons.clear();
+  }
+
+  function applySelectedStop(nextId: string | null): void {
+    selectedStopId = nextId;
+    for (const [stopId, button] of stopButtons.entries()) {
+      button.classList.toggle('map-marker-stop--selected', stopId === nextId);
+    }
   }
 
   function renderMarkers(nextFeatures: MapFeatureCollection): void {
@@ -281,6 +294,16 @@ export async function loadMap(
       }
       const label = pointLabel(feature);
       const element = markerButton(label.className, label.name, label.text);
+      if (feature.properties.kind === 'stop') {
+        const stopId = feature.properties.stopId;
+        element.dataset.city = feature.properties.name;
+        element.dataset.stopId = stopId;
+        element.classList.toggle('map-marker-stop--selected', stopId === selectedStopId);
+        element.addEventListener('click', () => {
+          options.onSelectStop?.(stopId);
+        });
+        stopButtons.set(stopId, element);
+      }
       const marker = new maplibregl.Marker({ element })
         .setLngLat(feature.geometry.coordinates)
         .setPopup(
@@ -597,6 +620,9 @@ export async function loadMap(
     setShowNetwork: (show) => {
       showNetwork = show;
       applyNetworkVisibility(show);
+    },
+    setSelectedStopId: (stopId) => {
+      applySelectedStop(stopId);
     },
     destroy: () => {
       hoverPopup?.remove();

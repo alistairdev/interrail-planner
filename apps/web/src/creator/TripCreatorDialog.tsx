@@ -1,7 +1,6 @@
 import {
   draftRoute,
   NETWORK_CITIES,
-  NETWORK_CONNECTIONS,
   type DraftRoute,
   type DraftStop,
   type NetworkMode,
@@ -14,7 +13,7 @@ import { useDataSource } from '../data/context';
 import { useCreateTrip } from '../data/hooks';
 import { ModalDialog } from '../layout/ModalDialog';
 import { poundsToPence } from '../layout/money';
-import { networkCitySubtitle } from '../map/networkFeatures';
+import { directLinkBetweenIds, formatDuration, networkCitySubtitle } from '../map/networkFeatures';
 
 interface TripCreatorDialogProps {
   onClose: () => void;
@@ -33,23 +32,6 @@ const PACE_OPTIONS: readonly { value: TripPace; label: string }[] = [
   { value: 'balanced', label: 'Balanced' },
   { value: 'fast', label: 'Fast' },
 ];
-
-const DIRECT_LINKS = new Map<string, { minutes: number; mode: NetworkMode }>();
-for (const conn of NETWORK_CONNECTIONS) {
-  const key = [conn.from, conn.to].sort().join('--');
-  if (!DIRECT_LINKS.has(key)) {
-    DIRECT_LINKS.set(key, { minutes: conn.minutes, mode: conn.mode });
-  }
-}
-
-function formatDuration(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const mins = minutes % 60;
-  if (hours === 0) {
-    return `${String(mins)}m`;
-  }
-  return mins === 0 ? `${String(hours)}h` : `${String(hours)}h ${String(mins)}m`;
-}
 
 function suggestTripName(countries: readonly string[]): string {
   const labels = countries.slice(0, 3).map((code) => networkCitySubtitle(code));
@@ -138,8 +120,10 @@ export function TripCreatorDialog({
   }
 
   function legInfoFor(fromCityId: string, toCityId: string) {
-    const key = legLookupKey(fromCityId, toCityId);
-    return draftLegs.get(key) ?? DIRECT_LINKS.get(key) ?? null;
+    return (
+      draftLegs.get(legLookupKey(fromCityId, toCityId)) ??
+      directLinkBetweenIds(fromCityId, toCityId)
+    );
   }
 
   function updateStopNights(index: number, value: string) {

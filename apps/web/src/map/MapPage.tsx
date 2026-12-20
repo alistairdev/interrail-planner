@@ -82,13 +82,18 @@ function MapFallback({ plan }: { plan: FullPlan }) {
   );
 }
 
-interface TripMapProps {
-  features: MapFeatureCollection;
-  loadMapFn: LoadMapFn;
-  plan: FullPlan;
+interface TripMapOptions {
   padding?: MapPadding | undefined;
   showNetwork?: boolean | undefined;
   onSelectNetworkCity?: ((city: NetworkCity) => void) | undefined;
+  selectedStopId?: string | null | undefined;
+  onSelectStop?: ((stopId: string) => void) | undefined;
+}
+
+interface TripMapProps extends TripMapOptions {
+  features: MapFeatureCollection;
+  loadMapFn: LoadMapFn;
+  plan: FullPlan;
 }
 
 function TripMap({
@@ -98,6 +103,8 @@ function TripMap({
   padding,
   showNetwork = false,
   onSelectNetworkCity,
+  selectedStopId = null,
+  onSelectStop,
 }: TripMapProps) {
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
@@ -106,10 +113,23 @@ function TripMap({
   const featuresRef = useRef(features);
   const showNetworkRef = useRef(showNetwork);
   const onSelectNetworkCityRef = useRef(onSelectNetworkCity);
+  const selectedStopIdRef = useRef(selectedStopId);
+  const onSelectStopRef = useRef(onSelectStop);
 
   useEffect(() => {
     onSelectNetworkCityRef.current = onSelectNetworkCity;
   }, [onSelectNetworkCity]);
+
+  useEffect(() => {
+    onSelectStopRef.current = onSelectStop;
+  }, [onSelectStop]);
+
+  useEffect(() => {
+    selectedStopIdRef.current = selectedStopId;
+    if (ready && !failed) {
+      handleRef.current?.setSelectedStopId?.(selectedStopId);
+    }
+  }, [selectedStopId, ready, failed]);
 
   useEffect(() => {
     showNetworkRef.current = showNetwork;
@@ -147,6 +167,10 @@ function TripMap({
           showNetwork: showNetworkRef.current,
           onSelectNetworkCity: (city) => {
             onSelectNetworkCityRef.current?.(city);
+          },
+          selectedStopId: selectedStopIdRef.current,
+          onSelectStop: (stopId) => {
+            onSelectStopRef.current?.(stopId);
           },
           onError: () => {
             if (!cancelled) {
@@ -202,13 +226,10 @@ export function MapCredit() {
   );
 }
 
-interface TripMapViewProps {
+interface TripMapViewProps extends TripMapOptions {
   plan: FullPlan;
   features: MapFeatureCollection;
   loadMap?: LoadMapFn | undefined;
-  padding?: MapPadding | undefined;
-  showNetwork?: boolean | undefined;
-  onSelectNetworkCity?: ((city: NetworkCity) => void) | undefined;
 }
 
 /** The trip's map with its fallback: the stops and legs as a list. */
@@ -219,6 +240,8 @@ export function TripMapView({
   padding,
   showNetwork,
   onSelectNetworkCity,
+  selectedStopId,
+  onSelectStop,
 }: TripMapViewProps) {
   return (
     <MapErrorBoundary fallback={<MapFallback plan={plan} />}>
@@ -229,6 +252,8 @@ export function TripMapView({
         padding={padding}
         showNetwork={showNetwork}
         onSelectNetworkCity={onSelectNetworkCity}
+        selectedStopId={selectedStopId}
+        onSelectStop={onSelectStop}
       />
     </MapErrorBoundary>
   );

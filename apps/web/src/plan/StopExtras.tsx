@@ -2,9 +2,8 @@ import { useState } from 'react';
 import { usePlaces } from '../data/hooks';
 import type { FullPlan } from '../data/types';
 import type { RunAction } from './actions';
-import { PlanItemCard } from './PlanItemCard';
 import { PlanItemForm } from './PlanItemForm';
-import { StayCard } from './StayCard';
+import { StopPlanItemCards, StopStayCards } from './StopCards';
 import { StayForm } from './StayForm';
 
 interface StopExtrasProps {
@@ -52,17 +51,14 @@ export function StopExtras({ tripId, plan, runAction, highlightedIds }: StopExtr
                 <section aria-label={`Stays for ${stop.city}`}>
                   <h3>Stays</h3>
                   {stays.length === 0 && <p>No stays yet.</p>}
-                  {stays.map((stay) => (
-                    <StayCard
-                      key={`${stay.id}-${String(stay.version)}`}
-                      tripId={tripId}
-                      stop={stop}
-                      stay={stay}
-                      stayPlaces={stayPlaces}
-                      runAction={runAction}
-                      highlighted={highlightedIds.includes(stay.id)}
-                    />
-                  ))}
+                  <StopStayCards
+                    tripId={tripId}
+                    stop={stop}
+                    stays={stays}
+                    stayPlaces={stayPlaces}
+                    runAction={runAction}
+                    highlightedIds={highlightedIds}
+                  />
                   {addingStayFor === stop.id ? (
                     <StayForm
                       key={`new-stay-${stop.id}`}
@@ -89,16 +85,13 @@ export function StopExtras({ tripId, plan, runAction, highlightedIds }: StopExtr
                 <section aria-label={`Plan items for ${stop.city}`}>
                   <h3>Plan items</h3>
                   {items.length === 0 && <p>No plan items yet.</p>}
-                  {items.map((item) => (
-                    <PlanItemCard
-                      key={item.id}
-                      tripId={tripId}
-                      stopId={stop.id}
-                      item={item}
-                      runAction={runAction}
-                      highlighted={highlightedIds.includes(item.id)}
-                    />
-                  ))}
+                  <StopPlanItemCards
+                    tripId={tripId}
+                    stopId={stop.id}
+                    items={items}
+                    runAction={runAction}
+                    highlightedIds={highlightedIds}
+                  />
                   {addingItemFor === stop.id ? (
                     <PlanItemForm
                       key={`new-item-${stop.id}`}
