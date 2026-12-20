@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { buildBookingItems } from '../costs/bookings';
 import type { FullPlan } from '../data/types';
 import type { PlaceSearchFn } from '../library/placeSearch';
-import { MODE_STYLES, type LoadMapFn, type MapPadding } from '../map/loadMap';
+import { LENGTH_STYLES, type LoadMapFn, type MapPadding } from '../map/loadMap';
 import { MapCredit, TripMapView, useTripMap } from '../map/MapPage';
 import { PlanPage } from '../plan/PlanPage';
 
@@ -114,25 +114,43 @@ function MapKey({ open }: { open: boolean }) {
     <details className="map-key" open={open}>
       <summary>Key</summary>
       <ul>
-        {MODE_STYLES.map((style) => (
-          <li key={style.mode}>
-            <svg width="22" height="8" aria-hidden="true">
-              <line
-                x1="1"
-                y1="4"
-                x2="21"
-                y2="4"
-                stroke={style.color}
-                strokeWidth={style.width}
-                strokeDasharray={style.dash === null ? undefined : style.dash.join(' ')}
-                strokeLinecap="round"
-              />
-            </svg>
-            {style.mode}
+        {LENGTH_STYLES.map((style) => (
+          <li key={style.length}>
+            <KeyLine color={style.color} width={style.width} />
+            {style.label}
           </li>
         ))}
+        <li>
+          <KeyLine color="#5b5545" width={3} dashed />
+          Not on pass
+        </li>
       </ul>
     </details>
+  );
+}
+
+function KeyLine({
+  color,
+  width,
+  dashed = false,
+}: {
+  color: string;
+  width: number;
+  dashed?: boolean;
+}) {
+  return (
+    <svg width="22" height="8" aria-hidden="true">
+      <line
+        x1="2"
+        y1="4"
+        x2="20"
+        y2="4"
+        stroke={color}
+        strokeWidth={width}
+        strokeDasharray={dashed ? '1 5' : undefined}
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 

@@ -28,3 +28,29 @@ export function zonedFromColumns(at: string | null, timeZone: string | null): Zo
   }
   return { at, timeZone };
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function dayMonth(date: string): { day: number; month: string } | null {
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(date);
+  const month = match === null ? undefined : MONTHS[Number(match[1]) - 1];
+  if (match === null || month === undefined) {
+    return null;
+  }
+  return { day: Number(match[2]), month };
+}
+
+/** "12–14 Jun", or "30 Jun – 2 Jul" across a month end. */
+export function formatDayRange(start: string, end: string): string {
+  const from = dayMonth(start);
+  const to = dayMonth(end);
+  if (from === null || to === null) {
+    return `${start} to ${end}`;
+  }
+  if (start === end) {
+    return `${String(from.day)} ${from.month}`;
+  }
+  return from.month === to.month
+    ? `${String(from.day)}–${String(to.day)} ${to.month}`
+    : `${String(from.day)} ${from.month} – ${String(to.day)} ${to.month}`;
+}

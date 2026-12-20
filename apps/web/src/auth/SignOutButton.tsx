@@ -18,6 +18,7 @@ export function SignOutButton() {
     <>
       <button
         type="button"
+        className="button-quiet"
         onClick={() => {
           void handleClick();
         }}

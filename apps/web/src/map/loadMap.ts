@@ -5,6 +5,7 @@ import type {
   MapPointFeature,
   MapPosition,
 } from './mapFeatures';
+import type { ExpressionSpecification } from 'maplibre-gl';
 import { createMapElement, importMapLibre } from './maplibre';
 
 /** Room kept clear at the map's edges when it fits the route: one number, or
@@ -24,7 +25,7 @@ export interface MapLoadHandle {
 
 export type LoadMapFn = (container: HTMLElement, options: MapLoadOptions) => Promise<MapLoadHandle>;
 
-const OPENFREEMAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+const OPENFREEMAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
 const ROUTE_SOURCE_ID = 'trip-route-lines';
 const MARKER_PREFIX = 'trip-route';
 
@@ -91,6 +92,13 @@ function viewFor(features: MapFeatureCollection): {
   };
 }
 
+function routeKey(features: MapFeatureCollection): string {
+  return features.features
+    .filter((feature) => feature.properties.kind === 'stop')
+    .map((feature) => JSON.stringify(feature.geometry.coordinates))
+    .join(';');
+}
+
 function popupContent(name: string, dates: string): HTMLElement {
   const content = document.createElement('div');
   const title = document.createElement('strong');
@@ -144,12 +152,15 @@ function pointLabel(feature: MapPointFeature): {
   };
 }
 
-export const MODE_STYLES = [
-  { mode: 'train', color: '#1e4f8f', width: 3, dash: null },
-  { mode: 'bus', color: '#b5651d', width: 3, dash: [2, 2] },
-  { mode: 'ferry', color: '#1f7a7a', width: 3, dash: [0.5, 2] },
-  { mode: 'flight', color: '#7a3e9d', width: 2.5, dash: null },
-];
+/** Route line looks by journey length, matched by the map key. */
+export const LENGTH_STYLES = [
+  { length: 'short', label: 'Under 3h', color: '#d99a4e', width: 4 },
+  { length: 'medium', label: '3–6h', color: '#b8551f', width: 5 },
+  { length: 'long', label: '6h+', color: '#6e2310', width: 6 },
+  { length: 'unknown', label: 'Times not set', color: '#8a8270', width: 4 },
+] as const;
+
+const OFF_PASS_DASH = [0.6, 1.8];
 
 export async function loadMap(
   container: HTMLElement,
@@ -219,35 +230,68 @@ export async function loadMap(
       type: 'geojson',
       data: lineCollection(nextFeatures),
     });
-    for (const style of MODE_STYLES) {
-      map.addLayer({
-        id: `${MARKER_PREFIX}-${style.mode}`,
-        type: 'line',
-        source: ROUTE_SOURCE_ID,
-        filter: ['==', ['get', 'mode'], style.mode],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint:
-          style.dash === null
-            ? { 'line-color': style.color, 'line-width': style.width }
-            : {
-                'line-color': style.color,
-                'line-width': style.width,
-                'line-dasharray': style.dash,
-              },
-      });
+    const [short, medium, long, unknown] = LENGTH_STYLES;
+    const color: ExpressionSpecification = [
+      'match',
+      ['get', 'length'],
+      short.length,
+      short.color,
+      medium.length,
+      medium.color,
+      long.length,
+      long.color,
+      unknown.color,
+    ];
+    const width: ExpressionSpecification = [
+      'match',
+      ['get', 'length'],
+      short.length,
+      short.width,
+      medium.length,
+      medium.width,
+      long.length,
+      long.width,
+      unknown.width,
+    ];
+    map.addLayer({
+      id: `${MARKER_PREFIX}-casing`,
+      type: 'line',
+      source: ROUTE_SOURCE_ID,
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#fbf7ee', 'line-width': ['+', width, 3] },
+    });
+    map.addLayer({
+      id: `${MARKER_PREFIX}-on-pass`,
+      type: 'line',
+      source: ROUTE_SOURCE_ID,
+      filter: ['==', ['get', 'onPass'], true],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': color, 'line-width': width },
+    });
+    map.addLayer({
+      id: `${MARKER_PREFIX}-off-pass`,
+      type: 'line',
+      source: ROUTE_SOURCE_ID,
+      filter: ['==', ['get', 'onPass'], false],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': color, 'line-width': width, 'line-dasharray': OFF_PASS_DASH },
+    });
+  }
+
+  function fitRoute(nextFeatures: MapFeatureCollection, duration: number): void {
+    const view = viewFor(nextFeatures);
+    if (view.bounds !== null) {
+      map.fitBounds(view.bounds, { padding: options.padding ?? 40, maxZoom: 10, duration });
     }
   }
+
+  // Refit when the stops change, not when only the library pins do.
+  let stopKey = routeKey(features);
 
   map.on('load', () => {
     styleReady = true;
     addLineLayers(features);
-    if (initialView.bounds !== null) {
-      map.fitBounds(initialView.bounds, {
-        padding: options.padding ?? 40,
-        maxZoom: 10,
-        duration: 0,
-      });
-    }
+    fitRoute(features, 0);
   });
 
   renderMarkers(features);
@@ -258,6 +302,11 @@ export async function loadMap(
       renderMarkers(nextFeatures);
       if (styleReady) {
         updateLineSource(nextFeatures);
+        const nextKey = routeKey(nextFeatures);
+        if (nextKey !== stopKey) {
+          stopKey = nextKey;
+          fitRoute(nextFeatures, 600);
+        }
       }
     },
     destroy: () => {

@@ -8,6 +8,7 @@ import {
   type MapPointFeature,
   type MapPlannedPlaceFeature,
   type MapLibraryPlaceFeature,
+  journeyLength,
 } from './mapFeatures';
 
 const viennaStop = {
@@ -59,6 +60,16 @@ function isPlannedPlace(feature: MapPointFeature): feature is MapPlannedPlaceFea
 function isLibraryPlace(feature: MapPointFeature): feature is MapLibraryPlaceFeature {
   return feature.properties.kind === 'library-place';
 }
+
+describe('journey length', () => {
+  it('bands a leg by minutes, and unknown without times', () => {
+    expect(journeyLength(null)).toBe('unknown');
+    expect(journeyLength(179)).toBe('short');
+    expect(journeyLength(180)).toBe('medium');
+    expect(journeyLength(359)).toBe('medium');
+    expect(journeyLength(360)).toBe('long');
+  });
+});
 
 describe('mapFeatures', () => {
   it('uses geometry and falls back to a straight line', () => {
@@ -113,6 +124,8 @@ describe('mapFeatures', () => {
       segmentId: 'seg-geometry',
       mode: 'train',
       status: 'confirmed',
+      length: 'unknown',
+      onPass: true,
     });
     expect(geometryLine.geometry.coordinates[0]?.[0]).toBeCloseTo(16.3738, 3);
     expect(geometryLine.geometry.coordinates[0]?.[1]).toBeCloseTo(48.2082, 3);

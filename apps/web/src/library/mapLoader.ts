@@ -14,7 +14,7 @@ export interface MapHandle {
 
 export type MapLoader = (container: HTMLElement, options: MapOptions) => Promise<MapHandle>;
 
-const LIBERTY_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
 const DEFAULT_CENTER = { lat: 48.2, lon: 16.37 };
 const DEFAULT_ZOOM = 12;
 
@@ -25,7 +25,7 @@ export const defaultMapLoader: MapLoader = async (container, options) => {
   const element = createMapElement(container);
   const map = new maplibregl.Map({
     container: element,
-    style: LIBERTY_STYLE_URL,
+    style: MAP_STYLE_URL,
     center: [longitude, latitude],
     zoom: DEFAULT_ZOOM,
     attributionControl: false,

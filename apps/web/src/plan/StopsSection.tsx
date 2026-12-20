@@ -13,11 +13,17 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { useId, useState, type SyntheticEvent } from 'react';
+import { useEffect, useId, useState, type SyntheticEvent } from 'react';
 import { useDataSource } from '../data/context';
 import type { FullPlan, StopRecord } from '../data/types';
-import { searchPlaces, type PlaceSearchFn, type PlaceSearchResult } from '../library/placeSearch';
+import {
+  placeContext,
+  searchCities,
+  type PlaceSearchFn,
+  type PlaceSearchResult,
+} from '../library/placeSearch';
 import type { RunAction } from './actions';
+import { formatDayRange } from './format';
 
 interface StopsSectionProps {
   tripId: string;
@@ -34,6 +40,14 @@ interface StopCardProps {
   total: number;
   runAction: RunAction;
   highlighted: boolean;
+}
+
+function stopDates(stop: StopRecord): string {
+  const nights = `${String(stop.nights)} ${stop.nights === 1 ? 'night' : 'nights'}`;
+  if (stop.arrivalDate === null || stop.departureDate === null) {
+    return `${nights} · dates not set`;
+  }
+  return `${nights} · ${formatDayRange(stop.arrivalDate, stop.departureDate)}`;
 }
 
 function StopCard({ tripId, stop, index, total, runAction, highlighted }: StopCardProps) {
@@ -79,92 +93,99 @@ function StopCard({ tripId, stop, index, total, runAction, highlighted }: StopCa
       aria-label={`Stop ${stop.city}`}
     >
       <div className="stop-card-header">
-        <button
-          type="button"
-          className="drag-handle"
-          aria-label={`Drag ${stop.city}`}
-          {...attributes}
-          {...listeners}
-        >
-          Drag
-        </button>
-        <h3>{stop.city}</h3>
+        <span className="stop-number" aria-hidden="true">
+          {index + 1}
+        </span>
+        <div className="stop-title">
+          <h3>{stop.city}</h3>
+          <p className="stop-dates">{stopDates(stop)}</p>
+        </div>
         <div className="stop-move">
           <button
             type="button"
+            className="icon-button"
             aria-label={`Move ${stop.city} up`}
             disabled={index === 0}
             onClick={() => {
               void runAction(() => dataSource.moveStop(tripId, stop.id, index - 1));
             }}
           >
-            Up
+            ↑
           </button>
           <button
             type="button"
+            className="icon-button"
             aria-label={`Move ${stop.city} down`}
             disabled={index === total - 1}
             onClick={() => {
               void runAction(() => dataSource.moveStop(tripId, stop.id, index + 1));
             }}
           >
-            Down
+            ↓
+          </button>
+          <button
+            type="button"
+            className="icon-button drag-handle"
+            aria-label={`Drag ${stop.city}`}
+            {...attributes}
+            {...listeners}
+          >
+            ⠿
           </button>
         </div>
       </div>
-      <p>
-        Calculated arrival: {stop.arrivalDate ?? 'Not calculated'}; calculated departure:{' '}
-        {stop.departureDate ?? 'Not calculated'}
-      </p>
-      <form
-        className="stop-fields"
-        onSubmit={(event) => {
-          void handleSave(event);
-        }}
-      >
-        <label>
-          Nights
-          <input
-            type="number"
-            aria-label={`Nights for ${stop.city}`}
-            value={nights}
-            onChange={(event) => {
-              setNights(event.target.value);
-            }}
-          />
-        </label>
-        <label>
-          Fixed arrival date
-          <input
-            type="date"
-            aria-label={`Fixed arrival date for ${stop.city}`}
-            value={fixedArrivalDate}
-            onChange={(event) => {
-              setFixedArrivalDate(event.target.value);
-            }}
-          />
-        </label>
-        <label>
-          Fixed departure date
-          <input
-            type="date"
-            aria-label={`Fixed departure date for ${stop.city}`}
-            value={fixedDepartureDate}
-            onChange={(event) => {
-              setFixedDepartureDate(event.target.value);
-            }}
-          />
-        </label>
-        <button type="submit">Save stop</button>
-        <button
-          type="button"
-          onClick={() => {
-            void runAction(() => dataSource.deleteStop(tripId, stop.id));
+      <details className="stop-edit">
+        <summary>Edit nights and dates</summary>
+        <form
+          className="stop-fields"
+          onSubmit={(event) => {
+            void handleSave(event);
           }}
         >
-          Delete stop
-        </button>
-      </form>
+          <label>
+            Nights
+            <input
+              type="number"
+              aria-label={`Nights for ${stop.city}`}
+              value={nights}
+              onChange={(event) => {
+                setNights(event.target.value);
+              }}
+            />
+          </label>
+          <label>
+            Fixed arrival date
+            <input
+              type="date"
+              aria-label={`Fixed arrival date for ${stop.city}`}
+              value={fixedArrivalDate}
+              onChange={(event) => {
+                setFixedArrivalDate(event.target.value);
+              }}
+            />
+          </label>
+          <label>
+            Fixed departure date
+            <input
+              type="date"
+              aria-label={`Fixed departure date for ${stop.city}`}
+              value={fixedDepartureDate}
+              onChange={(event) => {
+                setFixedDepartureDate(event.target.value);
+              }}
+            />
+          </label>
+          <button type="submit">Save stop</button>
+          <button
+            type="button"
+            onClick={() => {
+              void runAction(() => dataSource.deleteStop(tripId, stop.id));
+            }}
+          >
+            Delete stop
+          </button>
+        </form>
+      </details>
       {formError !== null && (
         <p className="error" role="alert">
           {formError}
@@ -178,7 +199,7 @@ export function StopsSection({
   tripId,
   plan,
   runAction,
-  placeSearch = searchPlaces,
+  placeSearch = searchCities,
   highlightedIds,
 }: StopsSectionProps) {
   const dataSource = useDataSource();
@@ -191,6 +212,33 @@ export function StopsSection({
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+
+  // Search as you type, after a short pause. The button still searches at once.
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (query.length < 2) {
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      placeSearch(query, controller.signal).then(
+        (results) => {
+          setSearchError(null);
+          setSearchResults(results);
+        },
+        (error: unknown) => {
+          if (!controller.signal.aborted) {
+            setSearchResults([]);
+            setSearchError(error instanceof Error ? error.message : 'Search failed');
+          }
+        },
+      );
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, placeSearch]);
 
   async function handleSearch(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -272,6 +320,9 @@ export function StopsSection({
           Search cities for a new stop
           <input
             id={searchId}
+            type="search"
+            autoComplete="off"
+            placeholder="Geneva, Vienna, Kraków…"
             value={searchQuery}
             onChange={(event) => {
               setSearchQuery(event.target.value);
@@ -280,7 +331,9 @@ export function StopsSection({
             }}
           />
         </label>
-        <button type="submit">Search city</button>
+        <button type="submit" className="button-quiet">
+          Search city
+        </button>
       </form>
       {searchError !== null && (
         <p className="error" role="alert">
@@ -293,12 +346,13 @@ export function StopsSection({
             <li key={result.id}>
               <button
                 type="button"
+                className="search-result"
                 onClick={() => {
                   void handleAddStop(result);
                 }}
               >
-                {result.name}
-                {result.city !== null && result.city !== result.name ? `, ${result.city}` : ''}
+                <span className="search-result__name">{result.name}</span>
+                <span className="search-result__context">{placeContext(result)}</span>
               </button>
             </li>
           ))}

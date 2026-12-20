@@ -1,8 +1,8 @@
-import { useId, useState, type SyntheticEvent } from 'react';
+import { useState } from 'react';
 import { Link, NavLink, Outlet, useMatch, useNavigate } from 'react-router';
 import { SignOutButton } from '../auth/SignOutButton';
-import { useCreateTrip, useFullPlan, useTrips, useUndo } from '../data/hooks';
-import { poundsToPence } from './money';
+import { useFullPlan, useTrips, useUndo } from '../data/hooks';
+import { NewTripDialog } from './NewTripDialog';
 
 export function Layout() {
   const tripsQuery = useTrips();
@@ -10,47 +10,12 @@ export function Layout() {
   const homeMatch = useMatch('/trips/:tripId');
   const activeTripId = match?.params.tripId ?? homeMatch?.params.tripId ?? null;
   useFullPlan(activeTripId);
-  const createTrip = useCreateTrip();
   const undo = useUndo();
   const navigate = useNavigate();
-  const nameId = useId();
-  const startDateId = useId();
-  const budgetId = useId();
-  const [name, setName] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [budget, setBudget] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
+  const [newTripOpen, setNewTripOpen] = useState(false);
 
   const trips = tripsQuery.data ?? [];
   const navTripId = activeTripId ?? trips[0]?.id ?? null;
-
-  async function handleCreateTrip(event: SyntheticEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFormError(null);
-    const trimmedName = name.trim();
-    if (trimmedName.length === 0) {
-      setFormError('Name is required');
-      return;
-    }
-    const budgetTotalMinor = poundsToPence(budget);
-    if (budgetTotalMinor === null) {
-      setFormError('Enter the budget in pounds, for example 1500');
-      return;
-    }
-    try {
-      const trip = await createTrip.mutateAsync({
-        name: trimmedName,
-        startDate: startDate === '' ? null : startDate,
-        budgetTotalMinor,
-      });
-      setName('');
-      setStartDate('');
-      setBudget('');
-      void navigate(`/trips/${trip.id}`);
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Could not create trip');
-    }
-  }
 
   function handleTripChange(value: string) {
     if (value !== '') {
@@ -62,7 +27,9 @@ export function Layout() {
     <div className={homeMatch === null ? 'app' : 'app app--home'}>
       <header className="topbar">
         <div className="brand">
-          <Link to="/library">Interrail Planner</Link>
+          <Link to={navTripId === null ? '/library' : `/trips/${navTripId}`}>
+            Interrail Planner
+          </Link>
         </div>
         <nav aria-label="Main">
           {navTripId !== null ? (
@@ -83,8 +50,8 @@ export function Layout() {
           <NavLink to="/library">Library</NavLink>
           <NavLink to="/settings">Settings</NavLink>
         </nav>
-        <label>
-          Trip
+        <label className="trip-picker">
+          <span className="visually-hidden">Trip</span>
           <select
             value={activeTripId ?? ''}
             onChange={(event) => {
@@ -99,68 +66,19 @@ export function Layout() {
             ))}
           </select>
         </label>
-        <details className="new-trip-toggle">
-          <summary>New trip</summary>
-          <form
-            className="new-trip"
-            aria-label="New trip"
-            onSubmit={(event) => {
-              void handleCreateTrip(event);
-            }}
-          >
-            <fieldset>
-              <legend>New trip</legend>
-              <label htmlFor={nameId}>
-                Name
-                <input
-                  id={nameId}
-                  name="trip-name"
-                  value={name}
-                  onChange={(event) => {
-                    setName(event.target.value);
-                  }}
-                  required
-                />
-              </label>
-              <label htmlFor={startDateId}>
-                Start date
-                <input
-                  id={startDateId}
-                  name="trip-start-date"
-                  type="date"
-                  value={startDate}
-                  onChange={(event) => {
-                    setStartDate(event.target.value);
-                  }}
-                />
-              </label>
-              <label htmlFor={budgetId}>
-                Budget (£)
-                <input
-                  id={budgetId}
-                  name="trip-budget"
-                  inputMode="decimal"
-                  value={budget}
-                  onChange={(event) => {
-                    setBudget(event.target.value);
-                  }}
-                  required
-                />
-              </label>
-              <button type="submit" disabled={createTrip.isPending}>
-                Create trip
-              </button>
-            </fieldset>
-            {formError !== null && (
-              <p className="error" role="alert">
-                {formError}
-              </p>
-            )}
-          </form>
-        </details>
+        <button
+          type="button"
+          className="button-quiet"
+          onClick={() => {
+            setNewTripOpen(true);
+          }}
+        >
+          New trip
+        </button>
         <div className="actions">
           <button
             type="button"
+            className="button-quiet"
             onClick={() => {
               undo.mutate();
             }}
@@ -179,6 +97,13 @@ export function Layout() {
       <main>
         <Outlet />
       </main>
+      {newTripOpen && (
+        <NewTripDialog
+          onClose={() => {
+            setNewTripOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

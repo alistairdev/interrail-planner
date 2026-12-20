@@ -1608,7 +1608,7 @@ describe('plan screen', () => {
     renderPlan(dataSource, search);
     await user.type(await screen.findByLabelText('Search cities for a new stop'), 'Thessaloniki');
     await user.click(screen.getByRole('button', { name: 'Search city' }));
-    await user.click(await screen.findByRole('button', { name: 'Thessaloniki' }));
+    await user.click(await screen.findByRole('button', { name: /^Thessaloniki/ }));
     await waitFor(() => {
       expect(dataSource.createStopCalls).toHaveLength(1);
     });
@@ -2103,7 +2103,7 @@ describe('plan screen', () => {
     await user.clear(input);
     await user.type(input, 'nowhere');
     await user.click(screen.getByRole('button', { name: 'Search city' }));
-    await user.click(await screen.findByRole('button', { name: 'Nowhere' }));
+    await user.click(await screen.findByRole('button', { name: /^Nowhere/ }));
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Choose a search result with a country',
     );

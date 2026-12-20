@@ -1,3 +1,4 @@
+import { isInstant, minutesBetween } from '@interrail/core';
 import { decodePolyline } from '@interrail/core';
 import { z } from 'zod';
 
@@ -25,6 +26,9 @@ interface MapPlanSegment {
   toLat: number | null;
   toLon: number | null;
   geometry: string | null;
+  departsAt?: string | null;
+  arrivesAt?: string | null;
+  usesPass?: boolean;
 }
 
 interface MapPlanLeg {
@@ -69,12 +73,40 @@ export interface MapFeaturesOptions {
   showLibrary?: boolean | undefined;
 }
 
+/** How long a leg takes door to door, in the bands the map key shows. */
+export type JourneyLength = 'short' | 'medium' | 'long' | 'unknown';
+
 interface MapLineProperties {
   kind: 'line';
   legId: string;
   segmentId: string | null;
   mode: MapMode;
   status: MapStatus;
+  length: JourneyLength;
+  onPass: boolean;
+}
+
+const SHORT_MINUTES = 3 * 60;
+const LONG_MINUTES = 6 * 60;
+
+export function journeyLength(minutes: number | null): JourneyLength {
+  if (minutes === null) {
+    return 'unknown';
+  }
+  if (minutes < SHORT_MINUTES) {
+    return 'short';
+  }
+  return minutes < LONG_MINUTES ? 'medium' : 'long';
+}
+
+function legMinutes(leg: MapPlanLeg): number | null {
+  const ordered = [...leg.segments].sort((a, b) => a.position - b.position);
+  const departs = ordered[0]?.departsAt;
+  const arrives = ordered.at(-1)?.arrivesAt;
+  if (!isInstant(departs) || !isInstant(arrives)) {
+    return null;
+  }
+  return minutesBetween(departs, arrives);
 }
 
 interface MapStopProperties {
@@ -256,6 +288,8 @@ function lineFeature(
       segmentId,
       mode: leg.mode,
       status: leg.status,
+      length: journeyLength(legMinutes(leg)),
+      onPass: leg.segments.every((segment) => segment.usesPass !== false),
     },
   };
 }

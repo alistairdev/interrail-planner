@@ -816,12 +816,19 @@ async function setupSettingsKeyForm() {
   return { user, dataSource };
 }
 
-async function setupLibraryTripForm() {
+async function openLibrary() {
   const user = userEvent.setup();
   const dataSource = new FakeDataSource();
   renderAt('/library', dataSource);
   expect(await screen.findByRole('heading', { name: 'Library' })).toBeTruthy();
-  await user.type(screen.getByLabelText('Name'), 'Iberia');
+  return { user, dataSource };
+}
+
+async function setupLibraryTripForm() {
+  const { user, dataSource } = await openLibrary();
+  await user.click(screen.getByRole('button', { name: 'New trip' }));
+  const dialog = screen.getByRole('dialog', { name: 'New trip' });
+  await user.type(within(dialog).getByLabelText('Name'), 'Iberia');
   return { user, dataSource };
 }
 
@@ -945,10 +952,7 @@ describe('web app foundation', () => {
 
 describe('library screens', () => {
   it('adds a place with country code, minor-unit price, meals and links', async () => {
-    const user = userEvent.setup();
-    const dataSource = new FakeDataSource();
-    renderAt('/library', dataSource);
-    expect(await screen.findByRole('heading', { name: 'Library' })).toBeTruthy();
+    const { user, dataSource } = await openLibrary();
 
     await user.click(screen.getByRole('button', { name: 'Add place' }));
     await user.type(screen.getByLabelText('Place name'), 'Cafe Vienna');
@@ -1452,7 +1456,7 @@ describe('default map loader', () => {
     }
     expect(map.options.container.parentElement).toBe(container);
     expect(mapHarness.workerUrls.at(-1)).toContain('maplibre-gl-worker');
-    expect(map.options.style).toBe('https://tiles.openfreemap.org/styles/liberty');
+    expect(map.options.style).toBe('https://tiles.openfreemap.org/styles/positron');
     expect(map.options.center).toEqual([16.37, 48.2]);
     expect(map.options.zoom).toBe(12);
     expect(map.options.attributionControl).toBe(false);
@@ -1523,6 +1527,8 @@ function routeFeaturesFixture(): MapFeatureCollection {
       segmentId: 'seg-1',
       mode: 'train',
       status: 'confirmed',
+      length: 'medium',
+      onPass: true,
     },
   };
   const planned: MapFeature = {
@@ -1570,7 +1576,7 @@ describe('trip map loader', () => {
         throw new Error('Expected map');
       }
       expect(map.options.container.parentElement).toBe(container);
-      expect(map.options.style).toBe('https://tiles.openfreemap.org/styles/liberty');
+      expect(map.options.style).toBe('https://tiles.openfreemap.org/styles/positron');
       expect(map.options.center).toEqual([17.67, 47.86]);
       expect(mapHarness.markers).toHaveLength(3);
       expect(mapHarness.markers[0]?.element?.textContent).toBe('1');
@@ -1590,17 +1596,13 @@ describe('trip map loader', () => {
         type: 'FeatureCollection',
         features: [{ geometry: { type: 'LineString' } }],
       });
-      expect(map.layers).toHaveLength(4);
-      expect(map.layers.find((layer) => layer.id.endsWith('-train'))?.paint).toEqual({
-        'line-color': '#1e4f8f',
-        'line-width': 3,
-      });
-      expect(map.layers.find((layer) => layer.id.endsWith('-bus'))?.paint).toMatchObject({
-        'line-dasharray': [2, 2],
-      });
-      expect(map.layers.find((layer) => layer.id.endsWith('-ferry'))?.paint).toMatchObject({
-        'line-dasharray': [0.5, 2],
-      });
+      expect(map.layers.map((layer) => layer.id.replace(/^.*-/, ''))).toEqual([
+        'casing',
+        'pass',
+        'pass',
+      ]);
+      expect(map.layers[1]?.filter).toEqual(['==', ['get', 'onPass'], true]);
+      expect(map.layers[2]?.paint).toMatchObject({ 'line-dasharray': [0.6, 1.8] });
       expect(map.bounds).toEqual([
         [16.3, 47.5],
         [19.04, 48.22],
@@ -1644,7 +1646,7 @@ describe('trip map loader', () => {
       expect(map.options.center).toEqual([16.37, 48.2]);
       map.handlers.load?.({});
       expect(map.bounds).toBeNull();
-      expect(map.layers).toHaveLength(4);
+      expect(map.layers).toHaveLength(3);
       handle.destroy();
     } finally {
       contextSpy.mockRestore();

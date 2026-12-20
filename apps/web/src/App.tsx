@@ -17,6 +17,7 @@ import { CostsPage } from './costs/CostsPage';
 import { TodayPage } from './today/TodayPage';
 import { PlanPage } from './plan/PlanPage';
 import { SettingsPage } from './settings/SettingsPage';
+import { NewTripDialog } from './layout/NewTripDialog';
 import { TripHomePage } from './home/TripHomePage';
 import { useTrips } from './data/hooks';
 
@@ -38,7 +39,37 @@ function HomeRedirect() {
     return <p>Loading...</p>;
   }
   const first = tripsQuery.data?.[0];
-  return <Navigate to={first === undefined ? '/library' : `/trips/${first.id}`} replace />;
+  if (first === undefined) {
+    return <FirstTrip />;
+  }
+  return <Navigate to={`/trips/${first.id}`} replace />;
+}
+
+/** The start page before any trip exists: one clear next step. */
+function FirstTrip() {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="first-trip">
+      <h1>Plan your first trip</h1>
+      <p>Start with a name and a budget. Stops, trains and the map follow from there.</p>
+      <button
+        type="button"
+        className="button-primary"
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        Start a trip
+      </button>
+      {open && (
+        <NewTripDialog
+          onClose={() => {
+            setOpen(false);
+          }}
+        />
+      )}
+    </section>
+  );
 }
 
 function AppRoutes({
