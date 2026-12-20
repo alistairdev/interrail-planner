@@ -2,7 +2,12 @@ import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 
 import { useParams } from 'react-router';
 import { useFullPlan, usePlaces } from '../data/hooks';
 import type { FullPlan } from '../data/types';
-import { loadMap as defaultLoadMap, type LoadMapFn, type MapLoadHandle } from './loadMap';
+import {
+  loadMap as defaultLoadMap,
+  type LoadMapFn,
+  type MapLoadHandle,
+  type MapPadding,
+} from './loadMap';
 import { mapFeatures, type MapFeatureCollection } from './mapFeatures';
 
 interface MapPageProps {
@@ -80,9 +85,10 @@ interface TripMapProps {
   features: MapFeatureCollection;
   loadMapFn: LoadMapFn;
   plan: FullPlan;
+  padding?: MapPadding | undefined;
 }
 
-function TripMap({ features, loadMapFn, plan }: TripMapProps) {
+function TripMap({ features, loadMapFn, plan, padding }: TripMapProps) {
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -114,6 +120,7 @@ function TripMap({ features, loadMapFn, plan }: TripMapProps) {
         }
         const loaded = await loadMapFn(element, {
           features: featuresRef.current,
+          padding,
           onError: () => {
             if (!cancelled) {
               setFailed(true);
@@ -139,7 +146,7 @@ function TripMap({ features, loadMapFn, plan }: TripMapProps) {
       handle?.destroy();
       handleRef.current = null;
     };
-  }, [loadMapFn, failed]);
+  }, [loadMapFn, failed, padding]);
 
   if (failed) {
     return <MapFallback plan={plan} />;
@@ -153,19 +160,60 @@ function TripMap({ features, loadMapFn, plan }: TripMapProps) {
   );
 }
 
-export function MapPage({ loadMap }: MapPageProps = {}) {
+export function MapCredit() {
+  return (
+    <p className="credit map-credit">
+      Map data ©{' '}
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+        OpenStreetMap
+      </a>{' '}
+      contributors · Tiles ©{' '}
+      <a href="https://openfreemap.org" target="_blank" rel="noreferrer">
+        OpenFreeMap
+      </a>
+    </p>
+  );
+}
+
+interface TripMapViewProps {
+  plan: FullPlan;
+  features: MapFeatureCollection;
+  loadMap?: LoadMapFn | undefined;
+  padding?: MapPadding | undefined;
+}
+
+/** The trip's map with its fallback: the stops and legs as a list. */
+export function TripMapView({ plan, features, loadMap, padding }: TripMapViewProps) {
+  return (
+    <MapErrorBoundary fallback={<MapFallback plan={plan} />}>
+      <TripMap
+        features={features}
+        loadMapFn={loadMap ?? defaultLoadMap}
+        plan={plan}
+        padding={padding}
+      />
+    </MapErrorBoundary>
+  );
+}
+
+/** The trip in the URL, its plan and places, and the map features they draw. */
+export function useTripMap(showLibrary: boolean) {
   const params = useParams<{ tripId: string }>();
   const tripId = params.tripId ?? '';
   const planQuery = useFullPlan(tripId === '' ? null : tripId);
   const placesQuery = usePlaces();
-  const [showLibrary, setShowLibrary] = useState(false);
   const plan = planQuery.data;
   const places = placesQuery.data;
   const features = useMemo(
     () => (plan === undefined ? null : mapFeatures(plan, places ?? [], { showLibrary })),
     [plan, places, showLibrary],
   );
-  const loadMapFn = loadMap ?? defaultLoadMap;
+  return { tripId, planQuery, placesQuery, plan, features };
+}
+
+export function MapPage({ loadMap }: MapPageProps = {}) {
+  const [showLibrary, setShowLibrary] = useState(false);
+  const { tripId, planQuery, placesQuery, plan, features } = useTripMap(showLibrary);
 
   if (tripId === '') {
     return <p>Trip not found</p>;
@@ -191,19 +239,8 @@ export function MapPage({ loadMap }: MapPageProps = {}) {
             />
             Show library
           </label>
-          <MapErrorBoundary fallback={<MapFallback plan={plan} />}>
-            <TripMap features={features} loadMapFn={loadMapFn} plan={plan} />
-          </MapErrorBoundary>
-          <p className="credit map-credit">
-            Map data ©{' '}
-            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
-              OpenStreetMap
-            </a>{' '}
-            contributors · Tiles ©{' '}
-            <a href="https://openfreemap.org" target="_blank" rel="noreferrer">
-              OpenFreeMap
-            </a>
-          </p>
+          <TripMapView plan={plan} features={features} loadMap={loadMap} />
+          <MapCredit />
         </>
       )}
     </section>

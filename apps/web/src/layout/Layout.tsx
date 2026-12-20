@@ -7,7 +7,8 @@ import { poundsToPence } from './money';
 export function Layout() {
   const tripsQuery = useTrips();
   const match = useMatch('/trips/:tripId/*');
-  const activeTripId = match?.params.tripId ?? null;
+  const homeMatch = useMatch('/trips/:tripId');
+  const activeTripId = match?.params.tripId ?? homeMatch?.params.tripId ?? null;
   useFullPlan(activeTripId);
   const createTrip = useCreateTrip();
   const undo = useUndo();
@@ -45,7 +46,7 @@ export function Layout() {
       setName('');
       setStartDate('');
       setBudget('');
-      void navigate(`/trips/${trip.id}/plan`);
+      void navigate(`/trips/${trip.id}`);
     } catch (error) {
       setFormError(error instanceof Error ? error.message : 'Could not create trip');
     }
@@ -53,33 +54,33 @@ export function Layout() {
 
   function handleTripChange(value: string) {
     if (value !== '') {
-      void navigate(`/trips/${value}/plan`);
+      void navigate(`/trips/${value}`);
     }
   }
 
   return (
-    <div className="app">
+    <div className={homeMatch === null ? 'app' : 'app app--home'}>
       <header className="topbar">
         <div className="brand">
           <Link to="/library">Interrail Planner</Link>
         </div>
         <nav aria-label="Main">
-          <NavLink to="/library">Library</NavLink>
           {navTripId !== null ? (
             <>
-              <NavLink to={`/trips/${navTripId}/plan`}>Plan</NavLink>
-              <NavLink to={`/trips/${navTripId}/costs`}>Costs</NavLink>
-              <NavLink to={`/trips/${navTripId}/map`}>Map</NavLink>
+              <NavLink to={`/trips/${navTripId}`} end>
+                Map
+              </NavLink>
               <NavLink to={`/trips/${navTripId}/today`}>Today</NavLink>
+              <NavLink to={`/trips/${navTripId}/costs`}>Costs</NavLink>
             </>
           ) : (
             <>
-              <span className="disabled-link">Plan</span>
-              <span className="disabled-link">Costs</span>
               <span className="disabled-link">Map</span>
               <span className="disabled-link">Today</span>
+              <span className="disabled-link">Costs</span>
             </>
           )}
+          <NavLink to="/library">Library</NavLink>
           <NavLink to="/settings">Settings</NavLink>
         </nav>
         <label>
@@ -98,62 +99,65 @@ export function Layout() {
             ))}
           </select>
         </label>
-        <form
-          className="new-trip"
-          aria-label="New trip"
-          onSubmit={(event) => {
-            void handleCreateTrip(event);
-          }}
-        >
-          <fieldset>
-            <legend>New trip</legend>
-            <label htmlFor={nameId}>
-              Name
-              <input
-                id={nameId}
-                name="trip-name"
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                }}
-                required
-              />
-            </label>
-            <label htmlFor={startDateId}>
-              Start date
-              <input
-                id={startDateId}
-                name="trip-start-date"
-                type="date"
-                value={startDate}
-                onChange={(event) => {
-                  setStartDate(event.target.value);
-                }}
-              />
-            </label>
-            <label htmlFor={budgetId}>
-              Budget (£)
-              <input
-                id={budgetId}
-                name="trip-budget"
-                inputMode="decimal"
-                value={budget}
-                onChange={(event) => {
-                  setBudget(event.target.value);
-                }}
-                required
-              />
-            </label>
-            <button type="submit" disabled={createTrip.isPending}>
-              Create trip
-            </button>
-          </fieldset>
-          {formError !== null && (
-            <p className="error" role="alert">
-              {formError}
-            </p>
-          )}
-        </form>
+        <details className="new-trip-toggle">
+          <summary>New trip</summary>
+          <form
+            className="new-trip"
+            aria-label="New trip"
+            onSubmit={(event) => {
+              void handleCreateTrip(event);
+            }}
+          >
+            <fieldset>
+              <legend>New trip</legend>
+              <label htmlFor={nameId}>
+                Name
+                <input
+                  id={nameId}
+                  name="trip-name"
+                  value={name}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                  }}
+                  required
+                />
+              </label>
+              <label htmlFor={startDateId}>
+                Start date
+                <input
+                  id={startDateId}
+                  name="trip-start-date"
+                  type="date"
+                  value={startDate}
+                  onChange={(event) => {
+                    setStartDate(event.target.value);
+                  }}
+                />
+              </label>
+              <label htmlFor={budgetId}>
+                Budget (£)
+                <input
+                  id={budgetId}
+                  name="trip-budget"
+                  inputMode="decimal"
+                  value={budget}
+                  onChange={(event) => {
+                    setBudget(event.target.value);
+                  }}
+                  required
+                />
+              </label>
+              <button type="submit" disabled={createTrip.isPending}>
+                Create trip
+              </button>
+            </fieldset>
+            {formError !== null && (
+              <p className="error" role="alert">
+                {formError}
+              </p>
+            )}
+          </form>
+        </details>
         <div className="actions">
           <button
             type="button"

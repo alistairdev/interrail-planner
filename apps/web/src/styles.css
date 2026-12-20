@@ -459,3 +459,325 @@ td {
 .dialog {
   max-width: 32rem;
 }
+
+/* ---- Trip home: map first ------------------------------------------------
+   Phone: the map fills the space under the header, the trip strip floats at
+   the top and the plan is a sheet at the bottom with three heights.
+   900px and up: the strip and plan in a column, the map beside them.
+   The structure is the point here; colours and type are first pass. */
+
+.app--home {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app--home .topbar {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.app--home .topbar .brand,
+.app--home nav {
+  padding-bottom: 0;
+}
+
+.app--home > main {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  position: relative;
+}
+
+.new-trip-toggle > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.trip-home {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #e9ecef;
+}
+
+.trip-home section {
+  padding: 0;
+}
+
+.trip-home__map {
+  position: absolute;
+  inset: 0;
+}
+
+.trip-home__map .trip-map-wrap {
+  margin: 0;
+  height: 100%;
+}
+
+.trip-home__map .trip-map {
+  height: 100%;
+  border: 0;
+}
+
+.trip-home__map .map-fallback {
+  padding: 9rem 1rem 1rem;
+  overflow-y: auto;
+  max-height: 50%;
+}
+
+.trip-home__map .map-credit {
+  position: absolute;
+  right: 0.5rem;
+  top: 8.5rem;
+  margin: 0;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.7rem;
+  background: rgb(255 255 255 / 0.85);
+  border-radius: 3px;
+}
+
+.trip-home__map-tools {
+  position: absolute;
+  z-index: 3;
+  top: 8.5rem;
+  left: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.route-only,
+.map-key {
+  background: #fff;
+  border: 1px solid #c6ced6;
+  border-radius: 999px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  box-shadow: 0 4px 14px -8px rgb(24 33 43 / 0.5);
+}
+
+.route-only {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+}
+
+.map-key {
+  border-radius: 10px;
+}
+
+.map-key > summary {
+  cursor: pointer;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+
+.map-key ul {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.2rem;
+  font-weight: 400;
+  text-transform: capitalize;
+}
+
+.map-key li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.trip-strip {
+  position: absolute;
+  z-index: 4;
+  top: 0.5rem;
+  left: 0.5rem;
+  right: 0.5rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0.6rem 0;
+  border-radius: 12px;
+  background: #18212b;
+  color: #eef1f4;
+  box-shadow: 0 6px 20px -12px rgb(24 33 43 / 0.6);
+}
+
+.trip-strip__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0 0.75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.trip-strip__cell + .trip-strip__cell {
+  border-left: 1px solid rgb(238 241 244 / 0.18);
+}
+
+.trip-strip__label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #a9b4bf;
+}
+
+.trip-strip__value {
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-strip__note {
+  font-size: 0.75rem;
+  color: #a9b4bf;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trip-strip__note.warn {
+  color: #f0c36a;
+}
+
+.trip-strip__boxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.trip-strip__boxes span {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid #a9b4bf;
+  border-radius: 2px;
+}
+
+.trip-strip__boxes span.used {
+  background: #eef1f4;
+  border-color: #eef1f4;
+}
+
+.trip-home__panel {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 50%;
+  display: flex;
+  flex-direction: column;
+  background: #f7f8fa;
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -10px 30px -18px rgb(24 33 43 / 0.5);
+  transition: height 200ms ease;
+}
+
+.trip-home[data-sheet='low'] .trip-home__panel {
+  height: 7rem;
+}
+
+.trip-home[data-sheet='full'] .trip-home__panel {
+  height: calc(100% - 7.5rem);
+}
+
+.trip-home__handle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.trip-home__handle span {
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: #9aa5b1;
+}
+
+.trip-home__panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.trip-home__panel-body .plan-page {
+  padding: 0 1rem 1.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trip-home__panel {
+    transition: none;
+  }
+}
+
+@media (min-width: 900px) {
+  .trip-home {
+    display: grid;
+    grid-template-columns: minmax(22rem, 32rem) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      'strip map'
+      'panel map';
+  }
+
+  .trip-strip {
+    position: static;
+    grid-area: strip;
+    margin: 0.75rem;
+  }
+
+  .trip-home__map {
+    position: relative;
+    inset: auto;
+    grid-area: map;
+  }
+
+  .trip-home__map-tools {
+    top: auto;
+    bottom: 2rem;
+  }
+
+  .trip-home__map .map-credit {
+    top: auto;
+    bottom: 0.25rem;
+  }
+
+  .trip-home__map .map-fallback {
+    padding: 1rem;
+    max-height: none;
+    height: 100%;
+  }
+
+  .trip-home__panel,
+  .trip-home[data-sheet] .trip-home__panel {
+    position: static;
+    grid-area: panel;
+    height: auto;
+    border-radius: 0;
+    box-shadow: none;
+    border-right: 1px solid #d5dbe1;
+    transition: none;
+  }
+
+  .trip-home__handle {
+    display: none;
+  }
+}

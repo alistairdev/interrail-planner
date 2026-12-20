@@ -17,6 +17,8 @@ import { CostsPage } from './costs/CostsPage';
 import { TodayPage } from './today/TodayPage';
 import { PlanPage } from './plan/PlanPage';
 import { SettingsPage } from './settings/SettingsPage';
+import { TripHomePage } from './home/TripHomePage';
+import { useTrips } from './data/hooks';
 
 const defaultDataSource = new ApiDataSource();
 
@@ -27,6 +29,16 @@ export interface AppProps {
   placeSearch?: PlaceSearchFn | undefined;
   mapLoader?: MapLoader | undefined;
   loadMap?: LoadMapFn | undefined;
+}
+
+/** Home is the first trip's map; with no trip yet, the library. */
+function HomeRedirect() {
+  const tripsQuery = useTrips();
+  if (tripsQuery.isPending) {
+    return <p>Loading...</p>;
+  }
+  const first = tripsQuery.data?.[0];
+  return <Navigate to={first === undefined ? '/library' : `/trips/${first.id}`} replace />;
 }
 
 function AppRoutes({
@@ -54,7 +66,11 @@ function AppRoutes({
   return (
     <Routes>
       <Route path="/" element={<Layout />}>
-        <Route index element={<Navigate to="/library" replace />} />
+        <Route index element={<HomeRedirect />} />
+        <Route
+          path="trips/:tripId"
+          element={<TripHomePage placeSearch={placeSearch} loadMap={loadMap} />}
+        />
         <Route
           path="library"
           element={<LibraryPage placeSearch={placeSearch} mapLoader={mapLoader} />}

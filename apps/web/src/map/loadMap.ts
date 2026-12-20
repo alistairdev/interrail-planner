@@ -7,9 +7,14 @@ import type {
 } from './mapFeatures';
 import { createMapElement, importMapLibre } from './maplibre';
 
+/** Room kept clear at the map's edges when it fits the route: one number, or
+ *  one per side so the route avoids panels drawn over the map. */
+export type MapPadding = number | { top: number; bottom: number; left: number; right: number };
+
 export interface MapLoadOptions {
   features: MapFeatureCollection;
   onError: () => void;
+  padding?: MapPadding | undefined;
 }
 
 export interface MapLoadHandle {
@@ -139,7 +144,7 @@ function pointLabel(feature: MapPointFeature): {
   };
 }
 
-const MODE_STYLES = [
+export const MODE_STYLES = [
   { mode: 'train', color: '#1e4f8f', width: 3, dash: null },
   { mode: 'bus', color: '#b5651d', width: 3, dash: [2, 2] },
   { mode: 'ferry', color: '#1f7a7a', width: 3, dash: [0.5, 2] },
@@ -237,7 +242,11 @@ export async function loadMap(
     styleReady = true;
     addLineLayers(features);
     if (initialView.bounds !== null) {
-      map.fitBounds(initialView.bounds, { padding: 40, maxZoom: 10, duration: 0 });
+      map.fitBounds(initialView.bounds, {
+        padding: options.padding ?? 40,
+        maxZoom: 10,
+        duration: 0,
+      });
     }
   });
 

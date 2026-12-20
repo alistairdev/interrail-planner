@@ -1305,6 +1305,32 @@ function setupMapDataSource(): FakeDataSource {
   return dataSource;
 }
 
+/** A map loader that records the features it is given, first and on update. */
+function recordingMapLoader() {
+  const updates: MapFeatureCollection[] = [];
+  const initialFeatures: MapFeatureCollection[] = [];
+  const fakeLoader: LoadMapFn = (container, options) => {
+    expect(container).toBeInstanceOf(HTMLElement);
+    initialFeatures.push(options.features);
+    return Promise.resolve({
+      setFeatures: (features) => {
+        updates.push(features);
+      },
+      destroy: () => undefined,
+    });
+  };
+  return { fakeLoader, initialFeatures, updates };
+}
+
+/** A trip with one library place near its route, and a recording map loader. */
+function setupMapWithLibraryPlace() {
+  const dataSource = setupMapDataSource();
+  dataSource.places = [
+    makePlace({ id: 'p1', name: 'Library Cafe', kind: 'food', lat: 48.21, lon: 16.38 }),
+  ];
+  return { dataSource, ...recordingMapLoader() };
+}
+
 describe('map page', () => {
   it('shows fallback stops and legs when the map fails', async () => {
     const user = userEvent.setup();
@@ -1331,22 +1357,7 @@ describe('map page', () => {
 
   it('loads map features and updates them when the library toggle changes', async () => {
     const user = userEvent.setup();
-    const dataSource = setupMapDataSource();
-    dataSource.places = [
-      makePlace({ id: 'p1', name: 'Library Cafe', kind: 'food', lat: 48.21, lon: 16.38 }),
-    ];
-    const updates: MapFeatureCollection[] = [];
-    const initialFeatures: MapFeatureCollection[] = [];
-    const fakeLoader: LoadMapFn = (container, options) => {
-      expect(container).toBeInstanceOf(HTMLElement);
-      initialFeatures.push(options.features);
-      return Promise.resolve({
-        setFeatures: (features) => {
-          updates.push(features);
-        },
-        destroy: () => undefined,
-      });
-    };
+    const { dataSource, fakeLoader, initialFeatures, updates } = setupMapWithLibraryPlace();
     renderAt('/trips/trip-1/map', dataSource, signedInAuth(), { loadMap: fakeLoader });
 
     await waitFor(() => {
@@ -1381,6 +1392,43 @@ describe('map page', () => {
       throw new Error('Expected a library place feature');
     }
     expect(libraryFeature.properties.faded).toBe(true);
+  });
+});
+
+describe('trip home', () => {
+  it('shows the map, the trip strip and the plan, and adds the library when route only is off', async () => {
+    const user = userEvent.setup();
+    const { dataSource, fakeLoader, initialFeatures, updates } = setupMapWithLibraryPlace();
+    renderAt('/trips/trip-1', dataSource, signedInAuth(), { loadMap: fakeLoader });
+
+    const strip = await screen.findByRole('group', { name: 'Trip at a glance' });
+    expect(within(strip).getByText('Pass days')).toBeTruthy();
+    expect(within(strip).getByText('To book')).toBeTruthy();
+    expect(within(strip).getByText('Spent')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Plan' })).toBeTruthy();
+    await waitFor(() => {
+      expect(initialFeatures).toHaveLength(1);
+    });
+    expect(
+      initialFeatures[0]?.features.some((feature) => feature.properties.kind === 'library-place'),
+    ).toBe(false);
+
+    await user.click(screen.getByLabelText('Route only'));
+    await waitFor(() => {
+      expect(
+        updates.at(-1)?.features.some((feature) => feature.properties.kind === 'library-place'),
+      ).toBe(true);
+    });
+  });
+
+  it('opens the first trip from the start page', async () => {
+    const dataSource = setupMapDataSource();
+    renderAt('/', dataSource, signedInAuth(), {
+      loadMap: () => Promise.reject(new Error('No WebGL')),
+    });
+
+    expect(await screen.findByRole('group', { name: 'Trip at a glance' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Map' }).getAttribute('href')).toBe('/trips/trip-1');
   });
 });
 
