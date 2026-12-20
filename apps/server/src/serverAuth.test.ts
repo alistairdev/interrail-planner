@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { createAuth } from './auth/createAuth.js';
 import { normalizeInstant, normalizeTimestamps } from './instant.js';
 import { seedTestDatabase } from './seed.js';
-import { setupUser, type SetupAuthConfig } from './setupUser.js';
+import { ensureOwnerUser, setupUser, type SetupAuthConfig } from './setupUser.js';
 
 const AUTH_CONFIG: SetupAuthConfig = {
   appOrigin: 'http://localhost:3000',
@@ -78,6 +78,22 @@ describe('setup user', () => {
       setupUser(db, { email: ' ', name: 'x', password: 'y' }, AUTH_CONFIG),
     ).rejects.toThrow('required');
     expect(await db.select().from(user)).toHaveLength(1);
+  });
+
+  it('creates the owner from settings once, and skips when unset', async () => {
+    const db = createDb('pglite://memory');
+    await runMigrations(db);
+    const owner = { email: 'owner@example.com', name: '', password: 'owner password' };
+    expect(await ensureOwnerUser(db, { ...owner, password: '' }, AUTH_CONFIG)).toBe(false);
+    expect(await ensureOwnerUser(db, owner, AUTH_CONFIG)).toBe(true);
+    expect(await ensureOwnerUser(db, owner, AUTH_CONFIG)).toBe(false);
+    const rows = await db.select().from(user);
+    expect(rows.map((row) => row.name)).toEqual(['owner']);
+    const auth = createAuth({ db, ...AUTH_CONFIG }, { allowSignUp: false });
+    const session = await auth.api.signInEmail({
+      body: { email: 'owner@example.com', password: 'owner password' },
+    });
+    expect(session.user.email).toBe('owner@example.com');
   });
 
   it('seeds the test fixture through the auth path', async () => {

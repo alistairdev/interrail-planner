@@ -14,6 +14,11 @@ export interface SetupCredentials {
 
 export type SetupAuthConfig = Omit<AuthDeps, 'db'>;
 
+async function userExists(db: Database, email: string): Promise<boolean> {
+  const rows = await db.select({ id: user.id }).from(user).where(eq(user.email, email)).limit(1);
+  return rows.length > 0;
+}
+
 export async function setupUser(
   db: Database,
   credentials: SetupCredentials,
@@ -24,12 +29,7 @@ export async function setupUser(
   if (email.length === 0 || name.length === 0 || credentials.password.length === 0) {
     throw new Error('Email, name and password are required');
   }
-  const existing = await db
-    .select({ id: user.id })
-    .from(user)
-    .where(eq(user.email, email))
-    .limit(1);
-  if (existing.length > 0) {
+  if (await userExists(db, email)) {
     throw new Error('A user with that email already exists');
   }
   const auth = createAuth({ db, ...authConfig }, { allowSignUp: true });
@@ -37,6 +37,28 @@ export async function setupUser(
     body: { email, password: credentials.password, name },
   });
   return { id: result.user.id, email: result.user.email, name: result.user.name };
+}
+
+/**
+ * Creates the owner's account when OWNER_EMAIL and OWNER_PASSWORD are set and
+ * no user has that email yet. Hosted installs use this instead of opening
+ * sign-up. Returns whether a user was created.
+ */
+export async function ensureOwnerUser(
+  db: Database,
+  owner: { email: string; name: string; password: string },
+  authConfig: SetupAuthConfig,
+): Promise<boolean> {
+  const email = owner.email.trim();
+  if (email.length === 0 || owner.password.length === 0) {
+    return false;
+  }
+  if (await userExists(db, email)) {
+    return false;
+  }
+  const name = owner.name.trim().length > 0 ? owner.name : (email.split('@')[0] ?? email);
+  await setupUser(db, { email, name, password: owner.password }, authConfig);
+  return true;
 }
 
 async function promptPiped(): Promise<SetupCredentials> {

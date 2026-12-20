@@ -25,6 +25,9 @@ services:
       - FX_FETCH=on
       - FILE_STORE=local
       - FILE_DIR=/data/files
+      - OWNER_EMAIL=${OWNER_EMAIL:-}
+      - OWNER_NAME=${OWNER_NAME:-}
+      - OWNER_PASSWORD=${OWNER_PASSWORD:-}
     volumes:
       - files-data:/data/files
     depends_on:

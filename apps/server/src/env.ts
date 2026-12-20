@@ -25,6 +25,9 @@ const envSchema = z.object({
   S3_BUCKET: z.string().default(''),
   S3_ACCESS_KEY_ID: z.string().default(''),
   S3_SECRET_ACCESS_KEY: z.string().default(''),
+  OWNER_EMAIL: z.string().default(''),
+  OWNER_NAME: z.string().default(''),
+  OWNER_PASSWORD: z.string().default(''),
 });
 
 export type Env = z.infer<typeof envSchema>;

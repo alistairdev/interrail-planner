@@ -7,10 +7,24 @@ import { createRoutingProvider, routingAttribution } from '@interrail/routing';
 import { createRoutingStores } from './routing/stores.js';
 import { startFxJob } from './fx/index.js';
 import { createFileStore } from './files/store.js';
+import { ensureOwnerUser } from './setupUser.js';
 
 export async function startServer(source: Record<string, string | undefined>): Promise<void> {
   const env = loadEnv(source);
   const db = await openDatabase(env.DATABASE_URL);
+  const ownerCreated = await ensureOwnerUser(
+    db,
+    { email: env.OWNER_EMAIL, name: env.OWNER_NAME, password: env.OWNER_PASSWORD },
+    {
+      appOrigin: env.APP_ORIGIN,
+      authUrl: env.BETTER_AUTH_URL,
+      nodeEnv: env.NODE_ENV,
+      secret: env.BETTER_AUTH_SECRET,
+    },
+  );
+  if (ownerCreated) {
+    process.stdout.write(`Created the owner account ${env.OWNER_EMAIL}.\n`);
+  }
   const stores = createRoutingStores(db, systemClock);
   const fileStore = createFileStore(
     env.FILE_STORE === 's3'
