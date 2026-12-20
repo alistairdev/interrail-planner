@@ -30,6 +30,7 @@ export interface LegInput {
   id: string;
   fromStopId: string;
   toStopId: string;
+  payment?: 'pass' | 'ticket' | undefined;
   segments: SegmentInput[];
 }
 

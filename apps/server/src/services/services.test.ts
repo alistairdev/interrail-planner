@@ -37,6 +37,7 @@ import {
   listStops,
   listTrips,
   moveStop,
+  reorderStops,
   undoLatest,
   updateLeg,
   updatePass,
@@ -326,6 +327,46 @@ describe('entity services and undo', () => {
     const restored = [...(await listStops(ctx, tripId))].sort((a, b) => a.position - b.position);
     expect(restored.map((row) => row.id)).toEqual(before.map((row) => row.id));
     expect(restored.map((row) => row.position)).toEqual([0, 1, 2, 3]);
+  });
+
+  it('reorderStops updates positions, syncs empty legs, preserves segmented legs and undoes atomically', async () => {
+    const { ctx } = await nextUser();
+    const tripId = await makeTrip(ctx);
+    await createPass(ctx, { tripId, validity: 'P2M', travelDays: 10, class: 2 });
+    const a = await makeStop(ctx, tripId, { position: 0, city: 'London' });
+    const b = await makeStop(ctx, tripId, { position: 1, city: 'Rome' });
+    const c = await makeStop(ctx, tripId, { position: 2, city: 'Paris' });
+
+    const emptyLeg = await createLeg(ctx, { tripId, fromStopId: a.id, toStopId: b.id });
+    const segLeg = await createLeg(ctx, { tripId, fromStopId: b.id, toStopId: c.id });
+    await createSegment(ctx, {
+      legId: segLeg.id,
+      position: 0,
+      fromStation: 'Roma Termini',
+      toStation: 'Paris Gare de Lyon',
+    });
+
+    await expect(reorderStops(ctx, tripId, { stopIds: [a.id, b.id] })).rejects.toThrow(
+      ValidationError,
+    );
+
+    await reorderStops(ctx, tripId, { stopIds: [a.id, c.id, b.id], syncLegs: true });
+    const reordered = [...(await listStops(ctx, tripId))].sort((x, y) => x.position - y.position);
+    expect(reordered.map((row) => row.id)).toEqual([a.id, c.id, b.id]);
+
+    const legsAfter = await listLegs(ctx, tripId);
+    // Empty London->Rome leg is removed; segmented Rome->Paris leg is kept;
+    // new London->Paris and Paris->Rome pass legs are added.
+    expect(legsAfter.find((l) => l.id === emptyLeg.id)).toBeUndefined();
+    expect(legsAfter.find((l) => l.id === segLeg.id)).toBeDefined();
+    expect(legsAfter.some((l) => l.fromStopId === a.id && l.toStopId === c.id)).toBe(true);
+    expect(legsAfter.some((l) => l.fromStopId === c.id && l.toStopId === b.id)).toBe(true);
+
+    await undoLatest(ctx);
+    const undoneStops = [...(await listStops(ctx, tripId))].sort((x, y) => x.position - y.position);
+    expect(undoneStops.map((row) => row.id)).toEqual([a.id, b.id, c.id]);
+    const undoneLegs = await listLegs(ctx, tripId);
+    expect(undoneLegs.map((l) => l.id).sort()).toEqual([emptyLeg.id, segLeg.id].sort());
   });
 
   it('handles trip, pass, leg, segment and stop updates, lists and deletes', async () => {

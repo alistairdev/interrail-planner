@@ -1,5 +1,11 @@
-import { isInstant, minutesBetween } from '@interrail/core';
-import { useState, type SyntheticEvent } from 'react';
+import {
+  formatPassSummary,
+  isInstant,
+  minutesBetween,
+  optimiseStopOrder,
+  type LegPassDeduction,
+} from '@interrail/core';
+import { useMemo, useState, type SyntheticEvent } from 'react';
 import { Link } from 'react-router';
 import { TripCreatorDialog } from '../creator/TripCreatorDialog';
 import { useDataSource } from '../data/context';
@@ -15,18 +21,19 @@ import { ChecksPanel } from '../plan/ChecksPanel';
 import { CitySearchBox } from '../plan/CitySearchBox';
 import { formatDayRange } from '../plan/format';
 import { LegCard } from '../plan/LegCard';
-import { LockedDialog } from '../plan/LockedDialog';
 import { PlanItemForm } from '../plan/PlanItemForm';
 import { StopPlanItemCards, StopStayCards } from '../plan/StopCards';
 import { StayForm } from '../plan/StayForm';
 import { StopMoveButtons } from '../plan/StopMoveButtons';
-import { usePlanAction } from '../plan/usePlanAction';
 
 interface RouteSidebarProps {
   tripId: string;
   plan: FullPlan;
   selectedStopId: string | null;
   onSelectStop: (stopId: string | null) => void;
+  onOpenPassModal: () => void;
+  runAction: RunAction;
+  actionError: string | null;
   placeSearch?: PlaceSearchFn | undefined;
   showNetwork: boolean;
 }
@@ -320,6 +327,31 @@ function StopDrawer({
   );
 }
 
+function formatDeductionBadge(
+  deduction: LegPassDeduction | undefined,
+  seenDates: Set<string>,
+): { label: string; kind: 'dated' | 'estimated' | 'shared' } | null {
+  if (deduction === undefined || deduction.kind === 'none' || deduction.days === 0) {
+    return null;
+  }
+  if (deduction.kind === 'estimated') {
+    return { label: '−1d est.', kind: 'estimated' };
+  }
+  const newDates = deduction.dates.filter((date) => !seenDates.has(date));
+  for (const date of deduction.dates) {
+    seenDates.add(date);
+  }
+  const extraEst = deduction.days - deduction.dates.length;
+  const totalNew = newDates.length + extraEst;
+  if (totalNew === 0) {
+    return { label: 'Same day', kind: 'shared' };
+  }
+  return {
+    label: `−${String(totalNew)}d${extraEst > 0 ? '*' : ''}`,
+    kind: 'dated',
+  };
+}
+
 /**
  * Interleaved Stop → Leg → Stop itinerary sidebar for the map-first trip home.
  */
@@ -328,20 +360,39 @@ export function RouteSidebar({
   plan,
   selectedStopId,
   onSelectStop,
+  onOpenPassModal,
+  runAction,
+  actionError,
   placeSearch,
   showNetwork,
 }: RouteSidebarProps) {
   const dataSource = useDataSource();
   const routingStatusQuery = useRoutingStatus();
-  const { pendingLock, actionError, runAction, handleConfirmLocked, clearPendingLock } =
-    usePlanAction();
   const [editingTrip, setEditingTrip] = useState(false);
   const [checksOpen, setChecksOpen] = useState(false);
   const [creatorOpen, setCreatorOpen] = useState(false);
+  const [optimiseOpen, setOptimiseOpen] = useState(false);
+  const [keepFirstStop, setKeepFirstStop] = useState(true);
   const [expandedLegKey, setExpandedLegKey] = useState<string | null>(null);
   const [highlightedIds, setHighlightedIds] = useState<string[]>([]);
 
-  const stops = [...plan.stops].sort((a, b) => a.position - b.position);
+  const stops = useMemo(
+    () => [...plan.stops].sort((a, b) => a.position - b.position),
+    [plan.stops],
+  );
+  const firstStopId = stops[0]?.id ?? null;
+  const fixedOptimised = useMemo(
+    () => (stops.length >= 3 ? optimiseStopOrder(stops, { fixedStartId: firstStopId }) : null),
+    [stops, firstStopId],
+  );
+  const autoOptimised = useMemo(
+    () => (stops.length >= 3 ? optimiseStopOrder(stops) : null),
+    [stops],
+  );
+  const activeOptimised = keepFirstStop ? fixedOptimised : autoOptimised;
+  const canOptimise =
+    (fixedOptimised?.savedMinutes ?? 0) > 0 || (autoOptimised?.savedMinutes ?? 0) > 0;
+
   const totalNights = stops.reduce((sum, stop) => sum + stop.nights, 0);
   const firstArrival = stops[0]?.arrivalDate ?? null;
   const lastDeparture = stops.at(-1)?.departureDate ?? null;
@@ -351,11 +402,11 @@ export function RouteSidebar({
       : plan.trip.startDate !== null
         ? `Starts ${plan.trip.startDate}`
         : 'Dates not set';
-  const passLabel =
-    plan.pass === null ? 'No pass' : `Global Pass, ${String(plan.pass.travelDays)} days in 1 month`;
+  const passLabel = plan.pass === null ? 'No pass' : formatPassSummary(plan.pass);
   const travellersLabel = `${String(plan.trip.travellers)} ${
     plan.trip.travellers === 1 ? 'person' : 'people'
   }`;
+  const seenPassDates = new Set<string>();
 
   function handleCheckSelect(entityRefs: string[]) {
     setHighlightedIds(entityRefs);
@@ -378,16 +429,25 @@ export function RouteSidebar({
               {tripRange} · {passLabel} · {travellersLabel}
             </p>
           </div>
-          <button
-            type="button"
-            className="button-quiet trip-header__edit-btn"
-            aria-expanded={editingTrip}
-            onClick={() => {
-              setEditingTrip((open) => !open);
-            }}
-          >
-            Edit
-          </button>
+          <div className="trip-header__actions">
+            <button
+              type="button"
+              className="button-quiet trip-header__edit-btn"
+              onClick={onOpenPassModal}
+            >
+              {plan.pass === null ? 'Add pass' : 'Pass'}
+            </button>
+            <button
+              type="button"
+              className="button-quiet trip-header__edit-btn"
+              aria-expanded={editingTrip}
+              onClick={() => {
+                setEditingTrip((open) => !open);
+              }}
+            >
+              Edit
+            </button>
+          </div>
         </div>
         {editingTrip && (
           <TripHeaderEditor
@@ -411,6 +471,21 @@ export function RouteSidebar({
           </p>
         </div>
         <div className="route-header__tools">
+          {canOptimise && (
+            <button
+              type="button"
+              className="route-chip route-chip--optimise"
+              aria-expanded={optimiseOpen}
+              onClick={() => {
+                setOptimiseOpen((open) => !open);
+              }}
+            >
+              Optimise
+              {activeOptimised !== null && activeOptimised.savedMinutes > 0
+                ? ` (−${formatDuration(activeOptimised.savedMinutes)})`
+                : ' order'}
+            </button>
+          )}
           <button
             type="button"
             className="route-chip"
@@ -446,6 +521,62 @@ export function RouteSidebar({
         <div className="route-sidebar__checks">
           <ChecksPanel checks={plan.checks} onSelect={handleCheckSelect} />
         </div>
+      )}
+
+      {optimiseOpen && activeOptimised !== null && (
+        <section className="optimise-card" aria-label="Optimise route order">
+          <div className="optimise-card__head">
+            <strong>Best order</strong>
+            <span className="note">
+              {activeOptimised.savedMinutes > 0
+                ? `${formatDuration(activeOptimised.originalMinutes)} → ${formatDuration(activeOptimised.optimisedMinutes)} (saves ${formatDuration(activeOptimised.savedMinutes)})`
+                : `Already shortest with ${stops[0]?.city ?? 'first stop'} first`}
+            </span>
+          </div>
+          {stops[0] !== undefined && (
+            <label className="optimise-card__toggle">
+              <input
+                type="checkbox"
+                checked={keepFirstStop}
+                onChange={(event) => {
+                  setKeepFirstStop(event.target.checked);
+                }}
+              />
+              Keep {stops[0].city} as start
+            </label>
+          )}
+          <p className="optimise-card__route">
+            {activeOptimised.ordered.map((stop) => stop.city).join(' → ')}
+          </p>
+          <div className="optimise-card__actions">
+            <button
+              type="button"
+              className="button-primary"
+              disabled={!activeOptimised.changed}
+              onClick={() => {
+                const stopIds = activeOptimised.ordered.map((stop) => stop.id);
+                void runAction(() => dataSource.reorderStops(tripId, stopIds, true)).then(
+                  (status) => {
+                    if (status === 'ok') {
+                      setOptimiseOpen(false);
+                    }
+                  },
+                );
+              }}
+            >
+              Apply order
+            </button>
+            <button
+              type="button"
+              className="button-quiet"
+              onClick={() => {
+                setOptimiseOpen(false);
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </section>
       )}
 
       <ol className="route-timeline" aria-label="Route stops and legs">
@@ -484,6 +615,10 @@ export function RouteSidebar({
                 ? `~${formatDuration(networkEstimate.minutes)}`
                 : null;
           const paymentLabel = leg === undefined ? null : leg.payment === 'pass' ? 'Pass' : 'Cash';
+          const deductionBadge =
+            plan.pass !== null && leg !== undefined
+              ? formatDeductionBadge(plan.passUsage?.legDeductions[leg.id], seenPassDates)
+              : null;
           const unbookedSeat = legHasUnbookedSeat(leg);
 
           return (
@@ -580,6 +715,11 @@ export function RouteSidebar({
                           .filter((part): part is string => part !== null)
                           .join(' · ')}
                       </span>
+                      {deductionBadge !== null && (
+                        <span className={`pass-deduction-pill is-${deductionBadge.kind}`}>
+                          {deductionBadge.label}
+                        </span>
+                      )}
                       {unbookedSeat && <span className="seat-pill">Seat not booked</span>}
                     </button>
                     {leg !== undefined ? (
@@ -668,15 +808,6 @@ export function RouteSidebar({
           onClose={() => {
             setCreatorOpen(false);
           }}
-        />
-      )}
-      {pendingLock !== null && (
-        <LockedDialog
-          sideEffects={pendingLock.sideEffects}
-          onConfirm={() => {
-            void handleConfirmLocked();
-          }}
-          onCancel={clearPendingLock}
         />
       )}
     </div>

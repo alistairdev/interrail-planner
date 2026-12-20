@@ -26,6 +26,7 @@ export async function createPass(ctx: ServiceContext, input: unknown): Promise<P
     class: parsed.class ?? 1,
     travelDays: parsed.travelDays ?? 7,
     validity: parsed.validity ?? 'P1M',
+    continuous: parsed.continuous ?? false,
     startDate: parsed.startDate ?? null,
   };
   return insertInChangeSet(ctx, pass, values);

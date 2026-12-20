@@ -1,3 +1,4 @@
+import type { PassValidity } from '@interrail/core';
 import type {
   Actual,
   ApiKey,
@@ -129,17 +130,15 @@ export interface SearchJourneysInput {
 }
 
 export interface NewPassInput {
-  startDate?: string | null;
+  class?: 1 | 2;
   travelDays?: number;
+  validity?: PassValidity;
+  continuous?: boolean;
+  startDate?: string | null;
   notes?: string | null;
 }
 
-export interface UpdatePassInput {
-  startDate?: string | null;
-  travelDays?: number;
-  notes?: string | null;
-  version?: number;
-}
+export type UpdatePassInput = Partial<NewPassInput> & { version?: number };
 
 export interface NewStopInput {
   position: number;
@@ -281,10 +280,12 @@ export interface DataSource {
   disableApiKey(tokenId: string): Promise<ApiKey>;
   createPass(tripId: string, input: NewPassInput): Promise<Pass>;
   updatePass(tripId: string, input: UpdatePassInput): Promise<Pass>;
+  deletePass(tripId: string): Promise<Pass>;
   createStop(tripId: string, input: NewStopInput): Promise<Stop>;
   updateStop(tripId: string, stopId: string, input: UpdateStopInput): Promise<Stop>;
   deleteStop(tripId: string, stopId: string): Promise<Stop>;
   moveStop(tripId: string, stopId: string, position: number): Promise<Stop>;
+  reorderStops(tripId: string, stopIds: string[], syncLegs?: boolean): Promise<Stop[]>;
   createLeg(tripId: string, input: NewLegInput): Promise<Leg>;
   updateLeg(tripId: string, legId: string, input: UpdateLegInput, confirm?: boolean): Promise<Leg>;
   deleteLeg(tripId: string, legId: string, confirm?: boolean): Promise<Leg>;

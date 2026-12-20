@@ -9,6 +9,9 @@ import type { PlaceSearchFn } from '../library/placeSearch';
 import { LENGTH_STYLES, type LoadMapFn, type MapPadding } from '../map/loadMap';
 import { MapCredit, TripMapView, useTripMap } from '../map/MapPage';
 import { NETWORK_BAND_STYLES } from '../map/networkFeatures';
+import { LockedDialog } from '../plan/LockedDialog';
+import { PassConfigModal } from '../plan/PassConfigForm';
+import { usePlanAction } from '../plan/usePlanAction';
 import { RouteSidebar } from './RouteSidebar';
 
 type SheetHeight = 'low' | 'half' | 'full';
@@ -64,7 +67,10 @@ export function TripHomePage({ placeSearch, loadMap }: TripHomePageProps = {}) {
   const [routeOnly, setRouteOnly] = useState(true);
   const [sheet, setSheet] = useState<SheetHeight>('half');
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
+  const [passModalOpen, setPassModalOpen] = useState(false);
   const [notice, setNotice] = useState<MapNotice | null>(null);
+  const { pendingLock, actionError, runAction, handleConfirmLocked, clearPendingLock } =
+    usePlanAction();
   const addingRef = useRef(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dataSource = useDataSource();
@@ -126,7 +132,15 @@ export function TripHomePage({ placeSearch, loadMap }: TripHomePageProps = {}) {
 
   return (
     <div className="trip-home" data-sheet={sheet}>
-      {plan !== undefined && <TripStrip tripId={tripId} plan={plan} />}
+      {plan !== undefined && (
+        <TripStrip
+          tripId={tripId}
+          plan={plan}
+          onOpenPassModal={() => {
+            setPassModalOpen(true);
+          }}
+        />
+      )}
 
       <section className="trip-home__map" aria-label="Trip map">
         {plan !== undefined && features !== null && (
@@ -190,12 +204,37 @@ export function TripHomePage({ placeSearch, loadMap }: TripHomePageProps = {}) {
               plan={plan}
               selectedStopId={selectedStopId}
               onSelectStop={setSelectedStopId}
+              onOpenPassModal={() => {
+                setPassModalOpen(true);
+              }}
+              runAction={runAction}
+              actionError={actionError}
               placeSearch={placeSearch}
               showNetwork={showNetwork}
             />
           )}
         </div>
       </section>
+
+      {passModalOpen && plan !== undefined && (
+        <PassConfigModal
+          tripId={tripId}
+          plan={plan}
+          runAction={runAction}
+          onClose={() => {
+            setPassModalOpen(false);
+          }}
+        />
+      )}
+      {pendingLock !== null && (
+        <LockedDialog
+          sideEffects={pendingLock.sideEffects}
+          onConfirm={() => {
+            void handleConfirmLocked();
+          }}
+          onCancel={clearPendingLock}
+        />
+      )}
     </div>
   );
 }
@@ -282,33 +321,84 @@ function formatGbp(minor: number): string {
   return formatMoney({ amountMinor: minor, currency: 'GBP' });
 }
 
+function PassBoxes({
+  total,
+  dated,
+  estimated,
+}: {
+  total: number;
+  dated: number;
+  estimated: number;
+}) {
+  const count = Math.min(total, 15);
+  return (
+    <span className="trip-strip__boxes" aria-hidden="true">
+      {[...Array(count).keys()].map((index) => {
+        const cls = index < dated ? 'used' : index < dated + estimated ? 'estimated' : undefined;
+        return <span key={index} className={cls} />;
+      })}
+    </span>
+  );
+}
+
 /** Pass days, what's left to book and what's spent: each links to its detail. */
-function TripStrip({ tripId, plan }: { tripId: string; plan: FullPlan }) {
+function TripStrip({
+  tripId,
+  plan,
+  onOpenPassModal,
+}: {
+  tripId: string;
+  plan: FullPlan;
+  onOpenPassModal: () => void;
+}) {
+  const usage = plan.passUsage;
   const total = plan.pass?.travelDays ?? 0;
-  const used = plan.passUsage?.daysUsed ?? 0;
+  const used = usage?.daysUsed ?? 0;
+  const dated = usage?.travelDays.length ?? 0;
+  const estimated = usage?.estimatedDays ?? 0;
+  const continuous = plan.pass?.continuous ?? false;
+  const daysOver = usage?.daysOver ?? 0;
+  const daysRemaining = usage?.daysRemaining ?? Math.max(0, total - used);
   const bookings = buildBookingItems(plan);
   const next = bookings.find((item) => item.sortDate !== null);
   const budget = plan.trip.budgetTotalMinor;
 
   return (
     <div className="trip-strip" role="group" aria-label="Trip at a glance">
-      <Link className="trip-strip__cell" to={`/trips/${tripId}/plan`}>
+      <button
+        type="button"
+        className="trip-strip__cell trip-strip__cell--button"
+        onClick={onOpenPassModal}
+      >
         <span className="trip-strip__label">Pass days</span>
         {plan.pass === null ? (
-          <span className="trip-strip__value">No pass</span>
+          <>
+            <span className="trip-strip__value">No pass</span>
+            <span className="trip-strip__note">Add pass</span>
+          </>
+        ) : continuous ? (
+          <>
+            <span className="trip-strip__value">Continuous</span>
+            <span className="trip-strip__note">
+              {String(used)} travel {used === 1 ? 'day' : 'days'}
+              {usage?.window !== null && usage?.window !== undefined
+                ? ` · to ${usage.window.end}`
+                : ''}
+            </span>
+          </>
         ) : (
           <>
             <span className="trip-strip__value">
               {String(used)} of {String(total)}
             </span>
-            <span className="trip-strip__boxes" aria-hidden="true">
-              {[...Array(Math.min(total, 15)).keys()].map((index) => (
-                <span key={index} className={index < used ? 'used' : undefined} />
-              ))}
+            <PassBoxes total={total} dated={dated} estimated={estimated} />
+            <span className={daysOver > 0 ? 'trip-strip__note warn' : 'trip-strip__note'}>
+              {daysOver > 0 ? `${String(daysOver)} over` : `${String(daysRemaining)} left`}
+              {estimated > 0 ? ` · ${String(estimated)} est.` : ''}
             </span>
           </>
         )}
-      </Link>
+      </button>
       <Link className="trip-strip__cell" to={`/trips/${tripId}/costs`}>
         <span className="trip-strip__label">To book</span>
         <span className="trip-strip__value">{String(bookings.length)}</span>

@@ -1,8 +1,8 @@
-import { timeZoneAt } from '@interrail/core';
-import { stop, type Stop } from '@interrail/db';
-import { and, asc, eq, isNull } from 'drizzle-orm';
-import { runChangeSet, updateRow } from '../changeSet.js';
-import type { ServiceContext } from '../context.js';
+import { optimiseStopOrder, timeZoneAt } from '@interrail/core';
+import { leg, pass, segment, stop, type Stop } from '@interrail/db';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { insertRow, runChangeSet, softDeleteRow, updateRow } from '../changeSet.js';
+import type { ChangeSetTx, ServiceContext } from '../context.js';
 import { ValidationError } from '../errors.js';
 import {
   deleteInChangeSet,
@@ -12,7 +12,7 @@ import {
 } from '../entityHelpers.js';
 import { assertCanAccessTrip } from '../ownership.js';
 import { listOwned } from '../reads.js';
-import { createStopSchema, parseInput, updateStopSchema } from '../schemas.js';
+import { createStopSchema, parseInput, reorderStopsSchema, updateStopSchema } from '../schemas.js';
 import type { InsertRow, UpdateRow } from '../tables.js';
 
 export async function createStop(ctx: ServiceContext, input: unknown): Promise<Stop> {
@@ -54,6 +54,14 @@ export async function listStops(ctx: ServiceContext, tripId?: string): Promise<S
   return listOwned(ctx, stop, eq(stop.tripId, tripId));
 }
 
+async function loadActiveTripStops(tx: ChangeSetTx, tripId: string): Promise<Stop[]> {
+  return tx.db
+    .select()
+    .from(stop)
+    .where(and(eq(stop.ownerId, tx.ownerId), eq(stop.tripId, tripId), isNull(stop.deletedAt)))
+    .orderBy(asc(stop.position), asc(stop.id));
+}
+
 export async function moveStop(
   ctx: ServiceContext,
   stopId: string,
@@ -65,13 +73,7 @@ export async function moveStop(
   const target = await getRequired(ctx, stop, stopId);
   await assertCanAccessTrip(ctx, target.tripId);
   return runChangeSet(ctx, async (tx) => {
-    const rows = await tx.db
-      .select()
-      .from(stop)
-      .where(
-        and(eq(stop.ownerId, tx.ownerId), eq(stop.tripId, target.tripId), isNull(stop.deletedAt)),
-      )
-      .orderBy(asc(stop.position), asc(stop.id));
+    const rows = await loadActiveTripStops(tx, target.tripId);
     if (newPosition > rows.length - 1) {
       throw new ValidationError('Invalid position');
     }
@@ -91,5 +93,119 @@ export async function moveStop(
       }
     }
     return result;
+  });
+}
+
+function legPairKey(fromStopId: string, toStopId: string): string {
+  return `${fromStopId}->${toStopId}`;
+}
+
+async function syncConsecutiveLegs(
+  tx: ChangeSetTx,
+  tripId: string,
+  ordered: readonly Stop[],
+): Promise<void> {
+  if (ordered.length < 2) {
+    return;
+  }
+  const activeLegs = await tx.db
+    .select()
+    .from(leg)
+    .where(and(eq(leg.ownerId, tx.ownerId), eq(leg.tripId, tripId), isNull(leg.deletedAt)));
+  const activeLegIds = activeLegs.map((row) => row.id);
+  const segmentedLegIds = new Set<string>();
+  if (activeLegIds.length > 0) {
+    const activeSegments = await tx.db
+      .select({ legId: segment.legId })
+      .from(segment)
+      .where(
+        and(
+          eq(segment.ownerId, tx.ownerId),
+          inArray(segment.legId, activeLegIds),
+          isNull(segment.deletedAt),
+        ),
+      );
+    for (const segRow of activeSegments) {
+      segmentedLegIds.add(segRow.legId);
+    }
+  }
+  const passRows = await tx.db
+    .select({ id: pass.id })
+    .from(pass)
+    .where(and(eq(pass.ownerId, tx.ownerId), eq(pass.tripId, tripId), isNull(pass.deletedAt)))
+    .limit(1);
+  const defaultPayment = passRows.length > 0 ? 'pass' : 'ticket';
+
+  const desiredPairs = new Set<string>();
+  for (let index = 0; index < ordered.length - 1; index += 1) {
+    const fromStop = ordered[index];
+    const toStop = ordered[index + 1];
+    if (fromStop !== undefined && toStop !== undefined) {
+      desiredPairs.add(legPairKey(fromStop.id, toStop.id));
+    }
+  }
+
+  const survivingPairs = new Set<string>();
+  for (const existingLeg of activeLegs) {
+    const key = legPairKey(existingLeg.fromStopId, existingLeg.toStopId);
+    if (!desiredPairs.has(key) && !segmentedLegIds.has(existingLeg.id)) {
+      await softDeleteRow(tx, leg, existingLeg.id);
+    } else {
+      survivingPairs.add(key);
+    }
+  }
+
+  for (let index = 0; index < ordered.length - 1; index += 1) {
+    const fromStop = ordered[index];
+    const toStop = ordered[index + 1];
+    if (fromStop === undefined || toStop === undefined) {
+      continue;
+    }
+    const key = legPairKey(fromStop.id, toStop.id);
+    if (survivingPairs.has(key)) {
+      continue;
+    }
+    const inferred = optimiseStopOrder([fromStop, toStop]).legs[0];
+    await insertRow(tx, leg, {
+      tripId,
+      fromStopId: fromStop.id,
+      toStopId: toStop.id,
+      mode: inferred?.mode ?? 'train',
+      payment: defaultPayment,
+      status: 'idea',
+    });
+  }
+}
+
+export async function reorderStops(
+  ctx: ServiceContext,
+  tripId: string,
+  input: unknown,
+): Promise<Stop[]> {
+  const parsed = parseInput(reorderStopsSchema, input);
+  await assertCanAccessTrip(ctx, tripId);
+  return runChangeSet(ctx, async (tx) => {
+    const rows = await loadActiveTripStops(tx, tripId);
+    const uniqueIds = new Set(parsed.stopIds);
+    if (uniqueIds.size !== rows.length || parsed.stopIds.length !== rows.length) {
+      throw new ValidationError('stopIds must contain every active stop exactly once');
+    }
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const ordered: Stop[] = [];
+    for (const [index, id] of parsed.stopIds.entries()) {
+      const row = byId.get(id);
+      if (row === undefined) {
+        throw new ValidationError('stopIds must contain every active stop exactly once');
+      }
+      if (row.position !== index) {
+        ordered.push(await updateRow(tx, stop, row.id, { position: index }));
+      } else {
+        ordered.push(row);
+      }
+    }
+    if (parsed.syncLegs === true) {
+      await syncConsecutiveLegs(tx, tripId, ordered);
+    }
+    return ordered;
   });
 }

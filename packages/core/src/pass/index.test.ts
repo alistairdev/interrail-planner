@@ -3,11 +3,15 @@ import type { Instant, LocalDate, TimeZoneId } from '../time/index.js';
 import { describe, expect, it } from 'vitest';
 import {
   calculatePassUsage,
+  findPassPreset,
+  formatPassSummary,
+  PASS_PRESETS,
   suggestPassStartDate,
   type PassInput,
   type PassLegInput,
   type PassSegmentInput,
   type PassUsage,
+  type PassValidity,
   type PassWarningCode,
 } from './index.js';
 
@@ -45,14 +49,18 @@ function leg(id: string, segments: PassSegmentInput[]): PassLegInput {
 
 interface PassOptions {
   travelDays?: number;
+  validity?: PassValidity;
+  continuous?: boolean;
   startDate?: LocalDate | null;
 }
 
 function passInput({
   travelDays = 7,
+  validity = 'P1M',
+  continuous,
   startDate = asLocalDate('2027-05-01'),
 }: PassOptions = {}): PassInput {
-  return { travelDays, validity: 'P1M', startDate };
+  return { travelDays, validity, continuous, startDate };
 }
 
 function warningSummary(usage: PassUsage): { code: PassWarningCode; entityRefs: string[] }[] {
@@ -526,6 +534,120 @@ describe('calculatePassUsage', () => {
       { code: 'estimate', entityRefs: ['est-a'] },
       { code: 'estimate', entityRefs: ['est-b'] },
     ]);
+  });
+
+  it('supports day-based and multi-month validity windows', () => {
+    const start = asLocalDate('2027-01-31');
+    expect(
+      calculatePassUsage(passInput({ validity: 'P15D', startDate: start }), []).window,
+    ).toEqual({ start, end: asLocalDate('2027-02-14') });
+    expect(
+      calculatePassUsage(passInput({ validity: 'P22D', startDate: start }), []).window,
+    ).toEqual({ start, end: asLocalDate('2027-02-21') });
+    expect(calculatePassUsage(passInput({ validity: 'P2M', startDate: start }), []).window).toEqual(
+      { start, end: asLocalDate('2027-03-30') },
+    );
+    expect(calculatePassUsage(passInput({ validity: 'P3M', startDate: start }), []).window).toEqual(
+      { start, end: asLocalDate('2027-04-30') },
+    );
+  });
+
+  it('continuous passes skip too_many_days and return null daysRemaining', () => {
+    const daySeg = (id: string, day: string) =>
+      seg({
+        id,
+        from: asInstant(`${day}T08:00:00Z`),
+        to: asInstant(`${day}T09:00:00Z`),
+      });
+    const usage = calculatePassUsage(
+      passInput({ travelDays: 1, validity: 'P15D', continuous: true }),
+      [
+        leg('leg-1', [daySeg('d1', '2027-05-01'), daySeg('d2', '2027-05-02')]),
+        leg('leg-outside', [daySeg('out', '2027-06-01')]),
+      ],
+    );
+
+    expect(usage.continuous).toBe(true);
+    expect(usage.daysUsed).toBe(3);
+    expect(usage.daysRemaining).toBeNull();
+    expect(usage.daysOver).toBe(0);
+    expect(warningSummary(usage)).toEqual([{ code: 'outside_window', entityRefs: ['out'] }]);
+  });
+
+  it('counts empty pass-paid legs as one estimated day and ignores ticket-paid legs', () => {
+    const usage = calculatePassUsage(passInput({ travelDays: 4 }), [
+      { id: 'empty-pass', payment: 'pass', segments: [] },
+      { id: 'default-pass', segments: [] },
+      { id: 'empty-ticket', payment: 'ticket', segments: [] },
+      {
+        id: 'ticket-with-pass-seg',
+        payment: 'ticket',
+        segments: [
+          seg({
+            id: 'ignored',
+            from: asInstant('2027-05-02T08:00:00Z'),
+            to: asInstant('2027-05-02T09:00:00Z'),
+          }),
+        ],
+      },
+      leg('mixed', [
+        seg({
+          id: 'timed-mix',
+          from: asInstant('2027-05-03T08:00:00Z'),
+          to: asInstant('2027-05-03T09:00:00Z'),
+        }),
+        seg({ id: 'untimed-mix', from: null }),
+      ]),
+      leg('non-pass-only', [seg({ id: 'np', from: null, usesPass: false })]),
+    ]);
+
+    expect(usage.estimatedDays).toBe(3);
+    expect(usage.daysUsed).toBe(4);
+    expect(usage.daysRemaining).toBe(0);
+    expect(usage.daysOver).toBe(0);
+    expect(usage.legDeductions).toEqual({
+      'empty-pass': { kind: 'estimated', dates: [], days: 1 },
+      'default-pass': { kind: 'estimated', dates: [], days: 1 },
+      'empty-ticket': { kind: 'none', dates: [], days: 0 },
+      'ticket-with-pass-seg': { kind: 'none', dates: [], days: 0 },
+      mixed: { kind: 'dated', dates: [asLocalDate('2027-05-03')], days: 2 },
+      'non-pass-only': { kind: 'none', dates: [], days: 0 },
+    });
+    expect(warningSummary(usage)).toEqual([
+      { code: 'estimate', entityRefs: ['empty-pass'] },
+      { code: 'estimate', entityRefs: ['default-pass'] },
+      { code: 'estimate', entityRefs: ['untimed-mix'] },
+    ]);
+  });
+
+  it('tracks daysOver when flexi usage exceeds daysAllowed', () => {
+    const usage = calculatePassUsage(passInput({ travelDays: 1 }), [
+      { id: 'l1', payment: 'pass', segments: [] },
+      { id: 'l2', payment: 'pass', segments: [] },
+    ]);
+    expect(usage.daysRemaining).toBe(0);
+    expect(usage.daysOver).toBe(1);
+  });
+
+  it('finds matching pass presets and formats summaries', () => {
+    expect(PASS_PRESETS.length).toBe(10);
+    expect(findPassPreset({ travelDays: 7, validity: 'P1M' })?.id).toBe('flexi-7-1m');
+    expect(findPassPreset({ travelDays: 10, validity: 'P2M', continuous: false })?.id).toBe(
+      'flexi-10-2m',
+    );
+    expect(findPassPreset({ travelDays: 15, validity: 'P15D', continuous: true })?.id).toBe(
+      'cont-15d',
+    );
+    expect(findPassPreset({ travelDays: 9, validity: 'P1M' })).toBeUndefined();
+    expect(formatPassSummary({ travelDays: 7, validity: 'P1M' })).toBe(
+      'Global Pass · 7 days in 1 month',
+    );
+    expect(formatPassSummary({ travelDays: 7, validity: 'P1M', class: 2 })).toBe(
+      'Global Pass · 7 days in 1 month · 2nd class',
+    );
+    expect(formatPassSummary({ travelDays: 31, validity: 'P1M', continuous: true, class: 1 })).toBe(
+      'Global Pass · 1 month continuous · 1st class',
+    );
   });
 });
 

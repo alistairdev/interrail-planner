@@ -121,10 +121,12 @@ describe('ApiDataSource', () => {
     await source.disableApiKey(TOKEN_ID);
     await source.createPass(TRIP_ID, pass);
     await source.updatePass(TRIP_ID, { startDate: null, version: 1 });
+    await source.deletePass(TRIP_ID);
     await source.createStop(TRIP_ID, stop);
     await source.updateStop(TRIP_ID, STOP_ID, { nights: 3, version: 1 });
     await source.deleteStop(TRIP_ID, STOP_ID);
     await source.moveStop(TRIP_ID, STOP_ID, 1);
+    await source.reorderStops(TRIP_ID, [STOP_ID], true);
     await source.createLeg(TRIP_ID, leg);
     await source.updateLeg(TRIP_ID, LEG_ID, { status: 'booked', version: 1 });
     await source.updateLeg(TRIP_ID, LEG_ID, { status: 'booked', version: 1 }, true);
@@ -188,7 +190,7 @@ describe('ApiDataSource', () => {
     await source.getFxRates();
     await source.saveManualRate({ currency: 'RSD', rate: 140.72, date: asLocalDate('2027-05-01') });
 
-    expect(fetchMock).toHaveBeenCalledTimes(47);
+    expect(fetchMock).toHaveBeenCalledTimes(49);
     const urls = calledUrls(fetchMock);
     expect(urls.some((url) => url.includes('/export.pdf'))).toBe(false);
     expect(urls.some((url) => url.includes('confirm=true'))).toBe(true);

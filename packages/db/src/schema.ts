@@ -20,7 +20,7 @@ import {
 
 export const PASS_TYPES = ['global'] as const;
 export const PASS_CLASSES = [1, 2] as const;
-export const PASS_VALIDITIES = ['P1M'] as const;
+export const PASS_VALIDITIES = ['P15D', 'P22D', 'P1M', 'P2M', 'P3M'] as const;
 export const PLACE_KINDS = ['stay', 'attraction', 'food', 'practical'] as const;
 export const PLACE_PRIORITIES = ['must', 'maybe'] as const;
 export const PLACE_STATUSES = ['unsorted', 'saved', 'rejected'] as const;
@@ -220,6 +220,7 @@ export const pass = pgTable(
     class: integer('class').notNull(),
     travelDays: integer('travel_days').notNull(),
     validity: text('validity').notNull(),
+    continuous: boolean('continuous').notNull().default(false),
     startDate: localDate('start_date'),
     notes: text('notes'),
   },

@@ -70,6 +70,7 @@ import {
   okResponse,
   placeParams,
   planItemParams,
+  reorderStopsBody,
   reservationParams,
   segmentParams,
   stayParams,
@@ -155,6 +156,7 @@ import {
   listTrips,
   mergePlaces,
   moveStop,
+  reorderStops,
   replaceSegments,
   setCostActual,
   undoLatest,
@@ -636,6 +638,18 @@ const moveStopRoute = createRoute({
     body: { content: { 'application/json': { schema: moveStopBody } }, required: true },
   },
   responses: { 200: okResponse(stopResponse), ...errorResponses },
+});
+
+const reorderStopsRoute = createRoute({
+  method: 'post',
+  path: '/api/v1/trips/{tripId}/stops/reorder',
+  tags: ['stops'],
+  middleware: [requireAuth],
+  request: {
+    params: tripParams,
+    body: { content: { 'application/json': { schema: reorderStopsBody } }, required: true },
+  },
+  responses: { 200: okResponse(z.array(stopResponse)), ...errorResponses },
 });
 
 const listLegsRoute = createRoute({
@@ -1422,6 +1436,16 @@ export function createApiApp(deps: ApiDeps) {
         responseBody(
           stopResponse,
           await moveStop(c.var.serviceContext, stopId, c.req.valid('json').position),
+        ),
+        200,
+      );
+    })
+    .openapi(reorderStopsRoute, async (c) => {
+      const { tripId } = c.req.valid('param');
+      return c.json(
+        responseBody(
+          z.array(stopResponse),
+          await reorderStops(c.var.serviceContext, tripId, c.req.valid('json')),
         ),
         200,
       );

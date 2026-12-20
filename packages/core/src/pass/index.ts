@@ -1,8 +1,17 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { addDays, addMonths, compareDates, localDateOf, type LocalDate } from '../time/index.js';
-import type { PassInput, PassLegInput, PassUsage, PassWarning, TravelDay } from './types.js';
+import type {
+  LegPassDeduction,
+  PassInput,
+  PassLegInput,
+  PassUsage,
+  PassValidity,
+  PassWarning,
+  TravelDay,
+} from './types.js';
 
 export type * from './types.js';
+export * from './presets.js';
 
 interface DatedSegment {
   id: string;
@@ -14,6 +23,7 @@ interface CollectedSegments {
   dated: DatedSegment[];
   estimates: string[][];
   hasPassSegment: boolean;
+  legDeductions: Record<string, LegPassDeduction>;
 }
 
 interface ValidityWindow {
@@ -21,15 +31,48 @@ interface ValidityWindow {
   end: LocalDate;
 }
 
-const VALIDITY_MONTHS: Readonly<Record<PassInput['validity'], number>> = { P1M: 1 };
+const VALIDITY_DAYS: Readonly<Record<'P15D' | 'P22D', number>> = {
+  P15D: 14,
+  P22D: 21,
+};
+
+const VALIDITY_MONTHS: Readonly<Record<'P1M' | 'P2M' | 'P3M', number>> = {
+  P1M: 1,
+  P2M: 2,
+  P3M: 3,
+};
+
+function legDeductionFor(datedDates: LocalDate[], untimedCount: number): LegPassDeduction {
+  const uniqueDates = [...new Set(datedDates)].sort(compareDates);
+  const estimateCount = untimedCount > 0 ? 1 : 0;
+  if (uniqueDates.length > 0) {
+    return { kind: 'dated', dates: uniqueDates, days: uniqueDates.length + estimateCount };
+  }
+  if (estimateCount > 0) {
+    return { kind: 'estimated', dates: [], days: 1 };
+  }
+  return { kind: 'none', dates: [], days: 0 };
+}
 
 function collectSegments(legs: PassLegInput[]): CollectedSegments {
   const dated: DatedSegment[] = [];
   const estimates: string[][] = [];
+  const legDeductions: Record<string, LegPassDeduction> = {};
   let hasPassSegment = false;
 
   for (const leg of legs) {
+    if (leg.payment === 'ticket') {
+      legDeductions[leg.id] = { kind: 'none', dates: [], days: 0 };
+      continue;
+    }
+    if (leg.segments.length === 0) {
+      hasPassSegment = true;
+      estimates.push([leg.id]);
+      legDeductions[leg.id] = { kind: 'estimated', dates: [], days: 1 };
+      continue;
+    }
     const untimed: string[] = [];
+    const legDates: LocalDate[] = [];
     for (const segment of leg.segments) {
       if (!segment.usesPass) {
         continue;
@@ -38,9 +81,11 @@ function collectSegments(legs: PassLegInput[]): CollectedSegments {
       if (segment.departs === null) {
         untimed.push(segment.id);
       } else {
+        const date = localDateOf(segment.departs);
+        legDates.push(date);
         dated.push({
           id: segment.id,
-          date: localDateOf(segment.departs),
+          date,
           instant: segment.departs.at,
         });
       }
@@ -48,9 +93,10 @@ function collectSegments(legs: PassLegInput[]): CollectedSegments {
     if (untimed.length > 0) {
       estimates.push(untimed);
     }
+    legDeductions[leg.id] = legDeductionFor(legDates, untimed.length);
   }
 
-  return { dated, estimates, hasPassSegment };
+  return { dated, estimates, hasPassSegment, legDeductions };
 }
 
 function orderDated(dated: DatedSegment[]): DatedSegment[] {
@@ -79,13 +125,17 @@ function groupTravelDays(ordered: DatedSegment[]): TravelDay[] {
   return travelDays;
 }
 
-function validityWindow(validity: PassInput['validity'], startDate: LocalDate): ValidityWindow {
-  // Assumes a pass is valid until the day before the same date next month, or the last day of
+function validityWindow(validity: PassValidity, startDate: LocalDate): ValidityWindow {
+  if (validity === 'P15D' || validity === 'P22D') {
+    return { start: startDate, end: addDays(startDate, VALIDITY_DAYS[validity]) };
+  }
+  const monthCount = VALIDITY_MONTHS[validity];
+  // Assumes a pass is valid until the day before the same date N months later, or the last day of
   // that month when it has no such date. Not yet checked against current Interrail conditions.
-  const sameDateNextMonth = addMonths(startDate, VALIDITY_MONTHS[validity]);
+  const sameDateLater = addMonths(startDate, monthCount);
   const clamped =
-    Temporal.PlainDate.from(sameDateNextMonth).day !== Temporal.PlainDate.from(startDate).day;
-  const end = clamped ? sameDateNextMonth : addDays(sameDateNextMonth, -1);
+    Temporal.PlainDate.from(sameDateLater).day !== Temporal.PlainDate.from(startDate).day;
+  const end = clamped ? sameDateLater : addDays(sameDateLater, -1);
   return { start: startDate, end };
 }
 
@@ -118,18 +168,19 @@ function tooManyDaysWarning(
 }
 
 function estimateWarnings(estimates: string[][]): PassWarning[] {
-  return estimates.map((segmentIds) => ({
+  return estimates.map((entityRefs) => ({
     code: 'estimate',
     message: 'Leg has pass segments without times; counted as one estimated day.',
-    entityRefs: segmentIds,
+    entityRefs,
   }));
 }
 
 export function calculatePassUsage(pass: PassInput, legs: PassLegInput[]): PassUsage {
-  const { dated, estimates, hasPassSegment } = collectSegments(legs);
+  const { dated, estimates, hasPassSegment, legDeductions } = collectSegments(legs);
   const travelDays = groupTravelDays(orderDated(dated));
   const estimatedDays = estimates.length;
   const daysUsed = travelDays.length + estimatedDays;
+  const continuous = pass.continuous ?? false;
   const window = pass.startDate === null ? null : validityWindow(pass.validity, pass.startDate);
   const warnings: PassWarning[] = [];
 
@@ -143,9 +194,11 @@ export function calculatePassUsage(pass: PassInput, legs: PassLegInput[]): PassU
   if (window !== null) {
     warnings.push(...outsideWindowWarnings(travelDays, window));
   }
-  const tooMany = tooManyDaysWarning(travelDays, pass.travelDays, daysUsed);
-  if (tooMany !== null) {
-    warnings.push(tooMany);
+  if (!continuous) {
+    const tooMany = tooManyDaysWarning(travelDays, pass.travelDays, daysUsed);
+    if (tooMany !== null) {
+      warnings.push(tooMany);
+    }
   }
   warnings.push(...estimateWarnings(estimates));
 
@@ -154,6 +207,10 @@ export function calculatePassUsage(pass: PassInput, legs: PassLegInput[]): PassU
     estimatedDays,
     daysUsed,
     daysAllowed: pass.travelDays,
+    continuous,
+    daysRemaining: continuous ? null : Math.max(0, pass.travelDays - daysUsed),
+    daysOver: continuous ? 0 : Math.max(0, daysUsed - pass.travelDays),
+    legDeductions,
     window,
     warnings,
   };

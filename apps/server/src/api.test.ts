@@ -2584,4 +2584,65 @@ describe('trip travellers', () => {
     expect(full.budget.totals.spent).toBe(70000);
     expect(full.budget.totals.spentPerPerson).toBe(35000);
   });
+
+  it('reorders stops atomically and exposes live pass deductions for expanded pass validities', async () => {
+    const { cookie } = await makeUser(app);
+    const created = await json<IdRow>(
+      await authCall(app, cookie, 'POST', '/api/v1/trips', {
+        name: 'Reorder trip',
+        startDate: asLocalDate('2027-05-01'),
+        budgetTotalMinor: 200000,
+      }),
+    );
+    const tripId = created.id;
+    const passRes = await authCall(app, cookie, 'POST', `/api/v1/trips/${tripId}/pass`, {
+      class: 2,
+      travelDays: 10,
+      validity: 'P2M',
+      continuous: false,
+      startDate: asLocalDate('2027-05-01'),
+    });
+    expect(passRes.status).toBe(201);
+    const passRow = await json<{ validity: string; continuous: boolean; class: number }>(passRes);
+    expect(passRow.validity).toBe('P2M');
+    expect(passRow.continuous).toBe(false);
+    expect(passRow.class).toBe(2);
+
+    const s1 = await addStop(app, cookie, tripId, 0, 2);
+    const s2 = await addStop(app, cookie, tripId, 1, 2);
+    const s3 = await addStop(app, cookie, tripId, 2, 2);
+    const reorderBad = await authCall(
+      app,
+      cookie,
+      'POST',
+      `/api/v1/trips/${tripId}/stops/reorder`,
+      { stopIds: [s1.id, s3.id], syncLegs: true },
+    );
+    expect(reorderBad.status).toBe(400);
+
+    const okReorder = await authCall(app, cookie, 'POST', `/api/v1/trips/${tripId}/stops/reorder`, {
+      stopIds: [s1.id, s3.id, s2.id],
+      syncLegs: true,
+    });
+    expect(okReorder.status).toBe(200);
+
+    const full = await json<{
+      pass: { validity: string; continuous: boolean };
+      passUsage: {
+        daysUsed: number;
+        estimatedDays: number;
+        daysRemaining: number | null;
+        daysOver: number;
+        continuous: boolean;
+        legDeductions: Record<string, { kind: string; days: number }>;
+      };
+    }>(await authCall(app, cookie, 'GET', `/api/v1/trips/${tripId}/full`));
+    expect(full.pass.validity).toBe('P2M');
+    expect(full.passUsage.daysUsed).toBe(2);
+    expect(full.passUsage.estimatedDays).toBe(2);
+    expect(full.passUsage.daysRemaining).toBe(8);
+    expect(full.passUsage.daysOver).toBe(0);
+    expect(full.passUsage.continuous).toBe(false);
+    expect(Object.keys(full.passUsage.legDeductions)).toHaveLength(2);
+  });
 });

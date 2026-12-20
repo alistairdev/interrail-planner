@@ -1,8 +1,10 @@
 import {
   draftRoute,
   NETWORK_CITIES,
+  optimiseStopOrder,
   type DraftRoute,
   type DraftStop,
+  type NetworkCity,
   type NetworkMode,
   type TripPace,
 } from '@interrail/core';
@@ -12,8 +14,16 @@ import { useNavigate } from 'react-router';
 import { useDataSource } from '../data/context';
 import { useCreateTrip } from '../data/hooks';
 import { ModalDialog } from '../layout/ModalDialog';
+import { parseTravellers, TravellersInput } from '../layout/TravellersInput';
 import { poundsToPence } from '../layout/money';
 import { directLinkBetweenIds, formatDuration, networkCitySubtitle } from '../map/networkFeatures';
+import {
+  defaultPassConfigValues,
+  PassConfigFields,
+  saveConfiguredPass,
+  validatePassPrice,
+  type PassConfigValues,
+} from '../plan/PassConfigForm';
 
 interface TripCreatorDialogProps {
   onClose: () => void;
@@ -33,15 +43,22 @@ const PACE_OPTIONS: readonly { value: TripPace; label: string }[] = [
   { value: 'fast', label: 'Fast' },
 ];
 
-function suggestTripName(countries: readonly string[]): string {
-  const labels = countries.slice(0, 3).map((code) => networkCitySubtitle(code));
+function suggestTripName(
+  countries: readonly string[],
+  pickedCities: readonly NetworkCity[],
+): string {
+  const labels =
+    countries.length > 0
+      ? countries.slice(0, 3).map((code) => networkCitySubtitle(code))
+      : pickedCities.slice(0, 3).map((city) => city.name);
+  const totalCount = countries.length > 0 ? countries.length : pickedCities.length;
   if (labels.length === 0) {
     return 'Interrail trip';
   }
   if (labels.length === 1) {
     return labels[0] ?? 'Interrail trip';
   }
-  return countries.length > 3 ? `${labels.join(', ')} + more` : labels.join(' & ');
+  return totalCount > 3 ? `${labels.join(', ')} + more` : labels.join(' & ');
 }
 
 function legLookupKey(fromCityId: string, toCityId: string): string {
@@ -80,19 +97,51 @@ export function TripCreatorDialog({
   const createTrip = useCreateTrip();
   const navigate = useNavigate();
   const titleId = useId();
+  const nameId = useId();
+  const startDateId = useId();
+  const budgetId = useId();
+  const citySearchId = useId();
   const isExisting = existingTripId !== undefined;
 
+  const [name, setName] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [budget, setBudget] = useState('');
+  const [travellers, setTravellers] = useState('1');
+
+  const [hasPass, setHasPass] = useState(false);
+  const [passValues, setPassValues] = useState<PassConfigValues>(() => defaultPassConfigValues());
+
+  const [cityQuery, setCityQuery] = useState('');
+  const [pickedCityIds, setPickedCityIds] = useState<string[]>([]);
   const [countries, setCountries] = useState<string[]>([]);
   const [startCityId, setStartCityId] = useState('');
   const [days, setDays] = useState('14');
   const [pace, setPace] = useState<TripPace>('balanced');
-  const [name, setName] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [budget, setBudget] = useState('1500');
-  const [travellers, setTravellers] = useState('1');
   const [editedStops, setEditedStops] = useState<DraftStop[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const pickedCities = useMemo(
+    () =>
+      pickedCityIds.flatMap((id) => {
+        const match = NETWORK_CITIES.find((city) => city.id === id);
+        return match === undefined ? [] : [match];
+      }),
+    [pickedCityIds],
+  );
+
+  const cityMatches = useMemo(() => {
+    const trimmed = cityQuery.trim().toLowerCase();
+    if (trimmed === '') {
+      return [];
+    }
+    return NETWORK_CITIES.filter(
+      (city) =>
+        !pickedCityIds.includes(city.id) &&
+        (city.name.toLowerCase().includes(trimmed) ||
+          networkCitySubtitle(city.country).toLowerCase().includes(trimmed)),
+    ).slice(0, 6);
+  }, [cityQuery, pickedCityIds]);
 
   const parsedDays = Number(days);
   const validDays = Number.isInteger(parsedDays) && parsedDays >= 1 ? Math.min(parsedDays, 60) : 0;
@@ -101,16 +150,29 @@ export function TripCreatorDialog({
     () =>
       draftRoute({
         countries,
+        mustIncludeCityIds: pickedCityIds,
         startCityId: startCityId === '' ? null : startCityId,
         days: validDays,
         pace,
       }),
-    [countries, startCityId, validDays, pace],
+    [countries, pickedCityIds, startCityId, validDays, pace],
   );
 
   const stops = editedStops ?? [...generated.stops];
   const draftLegs = useMemo(() => buildDraftLegsByPair(generated), [generated]);
   const totalNights = stops.reduce((sum, stop) => sum + stop.nights, 0);
+  const legCount = Math.max(0, stops.length - 1);
+
+  function addCity(cityId: string) {
+    setEditedStops(null);
+    setCityQuery('');
+    setPickedCityIds((prev) => (prev.includes(cityId) ? prev : [...prev, cityId]));
+  }
+
+  function removeCity(cityId: string) {
+    setEditedStops(null);
+    setPickedCityIds((prev) => prev.filter((id) => id !== cityId));
+  }
 
   function toggleCountry(code: string) {
     setEditedStops(null);
@@ -132,27 +194,64 @@ export function TripCreatorDialog({
     setEditedStops(stops.map((stop, idx) => (idx === index ? { ...stop, nights } : stop)));
   }
 
+  function handleAutoOrder() {
+    const orderable = stops.map((draftStop) => ({
+      id: draftStop.city.id,
+      city: draftStop.city.name,
+      country: draftStop.city.country,
+      lat: draftStop.city.lat,
+      lon: draftStop.city.lon,
+      networkCityId: draftStop.city.id,
+      draftStop,
+    }));
+    const result = optimiseStopOrder(orderable, {
+      fixedStartId: startCityId === '' ? null : startCityId,
+    });
+    setEditedStops(result.ordered.map((item) => item.draftStop));
+  }
+
   async function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
-    if (stops.length === 0) {
-      setFormError('Pick at least one country or start city to draft a route');
+
+    if (isExisting && stops.length === 0) {
+      setFormError('Pick at least one city or country to draft a route');
       return;
     }
 
     let budgetTotalMinor = 0;
     let travellersCount = 1;
+    let tripName = name.trim();
+    let passPriceMinor: number | null = null;
+
     if (!isExisting) {
-      const parsedBudget = poundsToPence(budget);
+      if (tripName === '' && stops.length === 0) {
+        setFormError('Name is required');
+        return;
+      }
+      if (tripName === '') {
+        tripName = suggestTripName(countries, pickedCities);
+      }
+      const parsedBudget =
+        budget.trim() === '' && stops.length > 0 ? 150_000 : poundsToPence(budget);
       if (parsedBudget === null) {
         setFormError('Enter the budget in pounds, for example 1500');
         return;
       }
       budgetTotalMinor = parsedBudget;
-      travellersCount = Number(travellers);
-      if (!Number.isInteger(travellersCount) || travellersCount < 1) {
+      const parsedTravellers = parseTravellers(travellers);
+      if (parsedTravellers === null) {
         setFormError('Travellers must be at least 1');
         return;
+      }
+      travellersCount = parsedTravellers;
+      if (hasPass) {
+        const priceCheck = validatePassPrice(passValues.pricePounds);
+        if (priceCheck.error !== null) {
+          setFormError(priceCheck.error);
+          return;
+        }
+        passPriceMinor = priceCheck.minor;
       }
     }
 
@@ -162,12 +261,26 @@ export function TripCreatorDialog({
         existingTripId ??
         (
           await createTrip.mutateAsync({
-            name: name.trim() === '' ? suggestTripName(countries) : name.trim(),
+            name: tripName,
             startDate: startDate === '' ? null : startDate,
             budgetTotalMinor,
             travellers: travellersCount,
           })
         ).id;
+
+      if (!isExisting && hasPass) {
+        await saveConfiguredPass(
+          dataSource,
+          tripId,
+          null,
+          {
+            ...passValues,
+            startDate: passValues.startDate !== '' ? passValues.startDate : startDate,
+          },
+          passPriceMinor,
+          false,
+        );
+      }
 
       const createdStopIds: string[] = [];
       for (const [index, draftStop] of stops.entries()) {
@@ -200,6 +313,7 @@ export function TripCreatorDialog({
           fromStopId,
           toStopId,
           mode: info?.mode ?? 'train',
+          payment: 'pass',
         });
       }
 
@@ -209,7 +323,7 @@ export function TripCreatorDialog({
         void navigate(`/trips/${tripId}`);
       }
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Could not create drafted route');
+      setFormError(error instanceof Error ? error.message : 'Could not create trip');
     } finally {
       setSubmitting(false);
     }
@@ -218,152 +332,234 @@ export function TripCreatorDialog({
   return (
     <ModalDialog
       titleId={titleId}
-      title={isExisting ? 'Draft route' : 'Trip creator'}
+      title={isExisting ? 'Draft route' : 'New trip'}
       onClose={onClose}
       wide
     >
       <form
         className="creator-form"
-        aria-label={isExisting ? 'Draft route' : 'Trip creator'}
+        aria-label={isExisting ? 'Draft route' : 'New trip'}
         onSubmit={(event) => {
           void handleSubmit(event);
         }}
       >
         {!isExisting && (
+          <>
+            <div className="creator-fields">
+              <label htmlFor={nameId}>
+                Name
+                <input
+                  id={nameId}
+                  name="trip-name"
+                  placeholder={suggestTripName(countries, pickedCities)}
+                  value={name}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                  }}
+                />
+              </label>
+              <label htmlFor={startDateId}>
+                Start date
+                <input
+                  id={startDateId}
+                  name="trip-start-date"
+                  type="date"
+                  value={startDate}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setStartDate(next);
+                    if (passValues.startDate === '') {
+                      setPassValues((prev) => ({ ...prev, startDate: next }));
+                    }
+                  }}
+                />
+              </label>
+              <label htmlFor={budgetId}>
+                Budget (£)
+                <input
+                  id={budgetId}
+                  name="trip-budget"
+                  inputMode="decimal"
+                  placeholder="1500"
+                  value={budget}
+                  onChange={(event) => {
+                    setBudget(event.target.value);
+                  }}
+                />
+              </label>
+              <TravellersInput label="Travellers" value={travellers} onChange={setTravellers} />
+            </div>
+
+            <section className="creator-pass-section">
+              <label className="creator-pass-toggle">
+                <input
+                  type="checkbox"
+                  checked={hasPass}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    setHasPass(checked);
+                    if (checked && passValues.startDate === '' && startDate !== '') {
+                      setPassValues((prev) => ({ ...prev, startDate }));
+                    }
+                  }}
+                />
+                <span>I already have an Interrail Global Pass</span>
+              </label>
+              {hasPass && <PassConfigFields values={passValues} onChange={setPassValues} />}
+            </section>
+          </>
+        )}
+
+        <div className="creator-route-builder">
+          <div className="city-picker">
+            <label htmlFor={citySearchId}>
+              Add specific cities (optional — auto-ordered)
+              <input
+                id={citySearchId}
+                type="search"
+                placeholder="Search e.g. Amsterdam, Prague, Rome..."
+                value={cityQuery}
+                onChange={(event) => {
+                  setCityQuery(event.target.value);
+                }}
+              />
+            </label>
+            {cityMatches.length > 0 && (
+              <ul className="city-picker__results" aria-label="Matching cities">
+                {cityMatches.map((city) => (
+                  <li key={city.id}>
+                    <button
+                      type="button"
+                      className="city-picker__option"
+                      onClick={() => {
+                        addCity(city.id);
+                      }}
+                    >
+                      <span>{city.name}</span>
+                      <span className="note">{networkCitySubtitle(city.country)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {pickedCities.length > 0 && (
+              <ul className="city-picker__chips" aria-label="Selected cities">
+                {pickedCities.map((city) => (
+                  <li key={city.id} className="picked-city-chip">
+                    <span>{city.name}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove picked city ${city.name}`}
+                      onClick={() => {
+                        removeCity(city.id);
+                      }}
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <fieldset className="country-picker">
+            <legend>Or pick countries ({String(countries.length)} selected)</legend>
+            <div className="country-grid">
+              {COUNTRY_OPTIONS.map((option) => (
+                <label key={option.code} className="country-chip">
+                  <input
+                    type="checkbox"
+                    checked={countries.includes(option.code)}
+                    onChange={() => {
+                      toggleCountry(option.code);
+                    }}
+                  />
+                  {option.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
           <div className="creator-fields">
             <label>
-              Trip name
-              <input
-                placeholder={suggestTripName(countries)}
-                value={name}
+              Start city (optional)
+              <select
+                value={startCityId}
                 onChange={(event) => {
-                  setName(event.target.value);
+                  setEditedStops(null);
+                  setStartCityId(event.target.value);
                 }}
-              />
+              >
+                <option value="">Auto — best entry point</option>
+                {START_CITY_OPTIONS.map((city) => (
+                  <option key={city.id} value={city.id}>
+                    {city.name} ({networkCitySubtitle(city.country)})
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
-              Start date
-              <input
-                type="date"
-                value={startDate}
-                onChange={(event) => {
-                  setStartDate(event.target.value);
-                }}
-              />
-            </label>
-            <label>
-              Budget (£)
-              <input
-                inputMode="decimal"
-                value={budget}
-                onChange={(event) => {
-                  setBudget(event.target.value);
-                }}
-              />
-            </label>
-            <label>
-              Travellers
+              Days
               <input
                 type="number"
                 min={1}
+                max={60}
                 step={1}
-                value={travellers}
+                value={days}
                 onChange={(event) => {
-                  setTravellers(event.target.value);
+                  setEditedStops(null);
+                  setDays(event.target.value);
                 }}
               />
             </label>
+            <label>
+              Pace
+              <select
+                value={pace}
+                onChange={(event) => {
+                  const found = PACE_OPTIONS.find((item) => item.value === event.target.value);
+                  if (found !== undefined) {
+                    setEditedStops(null);
+                    setPace(found.value);
+                  }
+                }}
+              >
+                {PACE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
-        )}
-
-        <fieldset className="country-picker">
-          <legend>Countries ({String(countries.length)} selected)</legend>
-          <div className="country-grid">
-            {COUNTRY_OPTIONS.map((option) => (
-              <label key={option.code} className="country-chip">
-                <input
-                  type="checkbox"
-                  checked={countries.includes(option.code)}
-                  onChange={() => {
-                    toggleCountry(option.code);
-                  }}
-                />
-                {option.label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        <div className="creator-fields">
-          <label>
-            Start city (optional)
-            <select
-              value={startCityId}
-              onChange={(event) => {
-                setEditedStops(null);
-                setStartCityId(event.target.value);
-              }}
-            >
-              <option value="">Auto — best entry point</option>
-              {START_CITY_OPTIONS.map((city) => (
-                <option key={city.id} value={city.id}>
-                  {city.name} ({networkCitySubtitle(city.country)})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Days
-            <input
-              type="number"
-              min={1}
-              max={60}
-              step={1}
-              value={days}
-              onChange={(event) => {
-                setEditedStops(null);
-                setDays(event.target.value);
-              }}
-            />
-          </label>
-          <label>
-            Pace
-            <select
-              value={pace}
-              onChange={(event) => {
-                const found = PACE_OPTIONS.find((item) => item.value === event.target.value);
-                if (found !== undefined) {
-                  setEditedStops(null);
-                  setPace(found.value);
-                }
-              }}
-            >
-              {PACE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
 
         <section className="draft-preview" aria-label="Draft route preview">
           <div className="draft-preview__header">
-            <h3>Draft route</h3>
+            <h3>Route preview</h3>
             {editedStops !== null && (
-              <button
-                type="button"
-                className="button-quiet"
-                onClick={() => {
-                  setEditedStops(null);
-                }}
-              >
-                Reset draft
-              </button>
+              <div className="draft-preview__actions">
+                <button type="button" className="button-quiet" onClick={handleAutoOrder}>
+                  Auto-order
+                </button>
+                <button
+                  type="button"
+                  className="button-quiet"
+                  onClick={() => {
+                    setEditedStops(null);
+                  }}
+                >
+                  Reset draft
+                </button>
+              </div>
             )}
           </div>
           {stops.length === 0 ? (
-            <p className="note">Pick one or more countries to draft a route.</p>
+            <p className="note">
+              {isExisting
+                ? 'Add cities or pick one or more countries to draft a route.'
+                : 'Leave empty to start a blank trip, or add cities / countries to auto-order a route.'}
+            </p>
           ) : (
             <>
               <p className="note">
@@ -376,6 +572,23 @@ export function TripCreatorDialog({
                   ? ` · Entry point: ${stops[0].city.name} (shortest route)`
                   : ''}
               </p>
+              {!isExisting && hasPass && (
+                <p
+                  className={
+                    !passValues.continuous && legCount > passValues.travelDays
+                      ? 'pass-preview-line is-over'
+                      : 'pass-preview-line'
+                  }
+                >
+                  {passValues.continuous
+                    ? `Continuous pass · ${String(legCount)} ${legCount === 1 ? 'leg' : 'legs'} covered`
+                    : `${String(legCount)} of ${String(passValues.travelDays)} pass days estimated · ${
+                        legCount > passValues.travelDays
+                          ? `${String(legCount - passValues.travelDays)} over`
+                          : `${String(passValues.travelDays - legCount)} left`
+                      }`}
+                </p>
+              )}
               <ol className="draft-list">
                 {stops.map((draftStop, index) => {
                   const nextStop = stops[index + 1];
@@ -461,7 +674,7 @@ export function TripCreatorDialog({
         )}
         <div className="form-actions">
           <button type="submit" className="button-primary" disabled={submitting}>
-            {isExisting ? 'Add drafted stops' : 'Create drafted trip'}
+            {isExisting ? 'Add drafted stops' : 'Create trip'}
           </button>
           <button type="button" className="button-quiet" onClick={onClose}>
             Cancel

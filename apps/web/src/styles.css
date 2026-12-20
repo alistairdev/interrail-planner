@@ -631,10 +631,6 @@ thead th {
   background: var(--rust);
 }
 
-.map-marker-stop {
-  position: relative;
-}
-
 .map-marker-stop--selected,
 .map-marker-stop--selected:hover:not(:disabled) {
   background: var(--rust);
@@ -2225,4 +2221,259 @@ details > summary {
 .api-key-form > button,
 .stack-form > button {
   align-self: flex-start;
+}
+
+/* ---- Unified Creator, Auto-Ordering & Pass Deductions ---------------------- */
+
+.trip-strip__cell--button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.trip-strip__cell--button:hover {
+  background: rgb(23 21 15 / 0.04);
+}
+
+.trip-strip__boxes span.estimated {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--ink-2),
+    var(--ink-2) 2px,
+    transparent 2px,
+    transparent 4px
+  );
+  border-color: var(--ink-2);
+}
+
+.trip-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+}
+
+.route-chip--optimise {
+  background: var(--green-soft, rgb(31 111 74 / 0.1));
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.optimise-card {
+  margin: 0 1.1rem 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--green);
+  border-radius: var(--radius-sm);
+  background: var(--paper-2);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.optimise-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+}
+
+.optimise-card__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.optimise-card__route {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+.optimise-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.optimise-card__actions button {
+  min-height: 32px;
+  padding: 0.2rem 0.7rem;
+  font-size: 0.82rem;
+}
+
+.pass-deduction-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pass-deduction-pill.is-dated {
+  background: rgb(31 111 74 / 0.12);
+  color: var(--green);
+}
+
+.pass-deduction-pill.is-estimated {
+  background: var(--paper-2);
+  border: 1px solid var(--rule-strong);
+  color: var(--ink-2);
+}
+
+.pass-deduction-pill.is-shared {
+  background: var(--paper-2);
+  color: var(--ink-2);
+}
+
+.creator-pass-section {
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--paper-2);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.creator-pass-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.creator-route-builder {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.city-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.city-picker__results {
+  list-style: none;
+  margin: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.city-picker__option {
+  width: 100%;
+  min-height: 34px;
+  padding: 0.25rem 0.55rem;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.86rem;
+  text-align: left;
+}
+
+.city-picker__option:hover:not(:disabled) {
+  background: var(--paper-2);
+}
+
+.city-picker__chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.picked-city-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.35rem 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.picked-city-chip button {
+  min-height: 20px;
+  width: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--paper);
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.draft-preview__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.pass-config-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.pass-config-drawer {
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--paper-2);
+}
+
+.pass-summary-bar {
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  font-size: 0.88rem;
+}
+
+.pass-preview-line {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--green);
+}
+
+.pass-preview-line.is-over,
+.warn-text {
+  color: var(--danger);
+}
+
+.pass-suggest-btn {
+  align-self: flex-start;
+  min-height: 28px;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.8rem;
 }

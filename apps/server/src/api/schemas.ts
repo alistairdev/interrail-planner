@@ -47,6 +47,7 @@ import {
   createStopSchema,
   createTripSchema,
   manualRateSchema,
+  reorderStopsSchema,
   timeZoneSchema,
   updateCostSchema,
   updateLegSchema,
@@ -86,6 +87,7 @@ export const updatePassBody = updatePassSchema.extend({ version: versionField })
 export const createStopBody = createStopSchema.omit({ tripId: true });
 export const updateStopBody = updateStopSchema.extend({ version: versionField });
 export const moveStopBody = z.object({ position: z.number().int().min(0) });
+export const reorderStopsBody = reorderStopsSchema;
 export const createLegBody = createLegSchema.omit({ tripId: true });
 export const updateLegBody = updateLegSchema.extend({ version: versionField });
 export const createSegmentBody = segmentInputObject.omit({ legId: true });
@@ -159,6 +161,7 @@ const passSchema = z.object({
     .refine((value) => PASS_CLASSES.some((allowed) => allowed === value), 'Invalid pass class'),
   travelDays: safeIntSchema,
   validity: z.enum(PASS_VALIDITIES),
+  continuous: z.boolean(),
   startDate: localDateSchema.nullable(),
   notes: z.string().nullable(),
 });
@@ -419,11 +422,21 @@ const passWarningSchema = z.object({
   entityRefs: z.array(z.string()),
 });
 
+const legPassDeductionSchema = z.object({
+  kind: z.enum(['dated', 'estimated', 'none']),
+  dates: z.array(localDateSchema),
+  days: safeIntSchema,
+});
+
 const passUsageSchema = z.object({
   travelDays: z.array(travelDaySchema),
   estimatedDays: safeIntSchema,
   daysUsed: safeIntSchema,
   daysAllowed: safeIntSchema,
+  continuous: z.boolean(),
+  daysRemaining: safeIntSchema.nullable(),
+  daysOver: safeIntSchema,
+  legDeductions: z.record(z.string(), legPassDeductionSchema),
   window: z.object({ start: localDateSchema, end: localDateSchema }).nullable(),
   warnings: z.array(passWarningSchema),
 });

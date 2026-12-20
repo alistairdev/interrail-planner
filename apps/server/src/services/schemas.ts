@@ -149,6 +149,7 @@ const passFields = {
   class: passClassField.optional(),
   travelDays: safeInt.min(1).optional(),
   validity: z.enum(PASS_VALIDITIES).optional(),
+  continuous: z.boolean().optional(),
   startDate: nullableLocalDate,
   notes: nullableText,
 };
@@ -173,6 +174,10 @@ const stopFields = {
 
 export const createStopSchema = z.object({ id: optionalId, ...stopFields });
 export const updateStopSchema = z.object(stopFields).omit({ tripId: true }).partial();
+export const reorderStopsSchema = z.object({
+  stopIds: z.array(z.string().regex(UUIDV7_PATTERN, 'Invalid id')).min(1),
+  syncLegs: z.boolean().optional(),
+});
 
 const legFields = {
   tripId: z.string().regex(UUIDV7_PATTERN, 'Invalid id'),

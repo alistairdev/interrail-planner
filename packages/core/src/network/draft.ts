@@ -1,4 +1,14 @@
 import { NETWORK_CITIES, NETWORK_CONNECTIONS } from './data.js';
+import {
+  buildAdjacency,
+  buildPathLegs,
+  DISCONNECTED_PENALTY,
+  orderFromStart,
+  pairMinutes,
+  pickBestOrder,
+  shortestPathsFrom,
+  type PathInfo,
+} from './graph.js';
 import type {
   DraftLeg,
   DraftRoute,
@@ -6,86 +16,14 @@ import type {
   DraftStop,
   NetworkCity,
   NetworkConnection,
-  NetworkMode,
   TripPace,
 } from './types.js';
-
-interface Edge {
-  readonly to: string;
-  readonly minutes: number;
-  readonly mode: NetworkMode;
-}
-
-interface PathInfo {
-  readonly minutes: number;
-  readonly mode: NetworkMode;
-}
-
-interface QueueEntry {
-  readonly id: string;
-  readonly minutes: number;
-  readonly mode: NetworkMode;
-}
 
 const PACE_NIGHTS_PER_STOP: Readonly<Record<TripPace, number>> = {
   relaxed: 3.5,
   balanced: 2.5,
   fast: 1.7,
 };
-
-const MODE_PRIORITY: Readonly<Record<NetworkMode, number>> = {
-  train: 0,
-  bus: 1,
-  ferry: 2,
-};
-
-const DISCONNECTED_PENALTY = 100_000;
-
-function strongerMode(a: NetworkMode, b: NetworkMode): NetworkMode {
-  return MODE_PRIORITY[b] > MODE_PRIORITY[a] ? b : a;
-}
-
-function buildAdjacency(connections: readonly NetworkConnection[]): Map<string, Edge[]> {
-  const graph = new Map<string, Edge[]>();
-  const add = (from: string, to: string, minutes: number, mode: NetworkMode) => {
-    const list = graph.get(from) ?? [];
-    list.push({ to, minutes, mode });
-    graph.set(from, list);
-  };
-  for (const conn of connections) {
-    add(conn.from, conn.to, conn.minutes, conn.mode);
-    add(conn.to, conn.from, conn.minutes, conn.mode);
-  }
-  return graph;
-}
-
-function shortestPathsFrom(
-  sourceId: string,
-  graph: ReadonlyMap<string, readonly Edge[]>,
-): Map<string, PathInfo> {
-  const best = new Map<string, PathInfo>([[sourceId, { minutes: 0, mode: 'train' }]]);
-  const visited = new Set<string>();
-  const queue: QueueEntry[] = [{ id: sourceId, minutes: 0, mode: 'train' }];
-
-  let current = queue.shift();
-  while (current !== undefined) {
-    if (!visited.has(current.id)) {
-      visited.add(current.id);
-      for (const edge of graph.get(current.id) ?? []) {
-        const nextMinutes = current.minutes + edge.minutes;
-        const nextMode = strongerMode(current.mode, edge.mode);
-        const existing = best.get(edge.to);
-        if (existing === undefined || nextMinutes < existing.minutes) {
-          best.set(edge.to, { minutes: nextMinutes, mode: nextMode });
-          queue.push({ id: edge.to, minutes: nextMinutes, mode: nextMode });
-        }
-      }
-    }
-    queue.sort((a, b) => a.minutes - b.minutes);
-    current = queue.shift();
-  }
-  return best;
-}
 
 function compareCityPriority(
   a: NetworkCity,
@@ -103,95 +41,10 @@ function compareCityPriority(
   return a.id.localeCompare(b.id);
 }
 
-function pairMinutes(
-  paths: ReadonlyMap<string, ReadonlyMap<string, PathInfo>>,
-  fromId: string,
-  toId: string,
-): number {
-  return paths.get(fromId)?.get(toId)?.minutes ?? DISCONNECTED_PENALTY;
-}
-
-function forEachConsecutivePair(
-  order: readonly NetworkCity[],
-  visit: (from: NetworkCity, to: NetworkCity) => void,
-): void {
-  let previous: NetworkCity | undefined;
-  for (const city of order) {
-    if (previous !== undefined) {
-      visit(previous, city);
-    }
-    previous = city;
-  }
-}
-
-function tourMinutes(
-  order: readonly NetworkCity[],
-  paths: ReadonlyMap<string, ReadonlyMap<string, PathInfo>>,
-): number {
-  let total = 0;
-  forEachConsecutivePair(order, (from, to) => {
-    total += pairMinutes(paths, from.id, to.id);
-  });
-  return total;
-}
-
-function improveWithTwoOpt(
-  initial: readonly NetworkCity[],
-  paths: ReadonlyMap<string, ReadonlyMap<string, PathInfo>>,
-): NetworkCity[] {
-  const order = [...initial];
-  let bestCost = tourMinutes(order, paths);
-  let improved = true;
-  while (improved) {
-    improved = false;
-    for (let i = 1; i < order.length - 1; i += 1) {
-      for (let j = i + 1; j < order.length; j += 1) {
-        const candidate = [
-          ...order.slice(0, i),
-          ...order.slice(i, j + 1).reverse(),
-          ...order.slice(j + 1),
-        ];
-        const candidateCost = tourMinutes(candidate, paths);
-        if (candidateCost < bestCost) {
-          order.splice(0, order.length, ...candidate);
-          bestCost = candidateCost;
-          improved = true;
-        }
-      }
-    }
-  }
-  return order;
-}
-
-function orderFromStart(
-  start: NetworkCity,
-  selected: readonly NetworkCity[],
-  paths: ReadonlyMap<string, ReadonlyMap<string, PathInfo>>,
-): NetworkCity[] {
-  const remaining = selected.filter((city) => city.id !== start.id);
-  const order: NetworkCity[] = [start];
-  let current = start;
-  while (remaining.length > 0) {
-    let bestIndex = 0;
-    let bestDist = Infinity;
-    for (const [index, candidate] of remaining.entries()) {
-      const dist = pairMinutes(paths, current.id, candidate.id);
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestIndex = index;
-      }
-    }
-    for (const next of remaining.splice(bestIndex, 1)) {
-      order.push(next);
-      current = next;
-    }
-  }
-  return improveWithTwoOpt(order, paths);
-}
-
 function selectCities(
   candidates: readonly NetworkCity[],
   explicitStart: NetworkCity | undefined,
+  mustInclude: readonly NetworkCity[],
   desiredStops: number,
   degrees: ReadonlyMap<string, number>,
   paths: ReadonlyMap<string, ReadonlyMap<string, PathInfo>>,
@@ -199,7 +52,7 @@ function selectCities(
   const chosen: NetworkCity[] = [];
   const chosenIds = new Set<string>();
   const add = (city: NetworkCity) => {
-    if (chosen.length < desiredStops) {
+    if (!chosenIds.has(city.id) && chosen.length < desiredStops) {
       chosen.push(city);
       chosenIds.add(city.id);
     }
@@ -207,6 +60,9 @@ function selectCities(
 
   if (explicitStart !== undefined) {
     add(explicitStart);
+  }
+  for (const city of mustInclude) {
+    add(city);
   }
 
   const byPriority = [...candidates].sort((a, b) => compareCityPriority(a, b, degrees));
@@ -273,17 +129,12 @@ function buildLegs(
   ordered: readonly NetworkCity[],
   paths: ReadonlyMap<string, ReadonlyMap<string, PathInfo>>,
 ): DraftLeg[] {
-  const legs: DraftLeg[] = [];
-  forEachConsecutivePair(ordered, (from, to) => {
-    const info = paths.get(from.id)?.get(to.id);
-    legs.push({
-      fromCityId: from.id,
-      toCityId: to.id,
-      minutes: info?.minutes ?? 0,
-      mode: info?.mode ?? 'train',
-    });
-  });
-  return legs;
+  return buildPathLegs(ordered, paths).map(({ fromId, toId, minutes, mode }) => ({
+    fromCityId: fromId,
+    toCityId: toId,
+    minutes,
+    mode,
+  }));
 }
 
 const EMPTY_DRAFT: DraftRoute = {
@@ -311,9 +162,17 @@ export function draftRoute(
       ? undefined
       : byId.get(input.startCityId);
 
+  const mustInclude: NetworkCity[] = [];
   const candidateMap = new Map<string, NetworkCity>();
   if (explicitStart !== undefined) {
     candidateMap.set(explicitStart.id, explicitStart);
+  }
+  for (const id of input.mustIncludeCityIds ?? []) {
+    const city = byId.get(id);
+    if (city !== undefined && !candidateMap.has(city.id)) {
+      candidateMap.set(city.id, city);
+      mustInclude.push(city);
+    }
   }
   for (const city of cities) {
     if (countrySet.has(city.country)) {
@@ -335,13 +194,21 @@ export function draftRoute(
     paths.set(city.id, shortestPathsFrom(city.id, graph));
   }
 
+  const forcedCount = (explicitStart === undefined ? 0 : 1) + mustInclude.length;
   const distinctCountries = new Set(candidates.map((city) => city.country)).size;
   const target = Math.round(totalDays / PACE_NIGHTS_PER_STOP[input.pace]);
-  const minStops = Math.min(candidates.length, Math.max(1, distinctCountries));
-  const maxStops = Math.min(candidates.length, totalDays);
+  const minStops = Math.min(candidates.length, Math.max(1, distinctCountries, forcedCount));
+  const maxStops = Math.min(candidates.length, Math.max(totalDays, forcedCount));
   const desiredStops = Math.max(Math.min(minStops, maxStops), Math.min(maxStops, target));
 
-  const selected = selectCities(candidates, explicitStart, desiredStops, degrees, paths);
+  const selected = selectCities(
+    candidates,
+    explicitStart,
+    mustInclude,
+    desiredStops,
+    degrees,
+    paths,
+  );
   let ordered: NetworkCity[];
   let autoPickedStart = false;
   if (explicitStart !== undefined) {
@@ -349,20 +216,12 @@ export function draftRoute(
   } else {
     autoPickedStart = true;
     const sortedStarts = [...selected].sort((a, b) => compareCityPriority(a, b, degrees));
-    ordered = sortedStarts;
-    let bestCost = Infinity;
-    for (const start of sortedStarts) {
-      const candidateOrder = orderFromStart(start, selected, paths);
-      const cost = tourMinutes(candidateOrder, paths);
-      if (cost < bestCost) {
-        bestCost = cost;
-        ordered = candidateOrder;
-      }
-    }
+    ordered = pickBestOrder(sortedStarts, paths).ordered;
   }
 
   const stops = distributeNights(ordered, totalDays);
   const legs = buildLegs(ordered, paths);
   const totalTravelMinutes = legs.reduce((sum, leg) => sum + leg.minutes, 0);
-  return { stops, legs, totalNights: totalDays, totalTravelMinutes, autoPickedStart };
+  const totalNights = stops.reduce((sum, stop) => sum + stop.nights, 0);
+  return { stops, legs, totalNights, totalTravelMinutes, autoPickedStart };
 }

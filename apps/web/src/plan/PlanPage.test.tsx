@@ -261,6 +261,7 @@ function makePlan(): FullPlan {
       class: 1,
       travelDays: 7,
       validity: 'P1M',
+      continuous: false,
       startDate: asLocalDate('2027-05-01'),
       notes: null,
     },
@@ -326,6 +327,10 @@ function makePlan(): FullPlan {
       estimatedDays: 1,
       daysUsed: 3,
       daysAllowed: 7,
+      continuous: false,
+      daysRemaining: 4,
+      daysOver: 0,
+      legDeductions: {},
       window: { start: asLocalDate('2027-05-01'), end: asLocalDate('2027-05-31') },
       warnings: [
         {
@@ -611,16 +616,31 @@ class PlanFakeDataSource implements DataSource {
       id: 'pass-new',
       tripId,
       type: 'global',
-      class: 1,
-      travelDays: 7,
-      validity: 'P1M',
+      class: input.class ?? 1,
+      travelDays: input.travelDays ?? 7,
+      validity: input.validity ?? 'P1M',
+      continuous: input.continuous ?? false,
       startDate:
         input.startDate === null || input.startDate === undefined
           ? null
           : asLocalDate(input.startDate),
-      notes: null,
+      notes: input.notes ?? null,
     };
     return Promise.resolve(created);
+  }
+
+  deletePass(): Promise<Pass> {
+    const pass = this.plan.pass;
+    if (pass === null) {
+      return Promise.reject(new Error('missing pass'));
+    }
+    this.plan.pass = null;
+    this.plan.passUsage = null;
+    return Promise.resolve(pass);
+  }
+
+  reorderStops(): Promise<Stop[]> {
+    return Promise.resolve(this.plan.stops);
   }
 
   updatePass(tripId: string, input: UpdatePassInput): Promise<Pass> {
@@ -1449,7 +1469,8 @@ describe('today page', () => {
 describe('plan screen', () => {
   it('shows used, free and estimated pass days from the full plan', async () => {
     const { user, dataSource, passRegion } = await openPlanWithPassCounter();
-    expect(within(passRegion).getByText('3 of 7 used')).toBeTruthy();
+    expect(within(passRegion).getByText(/3 of 7 used/)).toBeTruthy();
+    expect(within(passRegion).getByText('4 left')).toBeTruthy();
     expect(within(passRegion).getByText('Valid 2027-05-01 to 2027-05-31')).toBeTruthy();
     expect(within(passRegion).getAllByRole('button', { name: /^Used travel day/ })).toHaveLength(2);
     expect(
@@ -1688,10 +1709,20 @@ describe('plan screen', () => {
     renderPlan(dataSource);
     const passRegion = await screen.findByRole('region', { name: 'Pass counter' });
     expect(within(passRegion).getByText('No pass set for this trip.')).toBeTruthy();
-    await user.click(within(passRegion).getByRole('button', { name: 'Create 7-day pass' }));
+    await user.click(within(passRegion).getByRole('button', { name: 'Save pass' }));
     await waitFor(() => {
       expect(dataSource.createPassCalls).toEqual([
-        { tripId: 'trip-1', input: { startDate: null } },
+        {
+          tripId: 'trip-1',
+          input: {
+            class: 2,
+            travelDays: 7,
+            validity: 'P1M',
+            continuous: false,
+            startDate: asLocalDate('2027-05-01'),
+            notes: null,
+          },
+        },
       ]);
     });
   });

@@ -18,14 +18,17 @@ import type {
   Leg,
   NewApiKeyInput,
   NewLegInput,
+  NewPassInput,
   NewPlaceInput,
   NewStopInput,
   NewTripInput,
+  Pass,
   Place,
   Stop,
   Trip,
   UndoResult,
   UpdateLegInput,
+  UpdatePassInput,
   UpdatePlaceInput,
   UpdateStopInput,
 } from './data/types';
@@ -502,8 +505,10 @@ class FakeDataSource implements DataSource {
   createApiKeyCalls: NewApiKeyInput[] = [];
   createStopCalls: { tripId: string; input: NewStopInput }[] = [];
   updateStopCalls: { tripId: string; stopId: string; input: UpdateStopInput }[] = [];
+  reorderStopsCalls: { tripId: string; stopIds: string[]; syncLegs?: boolean | undefined }[] = [];
   createLegCalls: { tripId: string; input: NewLegInput }[] = [];
   updateLegCalls: { tripId: string; legId: string; input: UpdateLegInput }[] = [];
+  createPassCalls: { tripId: string; input: NewPassInput }[] = [];
   createStopError: Error | null = null;
   disabledKeyIds: string[] = [];
   private nextPlaceNumber = 1;
@@ -665,12 +670,70 @@ class FakeDataSource implements DataSource {
     return Promise.resolve(updated);
   }
 
-  createPass() {
-    return Promise.reject(new Error('not implemented'));
+  createPass(tripId: string, input: NewPassInput): Promise<Pass> {
+    this.createPassCalls.push({ tripId, input });
+    const created: Pass = {
+      ...MAP_AUDIT,
+      id: 'pass-1',
+      tripId,
+      type: 'global',
+      class: input.class ?? 2,
+      travelDays: input.travelDays ?? 7,
+      validity: input.validity ?? 'P1M',
+      continuous: input.continuous ?? false,
+      startDate: input.startDate ? asLocalDate(input.startDate) : null,
+      notes: input.notes ?? null,
+    };
+    if (this.plan !== null) {
+      this.plan = { ...this.plan, pass: created };
+    }
+    return Promise.resolve(created);
   }
 
-  updatePass() {
-    return Promise.reject(new Error('not implemented'));
+  updatePass(tripId: string, input: UpdatePassInput): Promise<Pass> {
+    if (this.plan?.pass === null || this.plan?.pass === undefined || this.plan.trip.id !== tripId) {
+      return Promise.reject(new Error('Pass not found'));
+    }
+    const updated: Pass = {
+      ...this.plan.pass,
+      class: input.class ?? this.plan.pass.class,
+      travelDays: input.travelDays ?? this.plan.pass.travelDays,
+      validity: input.validity ?? this.plan.pass.validity,
+      continuous: input.continuous ?? this.plan.pass.continuous,
+      startDate:
+        input.startDate === undefined
+          ? this.plan.pass.startDate
+          : input.startDate === null
+            ? null
+            : asLocalDate(input.startDate),
+      notes: input.notes === undefined ? this.plan.pass.notes : input.notes,
+      version: this.plan.pass.version + 1,
+    };
+    this.plan = { ...this.plan, pass: updated };
+    return Promise.resolve(updated);
+  }
+
+  deletePass(): Promise<Pass> {
+    if (this.plan?.pass === null || this.plan?.pass === undefined) {
+      return Promise.reject(new Error('Pass not found'));
+    }
+    const removed = this.plan.pass;
+    this.plan = { ...this.plan, pass: null, passUsage: null };
+    return Promise.resolve(removed);
+  }
+
+  reorderStops(tripId: string, stopIds: string[], syncLegs?: boolean): Promise<Stop[]> {
+    this.reorderStopsCalls.push({ tripId, stopIds, syncLegs });
+    const stops = this.plan?.stops ?? [];
+    const byId = new Map(stops.map((stop) => [stop.id, stop]));
+    const reordered = stopIds.flatMap((id, index) => {
+      const stop = byId.get(id);
+      return stop === undefined ? [] : [{ ...stop, position: index }];
+    });
+    if (this.plan !== null) {
+      this.plan = { ...this.plan, stops: reordered };
+    }
+    return Promise.resolve(reordered);
   }
 
   createStop(tripId: string, input: NewStopInput): Promise<Stop> {
@@ -1763,13 +1826,19 @@ describe('trip home', () => {
 });
 
 describe('trip creator', () => {
-  it('drafts an editable route with an auto-picked entry point and saves stops and legs', async () => {
+  async function openNewTripDialog() {
     const user = userEvent.setup();
     const dataSource = new FakeDataSource();
     renderAt('/library', dataSource);
+    await user.click(await screen.findByRole('button', { name: 'New trip' }));
+    const dialog = screen.getByRole('dialog', { name: 'New trip' });
+    return { user, dataSource, dialog };
+  }
 
-    await user.click(await screen.findByRole('button', { name: 'Trip creator' }));
-    const dialog = screen.getByRole('dialog', { name: 'Trip creator' });
+  it('drafts an editable route with an auto-picked entry point, pass config, and saves stops and legs', async () => {
+    const { user, dataSource, dialog } = await openNewTripDialog();
+    await user.click(within(dialog).getByLabelText('I already have an Interrail Global Pass'));
+    await user.selectOptions(within(dialog).getByLabelText('Global Pass'), 'flexi-10-2m');
     await user.click(within(dialog).getByLabelText('France'));
     await user.click(within(dialog).getByLabelText('Switzerland'));
     fireEvent.change(within(dialog).getByLabelText('Days'), { target: { value: '10' } });
@@ -1777,6 +1846,7 @@ describe('trip creator', () => {
 
     const preview = within(dialog).getByRole('region', { name: 'Draft route preview' });
     expect(within(preview).getByText(/Entry point: .* \(shortest route\)/)).toBeTruthy();
+    expect(within(preview).getByText(/of 10 pass days estimated/)).toBeTruthy();
 
     const firstNights = within(preview).getAllByRole('spinbutton')[0];
     if (firstNights === undefined) {
@@ -1794,13 +1864,95 @@ describe('trip creator', () => {
     await user.click(lastRemove);
     expect(within(preview).getAllByRole('spinbutton')).toHaveLength(initialCount - 1);
 
-    await user.click(within(dialog).getByRole('button', { name: 'Create drafted trip' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create trip' }));
     await waitFor(() => {
       expect(dataSource.createTripCalls).toHaveLength(1);
     });
+    expect(dataSource.createPassCalls).toHaveLength(1);
+    expect(dataSource.createPassCalls[0]?.input.validity).toBe('P2M');
+    expect(dataSource.createPassCalls[0]?.input.travelDays).toBe(10);
     expect(dataSource.createStopCalls).toHaveLength(initialCount - 1);
     expect(dataSource.createStopCalls[0]?.input.nights).toBe(4);
     expect(dataSource.createLegCalls).toHaveLength(initialCount - 2);
+  });
+
+  it('auto-orders specifically picked cities inside the unified New trip dialog', async () => {
+    const { user, dialog } = await openNewTripDialog();
+    const search = within(dialog).getByLabelText(/Add specific cities/);
+
+    for (const cityName of ['London', 'Rome', 'Paris']) {
+      await user.type(search, cityName);
+      const matches = within(dialog).getByRole('list', { name: 'Matching cities' });
+      await user.click(within(matches).getByRole('button', { name: new RegExp(`^${cityName}`) }));
+    }
+
+    const preview = within(dialog).getByRole('region', { name: 'Draft route preview' });
+    expect(within(preview).getByText(/3 stops/)).toBeTruthy();
+    const stopOrder = within(preview)
+      .getAllByRole('listitem')
+      .map((item) => item.querySelector('strong')?.textContent);
+    expect(stopOrder[1]).toBe('Paris');
+  });
+
+  it('offers Optimise order on a zig-zag trip in RouteSidebar and opens Pass modal from TripStrip', async () => {
+    const user = userEvent.setup();
+    const dataSource = new FakeDataSource();
+    const trip = makeTrip('trip-1', 'Euro zig-zag');
+    dataSource.trips = [trip];
+    const basePlan = makeFullPlan(trip);
+    dataSource.plan = {
+      ...basePlan,
+      stops: [
+        makeMapStop(
+          's-london',
+          0,
+          'London',
+          51.5072,
+          -0.1276,
+          asLocalDate('2027-05-01'),
+          asLocalDate('2027-05-03'),
+        ),
+        makeMapStop(
+          's-rome',
+          1,
+          'Rome',
+          41.9028,
+          12.4964,
+          asLocalDate('2027-05-03'),
+          asLocalDate('2027-05-05'),
+        ),
+        makeMapStop(
+          's-paris',
+          2,
+          'Paris',
+          48.8566,
+          2.3522,
+          asLocalDate('2027-05-05'),
+          asLocalDate('2027-05-07'),
+        ),
+      ],
+    };
+    renderAt('/trips/trip-1', dataSource);
+
+    const optimiseBtn = await screen.findByRole('button', { name: /^Optimise/ });
+    await user.click(optimiseBtn);
+    const card = screen.getByRole('region', { name: 'Optimise route order' });
+    expect(within(card).getByText('London → Paris → Rome')).toBeTruthy();
+    await user.click(within(card).getByRole('button', { name: 'Apply order' }));
+    await waitFor(() => {
+      expect(dataSource.reorderStopsCalls).toEqual([
+        { tripId: 'trip-1', stopIds: ['s-london', 's-paris', 's-rome'], syncLegs: true },
+      ]);
+    });
+
+    await user.click(screen.getByRole('button', { name: /Pass days/ }));
+    const passDialog = screen.getByRole('dialog', { name: 'Configure Interrail Pass' });
+    await user.selectOptions(within(passDialog).getByLabelText('Global Pass'), 'flexi-5-1m');
+    await user.click(within(passDialog).getByRole('button', { name: 'Save pass' }));
+    await waitFor(() => {
+      expect(dataSource.createPassCalls).toHaveLength(1);
+    });
+    expect(dataSource.createPassCalls[0]?.input.travelDays).toBe(5);
   });
 });
 

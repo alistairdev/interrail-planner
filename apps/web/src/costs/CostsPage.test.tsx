@@ -409,6 +409,14 @@ class CostsFakeDataSource implements DataSource {
     return Promise.reject(new Error('not used'));
   }
 
+  deletePass(): Promise<Pass> {
+    return Promise.reject(new Error('not used'));
+  }
+
+  reorderStops(): Promise<Stop[]> {
+    return Promise.reject(new Error('not used'));
+  }
+
   createStop(): Promise<Stop> {
     return Promise.reject(new Error('not used'));
   }

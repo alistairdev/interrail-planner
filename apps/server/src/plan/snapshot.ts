@@ -27,6 +27,7 @@ import {
   COST_CATEGORIES,
   leg,
   pass,
+  PASS_VALIDITIES,
   place,
   planItem,
   reservation,
@@ -259,13 +260,13 @@ function toSegmentInput(row: SegmentRow): SegmentInput {
   };
 }
 
+const PASS_VALIDITY = z.enum(PASS_VALIDITIES);
+
 function toPassInput(row: PassRow): PassInput {
-  if (row.validity !== 'P1M') {
-    throw new Error(`Invalid pass validity: ${row.validity}`);
-  }
   return {
     travelDays: row.travelDays,
-    validity: 'P1M',
+    validity: parseWith(PASS_VALIDITY, row.validity, 'pass validity'),
+    continuous: row.continuous,
     startDate: nullableLocalDate(row.startDate),
   };
 }
@@ -291,6 +292,7 @@ function buildPlanSnapshot(data: TripData): PlanSnapshot {
     id: row.id,
     fromStopId: row.fromStopId,
     toStopId: row.toStopId,
+    payment: row.payment === 'ticket' ? 'ticket' : 'pass',
     segments: (segmentsByLeg.get(row.id) ?? []).sort((a, b) => a.position - b.position),
   }));
   const stays: StayInput[] = data.stays.map((row) => ({

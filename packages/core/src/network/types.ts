@@ -22,6 +22,7 @@ export type TripPace = 'relaxed' | 'balanced' | 'fast';
 
 export interface DraftRouteInput {
   readonly countries: readonly string[];
+  readonly mustIncludeCityIds?: readonly string[] | undefined;
   readonly startCityId?: string | null | undefined;
   readonly days: number;
   readonly pace: TripPace;
@@ -45,4 +46,36 @@ export interface DraftRoute {
   readonly totalNights: number;
   readonly totalTravelMinutes: number;
   readonly autoPickedStart: boolean;
+}
+
+export interface OrderableStop {
+  readonly id: string;
+  readonly city: string;
+  readonly country: string;
+  readonly lat: number;
+  readonly lon: number;
+  readonly networkCityId?: string | undefined;
+}
+
+export interface OptimiseOrderOptions {
+  readonly fixedStartId?: string | null | undefined;
+  readonly cities?: readonly NetworkCity[] | undefined;
+  readonly connections?: readonly NetworkConnection[] | undefined;
+}
+
+export interface OptimisedLeg {
+  readonly fromId: string;
+  readonly toId: string;
+  readonly minutes: number;
+  readonly mode: NetworkMode;
+}
+
+export interface OptimisedOrder<T extends OrderableStop = OrderableStop> {
+  readonly ordered: readonly T[];
+  readonly originalMinutes: number;
+  readonly optimisedMinutes: number;
+  readonly savedMinutes: number;
+  readonly changed: boolean;
+  readonly autoPickedStart: boolean;
+  readonly legs: readonly OptimisedLeg[];
 }

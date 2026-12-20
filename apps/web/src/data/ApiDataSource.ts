@@ -190,6 +190,14 @@ export class ApiDataSource implements DataSource {
     );
   }
 
+  deletePass(tripId: string): Promise<Pass> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].pass.$delete({
+        param: { tripId },
+      }),
+    );
+  }
+
   createStop(tripId: string, input: NewStopInput): Promise<Stop> {
     return readJson(
       apiClient.api.v1.trips[':tripId'].stops.$post({
@@ -221,6 +229,15 @@ export class ApiDataSource implements DataSource {
       apiClient.api.v1.trips[':tripId'].stops[':stopId'].move.$post({
         param: { tripId, stopId },
         json: { position },
+      }),
+    );
+  }
+
+  reorderStops(tripId: string, stopIds: string[], syncLegs?: boolean): Promise<Stop[]> {
+    return readJson(
+      apiClient.api.v1.trips[':tripId'].stops.reorder.$post({
+        param: { tripId },
+        json: { stopIds, ...(syncLegs === undefined ? {} : { syncLegs }) },
       }),
     );
   }
