@@ -75,6 +75,10 @@ Create the first user inside the running container:
 docker compose exec app node apps/server/dist/setupUser.js
 ```
 
+### Coolify
+
+`docker-compose.coolify.yml` runs the app with its own PostgreSQL. In Coolify, add a resource from this repository with the Docker Compose build pack and that file as the compose location, then set the app service's domain. Coolify generates the database password and the auth secret. Set `ROUTING_CONTACT` to turn on train lookup. Create the first user the same way as above, in the app container's terminal.
+
 See [docs/architecture.md](docs/architecture.md) for how it fits together.
 
 ## Data

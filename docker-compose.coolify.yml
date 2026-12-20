@@ -1,0 +1,60 @@
+# Coolify deployment: the app and its PostgreSQL, built from this repository.
+#
+# In Coolify, create a resource from this repo with the "Docker Compose" build
+# pack and this file as the compose location. Coolify fills the SERVICE_*
+# variables itself: SERVICE_FQDN_APP_3000 becomes the app's public URL (set the
+# domain on the app service), and the password and secret are generated once
+# and kept. Turn automatic deploys off while the design is still changing.
+#
+# Ticket files are kept on a volume. To use S3 instead, set FILE_STORE=s3 and
+# the S3_* variables (see .env.example).
+
+services:
+  app:
+    build: .
+    environment:
+      - SERVICE_FQDN_APP_3000
+      - PORT=3000
+      - DATABASE_URL=postgres://interrail:${SERVICE_PASSWORD_POSTGRES}@db:5432/interrail
+      - APP_ORIGIN=${SERVICE_FQDN_APP}
+      - BETTER_AUTH_URL=${SERVICE_FQDN_APP}
+      - BETTER_AUTH_SECRET=${SERVICE_BASE64_64_AUTH}
+      - ROUTING_PROVIDER=transitous
+      - ROUTING_BASE_URL=https://api.transitous.org/api/
+      - ROUTING_CONTACT=${ROUTING_CONTACT:-}
+      - FX_FETCH=on
+      - FILE_STORE=local
+      - FILE_DIR=/data/files
+    volumes:
+      - files-data:/data/files
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/v1/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  db:
+    image: postgres:17
+    environment:
+      - POSTGRES_USER=interrail
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - POSTGRES_DB=interrail
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U interrail -d interrail']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db-data:
+  files-data:

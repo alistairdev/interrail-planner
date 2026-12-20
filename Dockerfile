@@ -38,6 +38,9 @@ COPY --from=build /app/packages/routing/dist ./packages/routing/dist
 COPY --from=build /app/apps/server/dist ./apps/server/dist
 COPY --from=build /app/apps/server/assets ./apps/server/assets
 COPY --from=build /app/apps/web/dist ./apps/web/dist
+# Ticket files live here when FILE_STORE=local. A named volume mounted on it
+# takes this owner, so the app can write to it.
+RUN mkdir -p /data/files && chown node:node /data/files
 USER node
 EXPOSE 3000
 CMD ["node", "apps/server/dist/index.js"]
