@@ -121,6 +121,7 @@ export class ApiDataSource implements DataSource {
           startDate: input.startDate,
           budgetTotalMinor: input.budgetTotalMinor,
           ...(input.travellers === undefined ? {} : { travellers: input.travellers }),
+          ...(input.autoOrganise === undefined ? {} : { autoOrganise: input.autoOrganise }),
         },
       }),
     );

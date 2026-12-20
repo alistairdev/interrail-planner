@@ -152,4 +152,86 @@ describe('optimiseStopOrder', () => {
     expect(shortDays.stops).toHaveLength(3);
     expect(shortDays.totalNights).toBe(3);
   });
+
+  it('uses Held-Karp exact DP to beat greedy nearest-neighbour and falls back to 2-opt for 15+ stops', () => {
+    const cities = [
+      { id: 'a', name: 'A', country: 'XX', lat: 48, lon: 10, popular: false },
+      { id: 'b', name: 'B', country: 'XX', lat: 48, lon: 11, popular: false },
+      { id: 'c', name: 'C', country: 'XX', lat: 48, lon: 12, popular: false },
+      { id: 'd', name: 'D', country: 'XX', lat: 48, lon: 13, popular: false },
+    ];
+    // Asymmetric-cost graph where starting at A and greedily picking C (10) forces a bad jump.
+    const connections = [
+      { from: 'a', to: 'b', minutes: 12, mode: 'train' as const },
+      { from: 'a', to: 'c', minutes: 10, mode: 'train' as const },
+      { from: 'b', to: 'c', minutes: 10, mode: 'train' as const },
+      { from: 'b', to: 'd', minutes: 10, mode: 'train' as const },
+      { from: 'c', to: 'd', minutes: 100, mode: 'train' as const },
+      { from: 'a', to: 'd', minutes: 100, mode: 'train' as const },
+    ];
+    const stops: OrderableStop[] = cities.map((c) => ({
+      id: c.id,
+      city: c.name,
+      country: c.country,
+      lat: c.lat,
+      lon: c.lon,
+      networkCityId: c.id,
+    }));
+    const exact = optimiseStopOrder(stops, { fixedStartId: 'a', cities, connections });
+    expect(exact.ordered.map((s) => s.id)).toEqual(['a', 'c', 'b', 'd']);
+    expect(exact.optimisedMinutes).toBe(30);
+
+    const manyCities = [...Array(15).keys()].map((index) => ({
+      id: `m-${String(index)}`,
+      name: `City ${String(index)}`,
+      country: 'XX',
+      lat: 45 + index * 0.5,
+      lon: 10 + index * 0.5,
+      popular: false,
+    }));
+    const manyConns = manyCities.slice(0, -1).map((city, index) => ({
+      from: city.id,
+      to: manyCities[index + 1]?.id ?? city.id,
+      minutes: 60,
+      mode: 'train' as const,
+    }));
+    const manyStops: OrderableStop[] = manyCities
+      .map((c) => ({
+        id: c.id,
+        city: c.name,
+        country: c.country,
+        lat: c.lat,
+        lon: c.lon,
+        networkCityId: c.id,
+      }))
+      .reverse();
+    const fallback = optimiseStopOrder(manyStops, { cities: manyCities, connections: manyConns });
+    expect(fallback.ordered).toHaveLength(15);
+    expect(fallback.optimisedMinutes).toBe(14 * 60);
+    const fixedFallback = optimiseStopOrder(manyStops, {
+      fixedStartId: 'm-0',
+      cities: manyCities,
+      connections: manyConns,
+    });
+    expect(fixedFallback.ordered[0]?.id).toBe('m-0');
+    expect(fixedFallback.optimisedMinutes).toBe(14 * 60);
+
+    // 15-stop graph where nearest-neighbour from m-0 picks m-0->m-1->m-2->m-3 (45),
+    // and 2-opt reverses [m-1, m-2] to m-0->m-2->m-1->m-3 (40).
+    const crossConns = [
+      { from: 'm-0', to: 'm-1', minutes: 10, mode: 'train' as const },
+      { from: 'm-1', to: 'm-2', minutes: 10, mode: 'train' as const },
+      { from: 'm-0', to: 'm-2', minutes: 15, mode: 'train' as const },
+      { from: 'm-1', to: 'm-3', minutes: 15, mode: 'train' as const },
+      { from: 'm-2', to: 'm-3', minutes: 25, mode: 'train' as const },
+      ...manyConns.slice(3),
+    ];
+    const twoOptRun = optimiseStopOrder(manyStops, {
+      fixedStartId: 'm-0',
+      cities: manyCities,
+      connections: crossConns,
+    });
+    expect(twoOptRun.ordered.slice(0, 4).map((s) => s.id)).toEqual(['m-0', 'm-2', 'm-1', 'm-3']);
+    expect(twoOptRun.optimisedMinutes).toBe(40 + 11 * 60);
+  });
 });

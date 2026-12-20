@@ -42,3 +42,31 @@ export function decodePolyline(encoded: string, precision: number): [number, num
   }
   return points;
 }
+
+function encodeSignedValue(value: number): string {
+  let remaining = value < 0 ? ~value * 2 + 1 : value * 2;
+  let encoded = '';
+  while (remaining >= CONTINUATION_MASK) {
+    encoded += String.fromCharCode((CHUNK_MASK & remaining) + CONTINUATION_MASK + ASCII_MIN);
+    remaining = Math.floor(remaining / CONTINUATION_MASK);
+  }
+  encoded += String.fromCharCode(remaining + ASCII_MIN);
+  return encoded;
+}
+
+/** Encodes [lon, lat] points into a Google-style polyline string at the given precision. */
+export function encodePolyline(points: readonly [number, number][], precision: number): string {
+  const factor = 10 ** precision;
+  let prevLat = 0;
+  let prevLon = 0;
+  let encoded = '';
+  for (const [lon, lat] of points) {
+    const scaledLat = Math.round(lat * factor);
+    const scaledLon = Math.round(lon * factor);
+    encoded += encodeSignedValue(scaledLat - prevLat);
+    encoded += encodeSignedValue(scaledLon - prevLon);
+    prevLat = scaledLat;
+    prevLon = scaledLon;
+  }
+  return encoded;
+}

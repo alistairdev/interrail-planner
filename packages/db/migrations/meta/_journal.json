@@ -57,6 +57,13 @@
       "when": 1797798463258,
       "tag": "0007_nervous_mastermind",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797799657115,
+      "tag": "0008_worried_puck",
+      "breakpoints": true
     }
   ]
 }

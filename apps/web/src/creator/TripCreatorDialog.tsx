@@ -107,6 +107,7 @@ export function TripCreatorDialog({
   const [startDate, setStartDate] = useState('');
   const [budget, setBudget] = useState('');
   const [travellers, setTravellers] = useState('1');
+  const [autoOrganise, setAutoOrganise] = useState(false);
 
   const [hasPass, setHasPass] = useState(false);
   const [passValues, setPassValues] = useState<PassConfigValues>(() => defaultPassConfigValues());
@@ -257,16 +258,17 @@ export function TripCreatorDialog({
 
     setSubmitting(true);
     try {
-      const tripId =
-        existingTripId ??
-        (
-          await createTrip.mutateAsync({
-            name: tripName,
-            startDate: startDate === '' ? null : startDate,
-            budgetTotalMinor,
-            travellers: travellersCount,
-          })
-        ).id;
+      const createdTrip =
+        existingTripId === undefined
+          ? await createTrip.mutateAsync({
+              name: tripName,
+              startDate: startDate === '' ? null : startDate,
+              budgetTotalMinor,
+              travellers: travellersCount,
+              autoOrganise: stops.length === 0 ? autoOrganise : false,
+            })
+          : null;
+      const tripId = existingTripId ?? createdTrip?.id ?? '';
 
       if (!isExisting && hasPass) {
         await saveConfiguredPass(
@@ -314,6 +316,13 @@ export function TripCreatorDialog({
           toStopId,
           mode: info?.mode ?? 'train',
           payment: 'pass',
+        });
+      }
+
+      if (createdTrip !== null && stops.length > 0 && autoOrganise) {
+        await dataSource.updateTrip(tripId, {
+          autoOrganise: true,
+          version: createdTrip.version,
         });
       }
 
@@ -389,6 +398,17 @@ export function TripCreatorDialog({
               </label>
               <TravellersInput label="Travellers" value={travellers} onChange={setTravellers} />
             </div>
+
+            <label className="creator-pass-toggle">
+              <input
+                type="checkbox"
+                checked={autoOrganise}
+                onChange={(event) => {
+                  setAutoOrganise(event.target.checked);
+                }}
+              />
+              <span>Automatically organise new destinations when added</span>
+            </label>
 
             <section className="creator-pass-section">
               <label className="creator-pass-toggle">

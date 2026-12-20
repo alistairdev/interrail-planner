@@ -4,7 +4,9 @@ export {
   DEFAULT_ROUTING_PROVIDER,
   ROUTING_PROVIDER_NAMES,
 } from './constants.js';
+export { CompositeRoutingProvider } from './composite.js';
 export { createRoutingProvider, routingAttribution, type RoutingEnv } from './config.js';
+export { DbProvider, DB_STATION_PREFIX, type DbClient, type DbProviderConfig } from './db.js';
 export { MotisProvider, type MotisConfig } from './motis.js';
 export {
   RoutingLimitError,

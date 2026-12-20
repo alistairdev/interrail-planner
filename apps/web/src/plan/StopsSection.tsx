@@ -210,15 +210,32 @@ export function StopsSection({
     <section className="stops-section" aria-label="Stops">
       <div className="detail-header">
         <h2>Stops</h2>
-        <button
-          type="button"
-          className="button-quiet"
-          onClick={() => {
-            setCreatorOpen(true);
-          }}
-        >
-          Draft route
-        </button>
+        <div className="stops-header__tools">
+          <label className="inline-toggle">
+            <input
+              type="checkbox"
+              checked={plan.trip.autoOrganise}
+              onChange={(event) => {
+                void runAction(() =>
+                  dataSource.updateTrip(tripId, {
+                    autoOrganise: event.target.checked,
+                    version: plan.trip.version,
+                  }),
+                );
+              }}
+            />
+            <span>Auto-organise new stops</span>
+          </label>
+          <button
+            type="button"
+            className="button-quiet"
+            onClick={() => {
+              setCreatorOpen(true);
+            }}
+          >
+            Draft route
+          </button>
+        </div>
       </div>
       <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
         <SortableContext

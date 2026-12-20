@@ -176,13 +176,14 @@ function makePlan(): FullPlan {
   return {
     trip: {
       ...AUDIT,
-      id: 'trip-1',
-      name: 'Fixture trip',
-      startDate: asLocalDate('2027-05-01'),
-      baseCurrency: 'GBP',
-      budgetTotalMinor: 150000,
-      homeCountry: 'GB',
       travellers: 1,
+      autoOrganise: false,
+      homeCountry: 'GB',
+      budgetTotalMinor: 150000,
+      baseCurrency: 'GBP',
+      startDate: asLocalDate('2027-05-01'),
+      name: 'Fixture trip',
+      id: 'trip-1',
     },
     pass: null,
     stops: [

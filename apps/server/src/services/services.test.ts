@@ -369,6 +369,54 @@ describe('entity services and undo', () => {
     expect(undoneLegs.map((l) => l.id).sort()).toEqual([emptyLeg.id, segLeg.id].sort());
   });
 
+  it('autoOrganise on a trip automatically orders new stops and syncs legs in one undoable change', async () => {
+    const { ctx } = await nextUser();
+    const tripRow = await createTrip(ctx, { name: 'Auto Trip', autoOrganise: true });
+    expect(tripRow.autoOrganise).toBe(true);
+
+    const london = await createStop(ctx, {
+      tripId: tripRow.id,
+      position: 0,
+      city: 'London',
+      country: 'GB',
+      lat: 51.5072,
+      lon: -0.1276,
+      nights: 2,
+    });
+    const rome = await createStop(ctx, {
+      tripId: tripRow.id,
+      position: 1,
+      city: 'Rome',
+      country: 'IT',
+      lat: 41.9028,
+      lon: 12.4964,
+      nights: 3,
+    });
+    const paris = await createStop(ctx, {
+      tripId: tripRow.id,
+      position: 2,
+      city: 'Paris',
+      country: 'FR',
+      lat: 48.8566,
+      lon: 2.3522,
+      nights: 2,
+    });
+
+    expect(paris.position).toBe(1);
+    const ordered = [...(await listStops(ctx, tripRow.id))].sort((a, b) => a.position - b.position);
+    expect(ordered.map((row) => row.id)).toEqual([london.id, paris.id, rome.id]);
+    const legs = await listLegs(ctx, tripRow.id);
+    expect(legs).toHaveLength(2);
+    expect(legs.some((l) => l.fromStopId === london.id && l.toStopId === paris.id)).toBe(true);
+    expect(legs.some((l) => l.fromStopId === paris.id && l.toStopId === rome.id)).toBe(true);
+
+    await undoLatest(ctx);
+    const afterUndo = [...(await listStops(ctx, tripRow.id))].sort(
+      (a, b) => a.position - b.position,
+    );
+    expect(afterUndo.map((row) => row.id)).toEqual([london.id, rome.id]);
+  });
+
   it('handles trip, pass, leg, segment and stop updates, lists and deletes', async () => {
     const { ctx } = await nextUser();
     const tripRow = await createTrip(ctx, { name: 'Coverage Trip' });

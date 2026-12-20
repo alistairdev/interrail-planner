@@ -31,6 +31,7 @@ import type {
   UpdatePassInput,
   UpdatePlaceInput,
   UpdateStopInput,
+  UpdateTripInput,
 } from './data/types';
 import { defaultMapLoader, type MapLoader } from './library/mapLoader';
 import { searchPlaces, type PlaceSearchFn, type PlaceSearchResult } from './library/placeSearch';
@@ -303,6 +304,7 @@ function makeTrip(id: string, name: string): Trip {
     budgetTotalMinor: 150_000,
     homeCountry: 'GB',
     travellers: 1,
+    autoOrganise: false,
   };
 }
 
@@ -497,6 +499,7 @@ class FakeDataSource implements DataSource {
   plan: FullPlan | null = null;
   apiKeys: ApiKey[] = [];
   createTripCalls: NewTripInput[] = [];
+  updateTripCalls: { tripId: string; input: UpdateTripInput }[] = [];
   fullPlanCalls: string[] = [];
   undoCalls = 0;
   createPlaceCalls: NewPlaceInput[] = [];
@@ -517,8 +520,23 @@ class FakeDataSource implements DataSource {
     return Promise.resolve(this.trips);
   }
 
-  updateTrip() {
-    return Promise.reject(new Error('not implemented'));
+  updateTrip(tripId: string, input: UpdateTripInput): Promise<Trip> {
+    this.updateTripCalls.push({ tripId, input });
+    const existing = this.trips.find((item) => item.id === tripId);
+    if (existing === undefined) {
+      return Promise.reject(new Error('Trip not found'));
+    }
+    const updated: Trip = {
+      ...existing,
+      autoOrganise: input.autoOrganise ?? existing.autoOrganise,
+      travellers: input.travellers ?? existing.travellers,
+      version: existing.version + 1,
+    };
+    this.trips = this.trips.map((item) => (item.id === tripId ? updated : item));
+    if (this.plan !== null) {
+      this.plan = { ...this.plan, trip: updated };
+    }
+    return Promise.resolve(updated);
   }
 
   createTrip(input: NewTripInput): Promise<Trip> {
@@ -536,6 +554,7 @@ class FakeDataSource implements DataSource {
       budgetTotalMinor: input.budgetTotalMinor,
       homeCountry: 'GB',
       travellers: input.travellers ?? 1,
+      autoOrganise: input.autoOrganise ?? false,
     };
     this.trips.push(trip);
     return Promise.resolve(trip);
@@ -1147,6 +1166,7 @@ describe('web app foundation', () => {
           startDate: asLocalDate('2027-05-01'),
           budgetTotalMinor: 150_050,
           travellers: 2,
+          autoOrganise: false,
         },
       ]);
     });
@@ -1953,6 +1973,21 @@ describe('trip creator', () => {
       expect(dataSource.createPassCalls).toHaveLength(1);
     });
     expect(dataSource.createPassCalls[0]?.input.travelDays).toBe(5);
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByLabelText('Automatically organise new destinations'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(dataSource.updateTripCalls).toContainEqual({
+        tripId: 'trip-1',
+        input: {
+          startDate: asLocalDate('2027-05-01'),
+          travellers: 1,
+          autoOrganise: true,
+          version: 1,
+        },
+      });
+    });
   });
 });
 

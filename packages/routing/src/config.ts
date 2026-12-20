@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { CompositeRoutingProvider } from './composite.js';
 import {
   ATTRIBUTION,
   DEFAULT_MOTIS_BASE_URL,
@@ -8,6 +9,7 @@ import {
   ROUTING_PROVIDER_NAMES,
   type RoutingProviderName,
 } from './constants.js';
+import { DbProvider } from './db.js';
 import { MotisProvider } from './motis.js';
 import type { RoutingAttribution, RoutingDeps, RoutingProvider } from './types.js';
 
@@ -94,19 +96,31 @@ export function createRoutingProvider(
   if (contact.length === 0) {
     return null;
   }
-  providerName(env.ROUTING_PROVIDER);
+  const provider = providerName(env.ROUTING_PROVIDER);
+  const limit = dailyLimit(env.ROUTING_DAILY_LIMIT);
+  if (provider === 'db') {
+    return new DbProvider({ contact, packageVersion: PACKAGE_VERSION, dailyLimit: limit }, deps);
+  }
   const baseUrl =
     env.ROUTING_BASE_URL === undefined || env.ROUTING_BASE_URL.trim() === ''
       ? DEFAULT_MOTIS_BASE_URL
       : env.ROUTING_BASE_URL;
-  return new MotisProvider(
+  const motis = new MotisProvider(
     {
       baseUrl,
       contact,
       packageVersion: PACKAGE_VERSION,
       apiVersion: MOTIS_API_VERSION,
-      dailyLimit: dailyLimit(env.ROUTING_DAILY_LIMIT),
+      dailyLimit: limit,
     },
     deps,
   );
+  if (provider === 'hybrid') {
+    const db = new DbProvider(
+      { contact, packageVersion: PACKAGE_VERSION, dailyLimit: limit },
+      deps,
+    );
+    return new CompositeRoutingProvider(motis, db, deps.cache);
+  }
+  return motis;
 }

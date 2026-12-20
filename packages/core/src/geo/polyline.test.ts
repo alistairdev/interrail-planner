@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodePolyline } from './polyline.js';
+import { decodePolyline, encodePolyline } from './polyline.js';
 
 describe('decodePolyline', () => {
   it('decodes a precision 5 polyline into [lon, lat] pairs', () => {
@@ -29,5 +29,17 @@ describe('decodePolyline', () => {
   it('rejects truncated values and characters outside the encoding range', () => {
     expect(() => decodePolyline('_', 5)).toThrow('Invalid polyline');
     expect(() => decodePolyline('!!', 5)).toThrow('Invalid polyline');
+  });
+});
+
+describe('encodePolyline', () => {
+  it('encodes [lon, lat] pairs to match decodePolyline round-trips', () => {
+    const points: [number, number][] = [
+      [-120.2, 38.5],
+      [-120.95, 40.7],
+      [-126.453, 43.252],
+    ];
+    expect(encodePolyline(points, 5)).toBe('_p~iF~ps|U_ulLnnqC_mqNvxq`@');
+    expect(encodePolyline([], 5)).toBe('');
   });
 });

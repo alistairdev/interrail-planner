@@ -631,6 +631,12 @@ thead th {
   background: var(--rust);
 }
 
+.map-marker-stop:hover:not(:disabled),
+.map-marker-stop:focus-visible,
+.map-marker-stop--selected {
+  z-index: 2;
+}
+
 .map-marker-stop--selected,
 .map-marker-stop--selected:hover:not(:disabled) {
   background: var(--rust);
@@ -648,13 +654,21 @@ thead th {
   transform: translateY(-50%);
   white-space: nowrap;
   pointer-events: none;
-  font-size: 0.78rem;
-  font-weight: 800;
-  color: var(--ink);
-  text-shadow:
-    0 0 4px var(--paper),
-    0 0 4px var(--paper),
-    0 1px 2px var(--paper);
+  opacity: 0;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.75rem;
+  font-weight: 700;
+  box-shadow: 0 2px 8px -2px rgb(23 21 15 / 0.5);
+  transition: opacity 0.12s ease;
+}
+
+.map-marker-stop:hover:not(:disabled)::after,
+.map-marker-stop:focus-visible::after,
+.map-marker-stop--selected::after {
+  opacity: 1;
 }
 
 .map-marker-place {
@@ -2476,4 +2490,26 @@ details > summary {
   min-height: 28px;
   padding: 0.15rem 0.5rem;
   font-size: 0.8rem;
+}
+
+.trip-header__checkbox,
+.inline-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.trip-header__checkbox {
+  flex: 1 1 100%;
+}
+
+.stops-header__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
 }

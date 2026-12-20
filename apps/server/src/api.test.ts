@@ -2645,4 +2645,23 @@ describe('trip travellers', () => {
     expect(full.passUsage.continuous).toBe(false);
     expect(Object.keys(full.passUsage.legDeductions)).toHaveLength(2);
   });
+
+  it('defaults trip.autoOrganise to false and allows enabling it via PATCH', async () => {
+    const { cookie } = await makeUser(app);
+    const created = await json<{ id: string; autoOrganise: boolean; version: number }>(
+      await authCall(app, cookie, 'POST', '/api/v1/trips', {
+        name: 'Auto API trip',
+        startDate: asLocalDate('2027-05-01'),
+        budgetTotalMinor: 100000,
+      }),
+    );
+    expect(created.autoOrganise).toBe(false);
+    const updated = await json<{ autoOrganise: boolean }>(
+      await authCall(app, cookie, 'PATCH', `/api/v1/trips/${created.id}`, {
+        autoOrganise: true,
+        version: created.version,
+      }),
+    );
+    expect(updated.autoOrganise).toBe(true);
+  });
 });

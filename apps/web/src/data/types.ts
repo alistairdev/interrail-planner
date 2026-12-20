@@ -64,6 +64,7 @@ export interface NewTripInput {
   startDate: string | null;
   budgetTotalMinor: number;
   travellers?: number;
+  autoOrganise?: boolean;
 }
 
 export type UpdateTripInput = Partial<NewTripInput> & { version?: number };

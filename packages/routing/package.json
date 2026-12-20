@@ -14,6 +14,7 @@
   "types": "./dist/index.d.ts",
   "dependencies": {
     "@interrail/core": "workspace:*",
-    "@js-temporal/polyfill": "^0.5.1"
+    "@js-temporal/polyfill": "^0.5.1",
+    "db-vendo-client": "^6.11.3"
   }
 }

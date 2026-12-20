@@ -203,6 +203,7 @@ export const trip = pgTable(
     budgetTotalMinor: bigint('budget_total_minor', { mode: 'number' }).notNull(),
     homeCountry: char('home_country', { length: 2 }).notNull(),
     travellers: integer('travellers').notNull().default(1),
+    autoOrganise: boolean('auto_organise').notNull().default(false),
   },
   (t) => [
     index('trip_owner_id_idx').on(t.ownerId),

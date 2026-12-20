@@ -17,7 +17,7 @@ import type { InsertRow, UpdateRow } from '../tables.js';
 
 export async function createStop(ctx: ServiceContext, input: unknown): Promise<Stop> {
   const parsed = parseInput(createStopSchema, input);
-  await assertCanAccessTrip(ctx, parsed.tripId);
+  const tripRow = await assertCanAccessTrip(ctx, parsed.tripId);
   const values: InsertRow<typeof stop> = {
     ...parsed,
     timeZone: parsed.timeZone ?? timeZoneAt(parsed.lat, parsed.lon),
@@ -25,7 +25,32 @@ export async function createStop(ctx: ServiceContext, input: unknown): Promise<S
     fixedDepartureDate: parsed.fixedDepartureDate ?? null,
     budgetOverride: parsed.budgetOverride ?? null,
   };
-  return insertInChangeSet(ctx, stop, values);
+  if (!tripRow.autoOrganise) {
+    return insertInChangeSet(ctx, stop, values);
+  }
+  return runChangeSet(ctx, async (tx) => {
+    let created = await insertRow(tx, stop, values);
+    const rows = await loadActiveTripStops(tx, parsed.tripId);
+    if (rows.length < 2) {
+      return created;
+    }
+    const firstStopId = rows[0]?.id ?? null;
+    const optimised = optimiseStopOrder(rows, { fixedStartId: firstStopId });
+    const ordered: Stop[] = [];
+    for (const [index, row] of optimised.ordered.entries()) {
+      if (row.position !== index) {
+        const updated = await updateRow(tx, stop, row.id, { position: index });
+        ordered.push(updated);
+        if (row.id === created.id) {
+          created = updated;
+        }
+      } else {
+        ordered.push(row);
+      }
+    }
+    await syncConsecutiveLegs(tx, parsed.tripId, ordered);
+    return created;
+  });
 }
 
 export async function updateStop(ctx: ServiceContext, id: string, input: unknown): Promise<Stop> {

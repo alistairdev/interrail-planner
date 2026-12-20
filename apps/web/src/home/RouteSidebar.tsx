@@ -101,6 +101,7 @@ function TripHeaderEditor({
   const dataSource = useDataSource();
   const [startDate, setStartDate] = useState(plan.trip.startDate ?? '');
   const [travellers, setTravellers] = useState(String(plan.trip.travellers));
+  const [autoOrganise, setAutoOrganise] = useState(plan.trip.autoOrganise);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSave(event: SyntheticEvent<HTMLFormElement>) {
@@ -115,6 +116,7 @@ function TripHeaderEditor({
       dataSource.updateTrip(tripId, {
         startDate: startDate === '' ? null : startDate,
         travellers: count,
+        autoOrganise,
         version: plan.trip.version,
       }),
     );
@@ -141,6 +143,16 @@ function TripHeaderEditor({
         />
       </label>
       <TravellersInput label="People" value={travellers} onChange={setTravellers} />
+      <label className="trip-header__checkbox">
+        <input
+          type="checkbox"
+          checked={autoOrganise}
+          onChange={(event) => {
+            setAutoOrganise(event.target.checked);
+          }}
+        />
+        <span>Automatically organise new destinations</span>
+      </label>
       <button type="submit">Save</button>
       <button type="button" className="button-quiet" onClick={onClose}>
         Cancel
@@ -427,6 +439,7 @@ export function RouteSidebar({
             <h1>{plan.trip.name}</h1>
             <p className="trip-header__meta">
               {tripRange} · {passLabel} · {travellersLabel}
+              {plan.trip.autoOrganise ? ' · Auto-organise' : ''}
             </p>
           </div>
           <div className="trip-header__actions">

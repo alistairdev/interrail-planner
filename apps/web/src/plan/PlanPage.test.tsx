@@ -252,6 +252,7 @@ function makePlan(): FullPlan {
       budgetTotalMinor: 150000,
       homeCountry: 'GB',
       travellers: 1,
+      autoOrganise: false,
     },
     pass: {
       ...AUDIT,

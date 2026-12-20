@@ -1,0 +1,1 @@
+ALTER TABLE "trip" ADD COLUMN "auto_organise" boolean DEFAULT false NOT NULL;

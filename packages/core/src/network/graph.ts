@@ -31,6 +31,7 @@ const EARTH_RADIUS_KM = 6371;
 const AVERAGE_RAIL_KPH = 85;
 const TRANSFER_OVERHEAD_MINUTES = 30;
 const MIN_ESTIMATED_MINUTES = 30;
+const EXACT_TSP_MAX_STOPS = 14;
 
 function strongerMode(a: NetworkMode, b: NetworkMode): NetworkMode {
   return MODE_PRIORITY[b] > MODE_PRIORITY[a] ? b : a;
@@ -154,11 +155,69 @@ function improveWithTwoOpt<T extends { readonly id: string }>(
   return order;
 }
 
+function exactShortestPath<T extends { readonly id: string }>(
+  items: readonly T[],
+  paths: PathMatrix,
+  fixedStartIndex: number | null,
+): { ordered: T[]; cost: number } {
+  const n = items.length;
+  const totalMasks = 1 << n;
+  const dp = new Map<number, { cost: number; prevState: number; item: T }>();
+
+  for (const [i, item] of items.entries()) {
+    if (fixedStartIndex === null || i === fixedStartIndex) {
+      dp.set((1 << i) * n + i, { cost: 0, prevState: -1, item });
+    }
+  }
+
+  for (const [state, entry] of dp.entries()) {
+    const last = state % n;
+    const mask = (state - last) / n;
+    for (const [next, toItem] of items.entries()) {
+      const nextBit = 1 << next;
+      if ((mask & nextBit) !== 0) {
+        continue;
+      }
+      const nextState = (mask | nextBit) * n + next;
+      const cand = entry.cost + pairMinutes(paths, entry.item.id, toItem.id);
+      const current = dp.get(nextState)?.cost ?? Infinity;
+      if (cand < current) {
+        dp.set(nextState, { cost: cand, prevState: state, item: toItem });
+      }
+    }
+  }
+
+  const fullMaskOffset = (totalMasks - 1) * n;
+  let bestState = -1;
+  let bestCost = Infinity;
+  for (let last = n - 1; last >= 0; last -= 1) {
+    const state = fullMaskOffset + last;
+    const candidate = dp.get(state);
+    if (candidate !== undefined && candidate.cost < bestCost) {
+      bestCost = candidate.cost;
+      bestState = state;
+    }
+  }
+
+  const ordered: T[] = [];
+  let cursor = dp.get(bestState);
+  while (cursor !== undefined) {
+    ordered.push(cursor.item);
+    cursor = dp.get(cursor.prevState);
+  }
+  ordered.reverse();
+  return { ordered, cost: bestCost };
+}
+
 export function orderFromStart<T extends { readonly id: string }>(
   start: T,
   selected: readonly T[],
   paths: PathMatrix,
 ): T[] {
+  if (selected.length >= 3 && selected.length <= EXACT_TSP_MAX_STOPS) {
+    const startIndex = selected.findIndex((item) => item.id === start.id);
+    return exactShortestPath(selected, paths, startIndex).ordered;
+  }
   const remaining = selected.filter((item) => item.id !== start.id);
   const order: T[] = [start];
   let current = start;
@@ -201,6 +260,9 @@ export function pickBestOrder<T extends { readonly id: string }>(
   candidates: readonly T[],
   paths: PathMatrix,
 ): { ordered: T[]; cost: number } {
+  if (candidates.length >= 3 && candidates.length <= EXACT_TSP_MAX_STOPS) {
+    return exactShortestPath(candidates, paths, null);
+  }
   let ordered = [...candidates];
   let bestCost = Infinity;
   for (const start of candidates) {

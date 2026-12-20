@@ -106,7 +106,7 @@ export function TripHomePage({ placeSearch, loadMap }: TripHomePageProps = {}) {
     addingRef.current = true;
     const position = plan.stops.length;
     try {
-      await dataSource.createStop(tripId, {
+      const created = await dataSource.createStop(tripId, {
         position,
         city: city.name,
         country: city.country,
@@ -115,7 +115,10 @@ export function TripHomePage({ placeSearch, loadMap }: TripHomePageProps = {}) {
         nights: 1,
       });
       await queryClient.invalidateQueries();
-      showNotice({ message: `Added ${city.name} as stop ${String(position + 1)}`, isError: false });
+      showNotice({
+        message: `Added ${city.name} as stop ${String(created.position + 1)}`,
+        isError: false,
+      });
     } catch (error) {
       showNotice({
         message: error instanceof Error ? error.message : 'Could not add stop',

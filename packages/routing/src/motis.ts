@@ -22,11 +22,13 @@ export interface MotisConfig {
   dailyLimit: number;
 }
 
-type JsonObject = Record<string, unknown>;
-
-function isRecord(value: unknown): value is JsonObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+import {
+  isRecord,
+  optionalString,
+  stationSearchCacheKey,
+  utcDay,
+  type JsonObject,
+} from './shared.js';
 
 function requireRecord(value: unknown, label: string): JsonObject {
   if (!isRecord(value)) {
@@ -47,10 +49,6 @@ function requireString(value: unknown, label: string): string {
     throw new Error(`Invalid ${label}`);
   }
   return value;
-}
-
-function optionalString(value: unknown): string | null {
-  return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
 function requireNumber(value: unknown, label: string): number {
@@ -237,10 +235,6 @@ function placeParam(station: Station): string {
   return `${String(station.lat)},${String(station.lon)}`;
 }
 
-function utcDay(): string {
-  return Temporal.Now.instant().toZonedDateTimeISO('UTC').toPlainDate().toString();
-}
-
 export class MotisProvider implements RoutingProvider {
   private readonly baseUrl: string;
   private readonly userAgent: string;
@@ -258,8 +252,7 @@ export class MotisProvider implements RoutingProvider {
   }
 
   async searchStations(text: string, near?: GeoPoint): Promise<Station[]> {
-    const nearKey = near === undefined ? '' : `:${String(near.lat)},${String(near.lon)}`;
-    const cacheKey = `stations:${this.config.apiVersion}:${text}${nearKey}`;
+    const cacheKey = stationSearchCacheKey(`stations:${this.config.apiVersion}`, text, near);
     const cached = await this.deps.cache.get(cacheKey);
     if (cached !== null) {
       try {
