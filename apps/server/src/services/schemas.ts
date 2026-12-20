@@ -137,6 +137,7 @@ const tripFields = {
   baseCurrency: currencyField.optional(),
   budgetTotalMinor: safeInt.optional(),
   homeCountry: countryField.optional(),
+  travellers: safeInt.min(1).optional(),
 };
 
 export const createTripSchema = z.object({ id: optionalId, ...tripFields });

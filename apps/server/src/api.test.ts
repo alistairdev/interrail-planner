@@ -2528,3 +2528,60 @@ describe('replace leg segments', () => {
     expect(confirmed.status).toBe(200);
   });
 });
+
+describe('trip travellers', () => {
+  it('defaults to 1, validates >= 1, and scales pass and reservation costs in full plan', async () => {
+    const { cookie } = await makeUser(app);
+    const created = await json<IdRow & { travellers: number; version: number }>(
+      await authCall(app, cookie, 'POST', '/api/v1/trips', {
+        name: 'Duo trip',
+        startDate: asLocalDate('2027-05-01'),
+        budgetTotalMinor: 200000,
+      }),
+    );
+    expect(created.travellers).toBe(1);
+
+    const invalid = await authCall(app, cookie, 'PATCH', `/api/v1/trips/${created.id}`, {
+      travellers: 0,
+      version: created.version,
+    });
+    expect(invalid.status).toBe(400);
+
+    const updated = await json<{ travellers: number }>(
+      await authCall(app, cookie, 'PATCH', `/api/v1/trips/${created.id}`, {
+        travellers: 2,
+        version: created.version,
+      }),
+    );
+    expect(updated.travellers).toBe(2);
+
+    const passCost = await authCall(app, cookie, 'POST', `/api/v1/trips/${created.id}/costs`, {
+      stopId: null,
+      category: 'pass',
+      linkedType: null,
+      linkedId: null,
+      amount: { amountMinor: 30000, currency: 'GBP' },
+      status: 'spent',
+    });
+    expect(passCost.status).toBe(201);
+
+    const stayCost = await authCall(app, cookie, 'POST', `/api/v1/trips/${created.id}/costs`, {
+      stopId: null,
+      category: 'stay',
+      linkedType: null,
+      linkedId: null,
+      amount: { amountMinor: 10000, currency: 'GBP' },
+      status: 'spent',
+    });
+    expect(stayCost.status).toBe(201);
+
+    const full = await json<{
+      trip: { travellers: number };
+      budget: { totals: { sharedCosts: number; spent: number; spentPerPerson: number } };
+    }>(await authCall(app, cookie, 'GET', `/api/v1/trips/${created.id}/full`));
+    expect(full.trip.travellers).toBe(2);
+    expect(full.budget.totals.sharedCosts).toBe(70000);
+    expect(full.budget.totals.spent).toBe(70000);
+    expect(full.budget.totals.spentPerPerson).toBe(35000);
+  });
+});

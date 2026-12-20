@@ -8,7 +8,13 @@ import type {
   StopInput,
   StayInput,
 } from '../plan/types.js';
-import { computeBudget, PRICE_LEVEL_ESTIMATE_MINOR } from './index.js';
+import {
+  computeBudget,
+  effectiveCostMinor,
+  isPerTravellerCost,
+  perPersonMinor,
+  PRICE_LEVEL_ESTIMATE_MINOR,
+} from './index.js';
 
 const TODAY = asLocalDate('2027-04-20');
 
@@ -23,6 +29,7 @@ function budgetSnapshot(overrides: Partial<PlanSnapshot> = {}): PlanSnapshot {
 function cost(overrides: Partial<CostInput> & { id: string }): CostInput {
   return {
     stopId: 'stop-vienna',
+    category: 'other',
     gbpMinor: 0,
     status: 'estimate',
     linkedType: null,
@@ -146,6 +153,7 @@ describe('computeBudget', () => {
       planned: 45000,
       booked: 30000,
       spent: 20000,
+      spentPerPerson: 20000,
     });
   });
 
@@ -171,6 +179,7 @@ describe('computeBudget', () => {
       planned: 2000,
       booked: 3000,
       spent: 4000,
+      spentPerPerson: 4000,
     });
     expect(result.stops.map((stop) => stop.allocated)).toEqual([18000, 27000, 18000, 27000]);
   });
@@ -314,6 +323,7 @@ describe('computeBudget', () => {
       planned: 200,
       booked: 0,
       spent: 0,
+      spentPerPerson: 0,
     });
     expect(result.stops[0]?.estimate).toBe(100);
     expect(result.stops[0]?.planned).toBe(200);
@@ -415,5 +425,40 @@ describe('computeBudget', () => {
     const result = computeBudget(snapshot, asLocalDate('2027-05-07'));
 
     expect(result.stops.map((stop) => stop.allocated)).toEqual([15000, 25000, 20000, 40000]);
+  });
+
+  it('scales only pass and reservation costs by traveller count and computes spentPerPerson', () => {
+    expect(isPerTravellerCost('pass')).toBe(true);
+    expect(isPerTravellerCost('reservation')).toBe(true);
+    expect(isPerTravellerCost('stay')).toBe(false);
+    expect(isPerTravellerCost('food')).toBe(false);
+    expect(effectiveCostMinor({ category: 'pass', gbpMinor: 1000 }, 3)).toBe(3000);
+    expect(effectiveCostMinor({ category: 'stay', gbpMinor: 1000 }, 3)).toBe(1000);
+    expect(perPersonMinor(1000, 3)).toBe(333);
+    expect(perPersonMinor(1001, 3)).toBe(334);
+    expect(perPersonMinor(1000, 1)).toBe(1000);
+
+    const snapshot = budgetSnapshot({
+      trip: { ...tripSnapshot.trip, budgetTotalMinor: 200000, travellers: 3 },
+      costs: [
+        cost({ id: 'c-pass', stopId: null, category: 'pass', gbpMinor: 30000, status: 'spent' }),
+        cost({ id: 'c-res', category: 'reservation', gbpMinor: 1000, status: 'spent' }),
+        cost({ id: 'c-stay', category: 'stay', gbpMinor: 5000, status: 'spent' }),
+        cost({ id: 'c-food', category: 'food', gbpMinor: 2000, status: 'planned' }),
+        cost({ id: 'c-activity', category: 'activity', gbpMinor: 1500, status: 'estimate' }),
+        cost({ id: 'c-transport', category: 'transport', gbpMinor: 2500, status: 'booked' }),
+        cost({ id: 'c-other', category: 'other', gbpMinor: 1001, status: 'spent' }),
+      ],
+    });
+    const result = computeBudget(snapshot, TODAY);
+    // Pass: 30000*3 = 90000 (shared); Res: 1000*3 = 3000; Stay: 5000; Other: 1001 -> spent = 99001
+    expect(result.totals.sharedCosts).toBe(90000);
+    expect(result.totals.pool).toBe(110000);
+    expect(result.totals.spent).toBe(99001);
+    expect(result.totals.spentPerPerson).toBe(33000);
+    expect(result.totals.planned).toBe(2000);
+    expect(result.totals.estimate).toBe(1500);
+    expect(result.totals.booked).toBe(2500);
+    expect(result.stops[0]?.spent).toBe(9001);
   });
 });

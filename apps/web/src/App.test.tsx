@@ -1,4 +1,10 @@
-import { asInstant, asLocalDate, asTimeZoneId, type LocalDate } from '@interrail/core';
+import {
+  asInstant,
+  asLocalDate,
+  asTimeZoneId,
+  type LocalDate,
+  type NetworkCity,
+} from '@interrail/core';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,10 +15,14 @@ import type {
   CreatedApiKey,
   DataSource,
   FullPlan,
+  Leg,
   NewApiKeyInput,
+  NewLegInput,
   NewPlaceInput,
+  NewStopInput,
   NewTripInput,
   Place,
+  Stop,
   Trip,
   UndoResult,
   UpdatePlaceInput,
@@ -39,6 +49,15 @@ interface LayerRecord {
 interface PopupRecord {
   options: unknown;
   content: Node | null;
+  coordinates: [number, number] | null;
+  map: unknown;
+  removed: boolean;
+}
+
+interface LayerEventRecord {
+  event: string;
+  layerId: string;
+  handler: (event: unknown) => void;
 }
 
 interface MapRecord {
@@ -50,11 +69,16 @@ interface MapRecord {
     attributionControl: boolean;
   };
   handlers: Record<string, ((event: unknown) => void) | undefined>;
+  layerHandlers: LayerEventRecord[];
   center: [number, number] | undefined;
   bounds: [[number, number], [number, number]] | null;
   fitOptions: Record<string, unknown> | null;
   sources: Record<string, SourceRecord>;
   layers: LayerRecord[];
+  layerBeforeIds: Record<string, string | undefined>;
+  layoutProps: Record<string, Record<string, unknown>>;
+  images: Record<string, { image: unknown; options: unknown }>;
+  canvas: { style: { cursor: string } };
   removed: boolean;
 }
 
@@ -96,18 +120,37 @@ vi.mock('maplibre-gl', () => {
       this.record = {
         options,
         handlers: {},
+        layerHandlers: [],
         center: undefined,
         bounds: null,
         fitOptions: null,
         sources: {},
         layers: [],
+        layerBeforeIds: {},
+        layoutProps: {},
+        images: {},
+        canvas: { style: { cursor: '' } },
         removed: false,
       };
       mapHarness.maps.push(this.record);
     }
 
-    on(event: string, handler: (payload: unknown) => void) {
-      this.record.handlers[event] = handler;
+    on(
+      event: string,
+      layerOrHandler: string | ((payload: unknown) => void),
+      maybeHandler?: (payload: unknown) => void,
+    ) {
+      if (typeof layerOrHandler === 'string' && maybeHandler !== undefined) {
+        this.record.layerHandlers.push({
+          event,
+          layerId: layerOrHandler,
+          handler: maybeHandler,
+        });
+        return;
+      }
+      if (typeof layerOrHandler === 'function') {
+        this.record.handlers[event] = layerOrHandler;
+      }
     }
 
     setCenter(center: [number, number]) {
@@ -122,9 +165,36 @@ vi.mock('maplibre-gl', () => {
       return this.record.sources[id];
     }
 
-    addLayer(layer: LayerRecord) {
+    hasImage(id: string) {
+      return id in this.record.images;
+    }
+
+    addImage(id: string, image: unknown, options?: unknown) {
+      this.record.images[id] = { image, options };
+    }
+
+    addLayer(layer: LayerRecord, beforeId?: string) {
+      this.record.layerBeforeIds[layer.id] = beforeId;
+      if (beforeId !== undefined) {
+        const index = this.record.layers.findIndex((existing) => existing.id === beforeId);
+        if (index !== -1) {
+          this.record.layers.splice(index, 0, layer);
+          return this;
+        }
+      }
       this.record.layers.push(layer);
       return this;
+    }
+
+    setLayoutProperty(layerId: string, name: string, value: unknown) {
+      const existing = this.record.layoutProps[layerId] ?? {};
+      existing[name] = value;
+      this.record.layoutProps[layerId] = existing;
+      return this;
+    }
+
+    getCanvas() {
+      return this.record.canvas;
     }
 
     fitBounds(bounds: [[number, number], [number, number]], options: Record<string, unknown>) {
@@ -177,12 +247,28 @@ vi.mock('maplibre-gl', () => {
     readonly record: PopupRecord;
 
     constructor(options: unknown) {
-      this.record = { options, content: null };
+      this.record = { options, content: null, coordinates: null, map: null, removed: false };
       mapHarness.popups.push(this.record);
+    }
+
+    setLngLat(coordinates: [number, number]) {
+      this.record.coordinates = coordinates;
+      return this;
     }
 
     setDOMContent(content: Node) {
       this.record.content = content;
+      return this;
+    }
+
+    addTo(map: unknown) {
+      this.record.map = map;
+      this.record.removed = false;
+      return this;
+    }
+
+    remove() {
+      this.record.removed = true;
       return this;
     }
   }
@@ -211,6 +297,7 @@ function makeTrip(id: string, name: string): Trip {
     baseCurrency: 'GBP',
     budgetTotalMinor: 150_000,
     homeCountry: 'GB',
+    travellers: 1,
   };
 }
 
@@ -227,7 +314,15 @@ function makeFullPlan(trip: Trip): FullPlan {
     checks: [],
     budget: {
       stops: [],
-      totals: { pool: 0, sharedCosts: 0, estimate: 0, planned: 0, booked: 0, spent: 0 },
+      totals: {
+        pool: 0,
+        sharedCosts: 0,
+        estimate: 0,
+        planned: 0,
+        booked: 0,
+        spent: 0,
+        spentPerPerson: 0,
+      },
     },
     passUsage: null,
     suggestedPassStartDate: null,
@@ -403,6 +498,9 @@ class FakeDataSource implements DataSource {
   updatePlaceCalls: { placeId: string; input: UpdatePlaceInput }[] = [];
   mergeCalls: { keepId: string; mergeId: string }[] = [];
   createApiKeyCalls: NewApiKeyInput[] = [];
+  createStopCalls: { tripId: string; input: NewStopInput }[] = [];
+  createLegCalls: { tripId: string; input: NewLegInput }[] = [];
+  createStopError: Error | null = null;
   disabledKeyIds: string[] = [];
   private nextPlaceNumber = 1;
 
@@ -428,6 +526,7 @@ class FakeDataSource implements DataSource {
       baseCurrency: 'GBP',
       budgetTotalMinor: input.budgetTotalMinor,
       homeCountry: 'GB',
+      travellers: input.travellers ?? 1,
     };
     this.trips.push(trip);
     return Promise.resolve(trip);
@@ -570,8 +669,34 @@ class FakeDataSource implements DataSource {
     return Promise.reject(new Error('not implemented'));
   }
 
-  createStop() {
-    return Promise.reject(new Error('not implemented'));
+  createStop(tripId: string, input: NewStopInput): Promise<Stop> {
+    if (this.createStopError !== null) {
+      return Promise.reject(this.createStopError);
+    }
+    this.createStopCalls.push({ tripId, input });
+    const created: Stop = {
+      ...MAP_AUDIT,
+      id: `stop-created-${String(this.createStopCalls.length)}`,
+      tripId,
+      position: input.position,
+      city: input.city,
+      country: input.country,
+      lat: input.lat,
+      lon: input.lon,
+      timeZone: asTimeZoneId(input.timeZone ?? 'Europe/Paris'),
+      nights: input.nights,
+      fixedArrivalDate: input.fixedArrivalDate ? asLocalDate(input.fixedArrivalDate) : null,
+      fixedDepartureDate: input.fixedDepartureDate ? asLocalDate(input.fixedDepartureDate) : null,
+      budgetOverride: input.budgetOverride ?? null,
+      notes: input.notes ?? null,
+    };
+    if (this.plan !== null) {
+      this.plan = {
+        ...this.plan,
+        stops: [...this.plan.stops, { ...created, arrivalDate: null, departureDate: null }],
+      };
+    }
+    return Promise.resolve(created);
   }
 
   updateStop() {
@@ -586,8 +711,20 @@ class FakeDataSource implements DataSource {
     return Promise.reject(new Error('not implemented'));
   }
 
-  createLeg() {
-    return Promise.reject(new Error('not implemented'));
+  createLeg(tripId: string, input: NewLegInput): Promise<Leg> {
+    this.createLegCalls.push({ tripId, input });
+    return Promise.resolve({
+      ...MAP_AUDIT,
+      id: `leg-created-${String(this.createLegCalls.length)}`,
+      tripId,
+      fromStopId: input.fromStopId,
+      toStopId: input.toStopId,
+      mode: input.mode ?? 'train',
+      payment: input.payment ?? 'pass',
+      status: input.status ?? 'idea',
+      notes: input.notes ?? null,
+      chosenOptionRef: input.chosenOptionRef ?? null,
+    });
   }
 
   updateLeg() {
@@ -874,11 +1011,17 @@ describe('web app foundation', () => {
       target: { value: asLocalDate('2027-05-01') },
     });
     await user.type(screen.getByLabelText('Budget (£)'), '1500.50');
+    fireEvent.change(screen.getByLabelText('Travellers'), { target: { value: '2' } });
     await user.click(screen.getByRole('button', { name: 'Create trip' }));
 
     await waitFor(() => {
       expect(dataSource.createTripCalls).toEqual([
-        { name: 'Iberia', startDate: asLocalDate('2027-05-01'), budgetTotalMinor: 150_050 },
+        {
+          name: 'Iberia',
+          startDate: asLocalDate('2027-05-01'),
+          budgetTotalMinor: 150_050,
+          travellers: 2,
+        },
       ]);
     });
     expect(await screen.findByRole('heading', { name: 'Plan' })).toBeTruthy();
@@ -1309,21 +1452,36 @@ function setupMapDataSource(): FakeDataSource {
   return dataSource;
 }
 
-/** A map loader that records the features it is given, first and on update. */
+/** A map loader that records the features and network state it receives. */
 function recordingMapLoader() {
   const updates: MapFeatureCollection[] = [];
   const initialFeatures: MapFeatureCollection[] = [];
+  const networkStates: boolean[] = [];
+  let selectHandler: ((city: NetworkCity) => void) | undefined;
   const fakeLoader: LoadMapFn = (container, options) => {
     expect(container).toBeInstanceOf(HTMLElement);
     initialFeatures.push(options.features);
+    networkStates.push(options.showNetwork === true);
+    selectHandler = options.onSelectNetworkCity;
     return Promise.resolve({
       setFeatures: (features) => {
         updates.push(features);
       },
+      setShowNetwork: (show) => {
+        networkStates.push(show);
+      },
       destroy: () => undefined,
     });
   };
-  return { fakeLoader, initialFeatures, updates };
+  return {
+    fakeLoader,
+    initialFeatures,
+    updates,
+    networkStates,
+    selectCity: (city: NetworkCity) => {
+      selectHandler?.(city);
+    },
+  };
 }
 
 /** A trip with one library place near its route, and a recording map loader. */
@@ -1400,9 +1558,10 @@ describe('map page', () => {
 });
 
 describe('trip home', () => {
-  it('shows the map, the trip strip and the plan, and adds the library when route only is off', async () => {
+  it('shows the map, the trip strip and the plan, and toggles network and library when route only is off', async () => {
     const user = userEvent.setup();
-    const { dataSource, fakeLoader, initialFeatures, updates } = setupMapWithLibraryPlace();
+    const { dataSource, fakeLoader, initialFeatures, updates, networkStates, selectCity } =
+      setupMapWithLibraryPlace();
     renderAt('/trips/trip-1', dataSource, signedInAuth(), { loadMap: fakeLoader });
 
     const strip = await screen.findByRole('group', { name: 'Trip at a glance' });
@@ -1416,6 +1575,7 @@ describe('trip home', () => {
     expect(
       initialFeatures[0]?.features.some((feature) => feature.properties.kind === 'library-place'),
     ).toBe(false);
+    expect(networkStates.at(-1)).toBe(false);
 
     await user.click(screen.getByLabelText('Route only'));
     await waitFor(() => {
@@ -1423,6 +1583,47 @@ describe('trip home', () => {
         updates.at(-1)?.features.some((feature) => feature.properties.kind === 'library-place'),
       ).toBe(true);
     });
+    expect(networkStates.at(-1)).toBe(true);
+    expect(screen.getByText('Popular city')).toBeTruthy();
+    expect(screen.getByText('3h–5h30')).toBeTruthy();
+    expect(screen.getByText('Over 5h30')).toBeTruthy();
+    expect(screen.getByText('Bus')).toBeTruthy();
+    expect(screen.getByText('Ferry')).toBeTruthy();
+    expect(screen.getByText('Click a city to add stop')).toBeTruthy();
+
+    selectCity({
+      id: 'paris',
+      name: 'Paris',
+      country: 'FR',
+      lat: 48.8566,
+      lon: 2.3522,
+      popular: true,
+    });
+    expect((await screen.findByText('Added Paris as stop 3')).getAttribute('role')).toBe('status');
+    expect(dataSource.createStopCalls).toEqual([
+      {
+        tripId: 'trip-1',
+        input: {
+          position: 2,
+          city: 'Paris',
+          country: 'FR',
+          lat: 48.8566,
+          lon: 2.3522,
+          nights: 1,
+        },
+      },
+    ]);
+
+    dataSource.createStopError = new Error('Stop save failed');
+    selectCity({
+      id: 'lyon',
+      name: 'Lyon',
+      country: 'FR',
+      lat: 45.7604,
+      lon: 4.8594,
+      popular: true,
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe('Stop save failed');
   });
 
   it('opens the first trip from the start page', async () => {
@@ -1433,6 +1634,66 @@ describe('trip home', () => {
 
     expect(await screen.findByRole('group', { name: 'Trip at a glance' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Map' }).getAttribute('href')).toBe('/trips/trip-1');
+  });
+
+  it('shows per-person spend in the trip strip when there are multiple travellers', async () => {
+    const dataSource = setupMapDataSource();
+    if (dataSource.plan !== null) {
+      dataSource.plan.trip = { ...dataSource.plan.trip, travellers: 3 };
+      dataSource.plan.budget.totals = {
+        ...dataSource.plan.budget.totals,
+        spent: 90_000,
+        spentPerPerson: 30_000,
+      };
+    }
+    renderAt('/trips/trip-1', dataSource, signedInAuth(), {
+      loadMap: () => Promise.reject(new Error('No WebGL')),
+    });
+    const strip = await screen.findByRole('group', { name: 'Trip at a glance' });
+    expect(within(strip).getByText('£900.00')).toBeTruthy();
+    expect(within(strip).getByText(/£300\.00 \/ person/)).toBeTruthy();
+  });
+});
+
+describe('trip creator', () => {
+  it('drafts an editable route with an auto-picked entry point and saves stops and legs', async () => {
+    const user = userEvent.setup();
+    const dataSource = new FakeDataSource();
+    renderAt('/library', dataSource);
+
+    await user.click(await screen.findByRole('button', { name: 'Trip creator' }));
+    const dialog = screen.getByRole('dialog', { name: 'Trip creator' });
+    await user.click(within(dialog).getByLabelText('France'));
+    await user.click(within(dialog).getByLabelText('Switzerland'));
+    fireEvent.change(within(dialog).getByLabelText('Days'), { target: { value: '10' } });
+    await user.selectOptions(within(dialog).getByLabelText('Pace'), 'fast');
+
+    const preview = within(dialog).getByRole('region', { name: 'Draft route preview' });
+    expect(within(preview).getByText(/Entry point: .* \(shortest route\)/)).toBeTruthy();
+
+    const firstNights = within(preview).getAllByRole('spinbutton')[0];
+    if (firstNights === undefined) {
+      throw new Error('Expected at least one drafted stop');
+    }
+    const initialCount = within(preview).getAllByRole('spinbutton').length;
+    expect(initialCount).toBeGreaterThanOrEqual(3);
+    fireEvent.change(firstNights, { target: { value: '4' } });
+
+    const removeButtons = within(preview).getAllByRole('button', { name: /^Remove / });
+    const lastRemove = removeButtons.at(-1);
+    if (lastRemove === undefined) {
+      throw new Error('Expected remove button');
+    }
+    await user.click(lastRemove);
+    expect(within(preview).getAllByRole('spinbutton')).toHaveLength(initialCount - 1);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Create drafted trip' }));
+    await waitFor(() => {
+      expect(dataSource.createTripCalls).toHaveLength(1);
+    });
+    expect(dataSource.createStopCalls).toHaveLength(initialCount - 1);
+    expect(dataSource.createStopCalls[0]?.input.nights).toBe(4);
+    expect(dataSource.createLegCalls).toHaveLength(initialCount - 2);
   });
 });
 
@@ -1558,15 +1819,23 @@ function routeFeaturesFixture(): MapFeatureCollection {
   return { type: 'FeatureCollection', features: [stop, line, planned, library] };
 }
 
+async function withWebGl(run: () => Promise<void>): Promise<void> {
+  mapHarness.maps.length = 0;
+  mapHarness.markers.length = 0;
+  mapHarness.popups.length = 0;
+  const contextSpy = vi
+    .spyOn(HTMLCanvasElement.prototype, 'getContext')
+    .mockReturnValue({} as WebGL2RenderingContext);
+  try {
+    await run();
+  } finally {
+    contextSpy.mockRestore();
+  }
+}
+
 describe('trip map loader', () => {
   it('adds lines and markers, updates features and cleans up', async () => {
-    mapHarness.maps.length = 0;
-    mapHarness.markers.length = 0;
-    mapHarness.popups.length = 0;
-    const contextSpy = vi
-      .spyOn(HTMLCanvasElement.prototype, 'getContext')
-      .mockReturnValue({} as WebGL2RenderingContext);
-    try {
+    await withWebGl(async () => {
       const container = document.createElement('div');
       const onError = vi.fn();
       const features = routeFeaturesFixture();
@@ -1622,18 +1891,11 @@ describe('trip map loader', () => {
       handle.destroy();
       expect(map.removed).toBe(true);
       expect(mapHarness.markers.every((marker) => marker.removed)).toBe(true);
-    } finally {
-      contextSpy.mockRestore();
-    }
+    });
   });
 
   it('handles empty features and reports unavailable WebGL', async () => {
-    mapHarness.maps.length = 0;
-    mapHarness.markers.length = 0;
-    const contextSpy = vi
-      .spyOn(HTMLCanvasElement.prototype, 'getContext')
-      .mockReturnValue({} as WebGL2RenderingContext);
-    try {
+    await withWebGl(async () => {
       const container = document.createElement('div');
       const handle = await realLoadMap(container, {
         features: { type: 'FeatureCollection', features: [] },
@@ -1648,9 +1910,7 @@ describe('trip map loader', () => {
       expect(map.bounds).toBeNull();
       expect(map.layers).toHaveLength(3);
       handle.destroy();
-    } finally {
-      contextSpy.mockRestore();
-    }
+    });
 
     const noContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     await expect(
@@ -1673,6 +1933,107 @@ describe('trip map loader', () => {
       }),
     ).rejects.toThrow('WebGL is unavailable');
     throwingContext.mockRestore();
+  });
+
+  it('adds clickable network layers before trip route layers, toggles visibility and deduplicates clicks', async () => {
+    await withWebGl(async () => {
+      const onSelectNetworkCity = vi.fn();
+      const features = routeFeaturesFixture();
+      const handle = await realLoadMap(document.createElement('div'), {
+        features,
+        onError: vi.fn(),
+        showNetwork: true,
+        onSelectNetworkCity,
+      });
+      const map = mapHarness.maps[0];
+      if (map === undefined) {
+        throw new Error('Expected map');
+      }
+      map.handlers.load?.({});
+
+      expect(map.images['interrail-network-star']).toBeDefined();
+      expect(map.sources['interrail-network-lines']).toBeDefined();
+      expect(map.sources['interrail-network-cities']).toBeDefined();
+      const casingIndex = map.layers.findIndex((layer) => layer.id === 'trip-route-casing');
+      const networkLayerIds = [
+        'interrail-network-rail',
+        'interrail-network-bus',
+        'interrail-network-ferry',
+        'interrail-network-cities-regular',
+        'interrail-network-cities-regular-labels',
+        'interrail-network-cities-popular',
+      ];
+      for (const layerId of networkLayerIds) {
+        expect(map.layerBeforeIds[layerId]).toBe('trip-route-casing');
+        expect(map.layers.findIndex((layer) => layer.id === layerId)).toBeLessThan(casingIndex);
+        expect(map.layoutProps[layerId]?.visibility).toBe('visible');
+      }
+
+      const hoverEnter = map.layerHandlers.find(
+        (entry) =>
+          entry.event === 'mouseenter' && entry.layerId === 'interrail-network-cities-popular',
+      );
+      const hoverLeave = map.layerHandlers.find(
+        (entry) =>
+          entry.event === 'mouseleave' && entry.layerId === 'interrail-network-cities-popular',
+      );
+      hoverEnter?.handler({ features: [{ properties: { id: 'paris' } }] });
+      expect(map.canvas.style.cursor).toBe('pointer');
+      const hoverPopup = mapHarness.popups.at(-1);
+      expect(hoverPopup?.content?.textContent).toContain('★ Paris');
+      expect(hoverPopup?.content?.textContent).toContain('France');
+      expect(hoverPopup?.content?.textContent).toContain('Click to add as next stop');
+
+      hoverLeave?.handler({});
+      expect(map.canvas.style.cursor).toBe('');
+      expect(hoverPopup?.removed).toBe(true);
+
+      const originalEvent = new MouseEvent('click');
+      const popularClick = map.layerHandlers.find(
+        (entry) => entry.event === 'click' && entry.layerId === 'interrail-network-cities-popular',
+      );
+      const regularClick = map.layerHandlers.find(
+        (entry) => entry.event === 'click' && entry.layerId === 'interrail-network-cities-regular',
+      );
+      popularClick?.handler({ originalEvent, features: [{ properties: { id: 'paris' } }] });
+      regularClick?.handler({ originalEvent, features: [{ properties: { id: 'paris' } }] });
+      expect(onSelectNetworkCity).toHaveBeenCalledTimes(1);
+      expect(onSelectNetworkCity).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'paris', name: 'Paris', country: 'FR' }),
+      );
+
+      // Adding a stop while network is visible does not refit to zoom 10.
+      const boundsAfterLoad = map.bounds;
+      handle.setFeatures({ type: 'FeatureCollection', features: [] });
+      expect(map.bounds).toEqual(boundsAfterLoad);
+
+      handle.setShowNetwork?.(false);
+      for (const layerId of networkLayerIds) {
+        expect(map.layoutProps[layerId]?.visibility).toBe('none');
+      }
+      handle.destroy();
+    });
+  });
+
+  it('fits Europe when enabling the network on a trip with no stops', async () => {
+    await withWebGl(async () => {
+      const handle = await realLoadMap(document.createElement('div'), {
+        features: { type: 'FeatureCollection', features: [] },
+        onError: vi.fn(),
+        showNetwork: true,
+      });
+      const map = mapHarness.maps[0];
+      if (map === undefined) {
+        throw new Error('Expected map');
+      }
+      map.handlers.load?.({});
+      expect(map.bounds).toEqual([
+        [-10, 36],
+        [30, 62],
+      ]);
+      expect(map.fitOptions).toMatchObject({ maxZoom: 6, duration: 500 });
+      handle.destroy();
+    });
   });
 });
 

@@ -1,8 +1,10 @@
 import {
   CURRENCY_MINOR_DIGITS,
   currencyForCountry,
+  effectiveCostMinor,
   formatMoney,
   isLocalDate,
+  isPerTravellerCost,
   parseMoney,
 } from '@interrail/core';
 import { useQueryClient } from '@tanstack/react-query';
@@ -271,6 +273,11 @@ function AddCostForm({ tripId, stop, plan }: AddCostFormProps) {
         </select>
       </label>
       <button type="submit">Add cost</button>
+      {plan.trip.travellers > 1 && isPerTravellerCost(category) && (
+        <p className="note">
+          Per person — multiplied by {String(plan.trip.travellers)} travellers in totals.
+        </p>
+      )}
       {formError !== null && (
         <p className="error" role="alert">
           {formError}
@@ -283,9 +290,10 @@ function AddCostForm({ tripId, stop, plan }: AddCostFormProps) {
 interface CostRowProps {
   tripId: string;
   cost: CostRecord;
+  travellers: number;
 }
 
-function CostRow({ tripId, cost }: CostRowProps) {
+function CostRow({ tripId, cost, travellers }: CostRowProps) {
   const dataSource = useDataSource();
   const queryClient = useQueryClient();
   const [editingActual, setEditingActual] = useState(false);
@@ -340,6 +348,11 @@ function CostRow({ tripId, cost }: CostRowProps) {
         GBP: {formatGbp(cost.gbpMinor)}
         {cost.rateSource === 'actual' ? <span className="actual-marker"> actual</span> : null}
       </p>
+      {travellers > 1 && isPerTravellerCost(cost.category) && (
+        <p className="note">
+          Total (×{String(travellers)}): {formatGbp(effectiveCostMinor(cost, travellers))}
+        </p>
+      )}
       <p>
         Rate: {cost.rate} ({cost.rateSource}, {cost.rateDate})
       </p>
@@ -416,7 +429,9 @@ function CostGroup({ tripId, heading, stop, costs, plan }: CostGroupProps) {
       {costs.length === 0 ? (
         <p>No costs yet.</p>
       ) : (
-        costs.map((cost) => <CostRow key={cost.id} tripId={tripId} cost={cost} />)
+        costs.map((cost) => (
+          <CostRow key={cost.id} tripId={tripId} cost={cost} travellers={plan.trip.travellers} />
+        ))
       )}
     </section>
   );

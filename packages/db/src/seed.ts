@@ -19,6 +19,7 @@ export async function seedTestData(db: Database, ownerId: string): Promise<void>
     baseCurrency: 'GBP',
     budgetTotalMinor: 150_000,
     homeCountry: 'GB',
+    travellers: 1,
   });
 
   const stopSeeds = [

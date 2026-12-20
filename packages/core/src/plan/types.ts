@@ -1,8 +1,11 @@
 import type { PassInput, PassSegmentInput } from '../pass/types.js';
 import type { LocalDate, TimeZoneId, ZonedInstant } from '../time/index.js';
 
+export type CostCategory =
+  'pass' | 'reservation' | 'transport' | 'stay' | 'food' | 'activity' | 'other';
+
 export interface PlanSnapshot {
-  trip: { id: string; startDate: LocalDate | null; budgetTotalMinor: number }; // GBP pence
+  trip: { id: string; startDate: LocalDate | null; budgetTotalMinor: number; travellers: number }; // GBP pence
   pass: PassInput | null;
   stops: StopInput[]; // any order; sort by position
   legs: LegInput[];
@@ -65,6 +68,7 @@ export interface ReservationInput {
 export interface CostInput {
   id: string;
   stopId: string | null;
+  category: CostCategory;
   gbpMinor: number;
   status: 'estimate' | 'planned' | 'booked' | 'spent';
   linkedType: string | null;

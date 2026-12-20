@@ -14,6 +14,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useEffect, useId, useState, type SyntheticEvent } from 'react';
+import { TripCreatorDialog } from '../creator/TripCreatorDialog';
 import { useDataSource } from '../data/context';
 import type { FullPlan, StopRecord } from '../data/types';
 import {
@@ -206,6 +207,7 @@ export function StopsSection({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<PlaceSearchResult[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [creatorOpen, setCreatorOpen] = useState(false);
   const searchId = useId();
   const stops = plan.stops;
   const sensors = useSensors(
@@ -289,7 +291,18 @@ export function StopsSection({
 
   return (
     <section className="stops-section" aria-label="Stops">
-      <h2>Stops</h2>
+      <div className="detail-header">
+        <h2>Stops</h2>
+        <button
+          type="button"
+          className="button-quiet"
+          onClick={() => {
+            setCreatorOpen(true);
+          }}
+        >
+          Draft route
+        </button>
+      </div>
       <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
         <SortableContext
           items={stops.map((stop) => stop.id)}
@@ -357,6 +370,15 @@ export function StopsSection({
             </li>
           ))}
         </ul>
+      )}
+      {creatorOpen && (
+        <TripCreatorDialog
+          existingTripId={tripId}
+          existingStopCount={stops.length}
+          onClose={() => {
+            setCreatorOpen(false);
+          }}
+        />
       )}
     </section>
   );

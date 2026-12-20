@@ -14,6 +14,7 @@ export function createTrip(ctx: ServiceContext, input: unknown): Promise<Trip> {
     baseCurrency: parsed.baseCurrency ?? 'GBP',
     budgetTotalMinor: parsed.budgetTotalMinor ?? 0,
     homeCountry: parsed.homeCountry ?? 'GB',
+    travellers: parsed.travellers ?? 1,
   };
   return insertInChangeSet(ctx, trip, values);
 }

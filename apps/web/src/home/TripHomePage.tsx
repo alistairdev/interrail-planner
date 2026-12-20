@@ -1,11 +1,14 @@
-import { formatMoney } from '@interrail/core';
-import { useEffect, useMemo, useState } from 'react';
+import { formatMoney, type NetworkCity } from '@interrail/core';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { buildBookingItems } from '../costs/bookings';
+import { useDataSource } from '../data/context';
 import type { FullPlan } from '../data/types';
 import type { PlaceSearchFn } from '../library/placeSearch';
 import { LENGTH_STYLES, type LoadMapFn, type MapPadding } from '../map/loadMap';
 import { MapCredit, TripMapView, useTripMap } from '../map/MapPage';
+import { NETWORK_BAND_STYLES } from '../map/networkFeatures';
 import { PlanPage } from '../plan/PlanPage';
 
 type SheetHeight = 'low' | 'half' | 'full';
@@ -48,6 +51,11 @@ interface TripHomePageProps {
   loadMap?: LoadMapFn | undefined;
 }
 
+interface MapNotice {
+  message: string;
+  isError: boolean;
+}
+
 /**
  * The trip's home: the map first, the plan beside it (laptop) or in a sheet
  * over it (phone), and pass days, bookings and spend always in view.
@@ -55,9 +63,61 @@ interface TripHomePageProps {
 export function TripHomePage({ placeSearch, loadMap }: TripHomePageProps = {}) {
   const [routeOnly, setRouteOnly] = useState(true);
   const [sheet, setSheet] = useState<SheetHeight>('half');
+  const [notice, setNotice] = useState<MapNotice | null>(null);
+  const addingRef = useRef(false);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dataSource = useDataSource();
+  const queryClient = useQueryClient();
   const wide = useWide();
   const padding = useMemo(() => paddingFor(wide), [wide]);
-  const { tripId, plan, features } = useTripMap(!routeOnly);
+  const showNetwork = !routeOnly;
+  const { tripId, plan, features } = useTripMap(showNetwork);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  function showNotice(next: MapNotice) {
+    if (noticeTimerRef.current !== null) {
+      clearTimeout(noticeTimerRef.current);
+    }
+    setNotice(next);
+    noticeTimerRef.current = setTimeout(() => {
+      setNotice(null);
+      noticeTimerRef.current = null;
+    }, 3000);
+  }
+
+  async function handleAddNetworkCity(city: NetworkCity) {
+    if (tripId === '' || plan === undefined || addingRef.current) {
+      return;
+    }
+    addingRef.current = true;
+    const position = plan.stops.length;
+    try {
+      await dataSource.createStop(tripId, {
+        position,
+        city: city.name,
+        country: city.country,
+        lat: city.lat,
+        lon: city.lon,
+        nights: 1,
+      });
+      await queryClient.invalidateQueries();
+      showNotice({ message: `Added ${city.name} as stop ${String(position + 1)}`, isError: false });
+    } catch (error) {
+      showNotice({
+        message: error instanceof Error ? error.message : 'Could not add stop',
+        isError: true,
+      });
+    } finally {
+      addingRef.current = false;
+    }
+  }
 
   if (tripId === '') {
     return <p>Trip not found</p>;
@@ -70,7 +130,16 @@ export function TripHomePage({ placeSearch, loadMap }: TripHomePageProps = {}) {
       <section className="trip-home__map" aria-label="Trip map">
         {plan !== undefined && features !== null && (
           <>
-            <TripMapView plan={plan} features={features} loadMap={loadMap} padding={padding} />
+            <TripMapView
+              plan={plan}
+              features={features}
+              loadMap={loadMap}
+              padding={padding}
+              showNetwork={showNetwork}
+              onSelectNetworkCity={(city) => {
+                void handleAddNetworkCity(city);
+              }}
+            />
             <div className="trip-home__map-tools">
               <label className="route-only">
                 <input
@@ -82,7 +151,15 @@ export function TripHomePage({ placeSearch, loadMap }: TripHomePageProps = {}) {
                 />
                 Route only
               </label>
-              <MapKey open={wide} />
+              {notice !== null && (
+                <p
+                  className={notice.isError ? 'map-status error' : 'map-status'}
+                  role={notice.isError ? 'alert' : 'status'}
+                >
+                  {notice.message}
+                </p>
+              )}
+              <MapKey open={wide} showNetwork={showNetwork} />
             </div>
             <MapCredit />
           </>
@@ -109,7 +186,7 @@ export function TripHomePage({ placeSearch, loadMap }: TripHomePageProps = {}) {
 }
 
 /** The line key, folded to a chip on a phone so it doesn't cover the route. */
-function MapKey({ open }: { open: boolean }) {
+function MapKey({ open, showNetwork }: { open: boolean; showNetwork: boolean }) {
   return (
     <details className="map-key" open={open}>
       <summary>Key</summary>
@@ -125,7 +202,39 @@ function MapKey({ open }: { open: boolean }) {
           Not on pass
         </li>
       </ul>
+      {showNetwork && (
+        <div className="map-key__network">
+          <p className="map-key__heading">Network</p>
+          <ul>
+            <li>
+              <KeyStar />
+              Popular city
+            </li>
+            {NETWORK_BAND_STYLES.map((style) => (
+              <li key={style.band}>
+                <KeyLine color={style.color} width={3} dashed={style.dashed} />
+                {style.label}
+              </li>
+            ))}
+          </ul>
+          <p className="map-key__hint">Click a city to add stop</p>
+        </div>
+      )}
     </details>
+  );
+}
+
+function KeyStar() {
+  return (
+    <svg width="22" height="14" viewBox="0 0 22 14" aria-hidden="true">
+      <polygon
+        points="11,1 12.8,5 17,5.4 13.8,8.2 14.8,12.4 11,10.2 7.2,12.4 8.2,8.2 5,5.4 9.2,5"
+        fill="#d48a2c"
+        stroke="#7a2410"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
@@ -200,7 +309,13 @@ function TripStrip({ tripId, plan }: { tripId: string; plan: FullPlan }) {
         <span className="trip-strip__label">Spent</span>
         <span className="trip-strip__value">{formatGbp(plan.budget.totals.spent)}</span>
         <span className="trip-strip__note">
-          {budget > 0 ? `of ${formatGbp(budget)}` : 'No budget set'}
+          {plan.trip.travellers > 1
+            ? `${formatGbp(plan.budget.totals.spentPerPerson)} / person${
+                budget > 0 ? ` · of ${formatGbp(budget)}` : ''
+              }`
+            : budget > 0
+              ? `of ${formatGbp(budget)}`
+              : 'No budget set'}
         </span>
       </Link>
     </div>

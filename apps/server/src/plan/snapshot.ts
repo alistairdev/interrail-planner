@@ -24,6 +24,7 @@ import {
 import {
   actual,
   cost,
+  COST_CATEGORIES,
   leg,
   pass,
   place,
@@ -112,6 +113,7 @@ const RESERVATION_REQUIRED = z.enum(['yes', 'no', 'unknown']);
 const PLACE_KINDS = z.enum(['stay', 'attraction', 'food', 'practical']);
 const PLACE_PRICE_LEVEL = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 const COST_STATUS = z.enum(['estimate', 'planned', 'booked', 'spent']);
+const COST_CATEGORY = z.enum(COST_CATEGORIES);
 
 function parseWith<TSchema extends z.ZodType>(
   schema: TSchema,
@@ -336,6 +338,7 @@ function buildPlanSnapshot(data: TripData): PlanSnapshot {
   const costs: CostInput[] = data.costs.map((row) => ({
     id: row.id,
     stopId: row.stopId,
+    category: parseWith(COST_CATEGORY, row.category, 'cost category'),
     gbpMinor: row.gbpMinor,
     status: parseWith(COST_STATUS, row.status, 'cost status'),
     linkedType: row.linkedType,
@@ -346,6 +349,7 @@ function buildPlanSnapshot(data: TripData): PlanSnapshot {
       id: data.trip.id,
       startDate: nullableLocalDate(data.trip.startDate),
       budgetTotalMinor: data.trip.budgetTotalMinor,
+      travellers: data.trip.travellers,
     },
     pass: data.pass === null ? null : toPassInput(data.pass),
     stops,

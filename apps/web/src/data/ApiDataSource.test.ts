@@ -55,7 +55,12 @@ describe('ApiDataSource', () => {
     const fetchMock = mockFetch();
     const source = new ApiDataSource();
 
-    const trip: NewTripInput = { name: 'Trip', startDate: null, budgetTotalMinor: 100 };
+    const trip: NewTripInput = {
+      name: 'Trip',
+      startDate: null,
+      budgetTotalMinor: 100,
+      travellers: 2,
+    };
     const place: NewPlaceInput = {
       name: 'Place',
       kind: 'food',
@@ -110,7 +115,7 @@ describe('ApiDataSource', () => {
     await source.updatePlace(PLACE_ID, { ...place, version: 1 });
     await source.mergePlaces(PLACE_ID, PLACE_ID);
     await source.undo();
-    await source.updateTrip(TRIP_ID, { budgetTotalMinor: 120_000, version: 1 });
+    await source.updateTrip(TRIP_ID, { budgetTotalMinor: 120_000, travellers: 3, version: 1 });
     await source.listApiKeys();
     await source.createApiKey({ name: 'key', scopes: ['read'] });
     await source.disableApiKey(TOKEN_ID);

@@ -1,3 +1,4 @@
+import type { NetworkCity } from '@interrail/core';
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { useFullPlan, usePlaces } from '../data/hooks';
@@ -86,14 +87,36 @@ interface TripMapProps {
   loadMapFn: LoadMapFn;
   plan: FullPlan;
   padding?: MapPadding | undefined;
+  showNetwork?: boolean | undefined;
+  onSelectNetworkCity?: ((city: NetworkCity) => void) | undefined;
 }
 
-function TripMap({ features, loadMapFn, plan, padding }: TripMapProps) {
+function TripMap({
+  features,
+  loadMapFn,
+  plan,
+  padding,
+  showNetwork = false,
+  onSelectNetworkCity,
+}: TripMapProps) {
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<MapLoadHandle | null>(null);
   const featuresRef = useRef(features);
+  const showNetworkRef = useRef(showNetwork);
+  const onSelectNetworkCityRef = useRef(onSelectNetworkCity);
+
+  useEffect(() => {
+    onSelectNetworkCityRef.current = onSelectNetworkCity;
+  }, [onSelectNetworkCity]);
+
+  useEffect(() => {
+    showNetworkRef.current = showNetwork;
+    if (ready && !failed) {
+      handleRef.current?.setShowNetwork?.(showNetwork);
+    }
+  }, [showNetwork, ready, failed]);
 
   useEffect(() => {
     featuresRef.current = features;
@@ -121,6 +144,10 @@ function TripMap({ features, loadMapFn, plan, padding }: TripMapProps) {
         const loaded = await loadMapFn(element, {
           features: featuresRef.current,
           padding,
+          showNetwork: showNetworkRef.current,
+          onSelectNetworkCity: (city) => {
+            onSelectNetworkCityRef.current?.(city);
+          },
           onError: () => {
             if (!cancelled) {
               setFailed(true);
@@ -180,10 +207,19 @@ interface TripMapViewProps {
   features: MapFeatureCollection;
   loadMap?: LoadMapFn | undefined;
   padding?: MapPadding | undefined;
+  showNetwork?: boolean | undefined;
+  onSelectNetworkCity?: ((city: NetworkCity) => void) | undefined;
 }
 
 /** The trip's map with its fallback: the stops and legs as a list. */
-export function TripMapView({ plan, features, loadMap, padding }: TripMapViewProps) {
+export function TripMapView({
+  plan,
+  features,
+  loadMap,
+  padding,
+  showNetwork,
+  onSelectNetworkCity,
+}: TripMapViewProps) {
   return (
     <MapErrorBoundary fallback={<MapFallback plan={plan} />}>
       <TripMap
@@ -191,6 +227,8 @@ export function TripMapView({ plan, features, loadMap, padding }: TripMapViewPro
         loadMapFn={loadMap ?? defaultLoadMap}
         plan={plan}
         padding={padding}
+        showNetwork={showNetwork}
+        onSelectNetworkCity={onSelectNetworkCity}
       />
     </MapErrorBoundary>
   );

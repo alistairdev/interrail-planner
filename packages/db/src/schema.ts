@@ -202,8 +202,12 @@ export const trip = pgTable(
     baseCurrency: char('base_currency', { length: 3 }).notNull(),
     budgetTotalMinor: bigint('budget_total_minor', { mode: 'number' }).notNull(),
     homeCountry: char('home_country', { length: 2 }).notNull(),
+    travellers: integer('travellers').notNull().default(1),
   },
-  (t) => [index('trip_owner_id_idx').on(t.ownerId)],
+  (t) => [
+    index('trip_owner_id_idx').on(t.ownerId),
+    check('trip_travellers_check', sql`${t.travellers} >= 1`),
+  ],
 );
 
 export const pass = pgTable(

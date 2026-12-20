@@ -1,12 +1,28 @@
 import { compareDates, daysBetween, type LocalDate } from '../time/index.js';
 import { computeStopDates, sortStops, type StopDates } from '../plan/dates.js';
 import type {
+  CostCategory,
   CostInput,
   PlanItemInput,
   PlanSnapshot,
   StopInput,
   StayInput,
 } from '../plan/types.js';
+
+export function isPerTravellerCost(category: CostCategory): boolean {
+  return category === 'pass' || category === 'reservation';
+}
+
+export function effectiveCostMinor(
+  cost: Pick<CostInput, 'gbpMinor' | 'category'>,
+  travellers: number,
+): number {
+  return isPerTravellerCost(cost.category) ? cost.gbpMinor * travellers : cost.gbpMinor;
+}
+
+export function perPersonMinor(totalMinor: number, travellers: number): number {
+  return Math.round(totalMinor / travellers);
+}
 
 // Starting guess to tune later.
 export const PRICE_LEVEL_ESTIMATE_MINOR: Readonly<Record<1 | 2 | 3, number>> = {
@@ -36,6 +52,7 @@ export interface BudgetTotals {
   planned: number;
   booked: number;
   spent: number;
+  spentPerPerson: number;
 }
 
 export interface BudgetResult {
@@ -71,19 +88,20 @@ function emptySums(): CostSums {
   return { estimate: 0, planned: 0, booked: 0, spent: 0 };
 }
 
-function addCost(sums: CostSums, cost: CostInput): void {
+function addCost(sums: CostSums, cost: CostInput, travellers: number): void {
+  const amount = effectiveCostMinor(cost, travellers);
   switch (cost.status) {
     case 'estimate':
-      sums.estimate += cost.gbpMinor;
+      sums.estimate += amount;
       break;
     case 'planned':
-      sums.planned += cost.gbpMinor;
+      sums.planned += amount;
       break;
     case 'booked':
-      sums.booked += cost.gbpMinor;
+      sums.booked += amount;
       break;
     case 'spent':
-      sums.spent += cost.gbpMinor;
+      sums.spent += amount;
       break;
   }
 }
@@ -128,11 +146,11 @@ function allocateByNights(total: number, targets: AllocationTarget[]): Map<strin
   return result;
 }
 
-function sumCostsForStop(stopId: string, costs: CostInput[]): CostSums {
+function sumCostsForStop(stopId: string, costs: CostInput[], travellers: number): CostSums {
   const sums = emptySums();
   for (const cost of costs) {
     if (cost.stopId === stopId) {
-      addCost(sums, cost);
+      addCost(sums, cost, travellers);
     }
   }
   return sums;
@@ -169,7 +187,7 @@ function buildStates(
   const datesByStop = new Map(computeStopDates(snapshot).map((dates) => [dates.stopId, dates]));
 
   return stops.map((stop) => {
-    const costs = sumCostsForStop(stop.id, activeCosts);
+    const costs = sumCostsForStop(stop.id, activeCosts, snapshot.trip.travellers);
     const estimate = costs.estimate + priceLevelEstimateForStop(stop.id, snapshot.planItems);
     const dates = datesByStop.get(stop.id) ?? null;
     return {
@@ -236,10 +254,11 @@ function totalsFor(
   planItems: PlanItemInput[],
   pool: number,
   sharedCosts: number,
+  travellers: number,
 ): BudgetTotals {
   const sums = emptySums();
   for (const cost of activeCosts) {
-    addCost(sums, cost);
+    addCost(sums, cost, travellers);
   }
   let priceEstimates = 0;
   for (const item of planItems) {
@@ -254,6 +273,7 @@ function totalsFor(
     planned: sums.planned,
     booked: sums.booked,
     spent: sums.spent,
+    spentPerPerson: perPersonMinor(sums.spent, travellers),
   };
 }
 
@@ -261,11 +281,12 @@ export function computeBudget(snapshot: PlanSnapshot, today: LocalDate): BudgetR
   const stops = sortStops(snapshot.stops);
   const rejected = rejectedStayIds(snapshot.stays);
   const activeCosts = snapshot.costs.filter((cost) => !isIgnoredCost(cost, rejected));
+  const travellers = snapshot.trip.travellers;
 
   let sharedCosts = 0;
   for (const cost of activeCosts) {
     if (cost.stopId === null) {
-      sharedCosts += cost.gbpMinor;
+      sharedCosts += effectiveCostMinor(cost, travellers);
     }
   }
   const pool = snapshot.trip.budgetTotalMinor - sharedCosts;
@@ -285,6 +306,6 @@ export function computeBudget(snapshot: PlanSnapshot, today: LocalDate): BudgetR
 
   return {
     stops: buildStopBudgets(states, today),
-    totals: totalsFor(activeCosts, snapshot.planItems, pool, sharedCosts),
+    totals: totalsFor(activeCosts, snapshot.planItems, pool, sharedCosts, travellers),
   };
 }

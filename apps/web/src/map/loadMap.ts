@@ -1,3 +1,4 @@
+import type { NetworkCity } from '@interrail/core';
 import type {
   MapFeature,
   MapFeatureCollection,
@@ -5,8 +6,16 @@ import type {
   MapPointFeature,
   MapPosition,
 } from './mapFeatures';
-import type { ExpressionSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, MapLayerMouseEvent } from 'maplibre-gl';
 import { createMapElement, importMapLibre } from './maplibre';
+import {
+  createStarIcon,
+  NETWORK_BAND_STYLES,
+  NETWORK_CITIES_BY_ID,
+  networkCityCollection,
+  networkCitySubtitle,
+  networkLineCollection,
+} from './networkFeatures';
 
 /** Room kept clear at the map's edges when it fits the route: one number, or
  *  one per side so the route avoids panels drawn over the map. */
@@ -16,10 +25,13 @@ export interface MapLoadOptions {
   features: MapFeatureCollection;
   onError: () => void;
   padding?: MapPadding | undefined;
+  showNetwork?: boolean | undefined;
+  onSelectNetworkCity?: ((city: NetworkCity) => void) | undefined;
 }
 
 export interface MapLoadHandle {
   setFeatures: (features: MapFeatureCollection) => void;
+  setShowNetwork?: ((show: boolean) => void) | undefined;
   destroy: () => void;
 }
 
@@ -28,6 +40,26 @@ export type LoadMapFn = (container: HTMLElement, options: MapLoadOptions) => Pro
 const OPENFREEMAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
 const ROUTE_SOURCE_ID = 'trip-route-lines';
 const MARKER_PREFIX = 'trip-route';
+const NETWORK_LINES_SOURCE_ID = 'interrail-network-lines';
+const NETWORK_CITIES_SOURCE_ID = 'interrail-network-cities';
+const NETWORK_STAR_ICON = 'interrail-network-star';
+const NETWORK_LAYER_IDS = [
+  'interrail-network-rail',
+  'interrail-network-bus',
+  'interrail-network-ferry',
+  'interrail-network-cities-regular',
+  'interrail-network-cities-regular-labels',
+  'interrail-network-cities-popular',
+] as const;
+const NETWORK_CLICK_LAYER_IDS = [
+  'interrail-network-cities-popular',
+  'interrail-network-cities-regular',
+  'interrail-network-cities-regular-labels',
+] as const;
+const EUROPE_BOUNDS: [[number, number], [number, number]] = [
+  [-10, 36],
+  [30, 62],
+];
 
 function hasWebGl(): boolean {
   try {
@@ -161,6 +193,36 @@ export const LENGTH_STYLES = [
 ] as const;
 
 const OFF_PASS_DASH = [0.6, 1.8];
+const BUS_DASH = [3, 2];
+const FERRY_DASH = [2, 2.5];
+
+function readFeatureCityId(event: MapLayerMouseEvent): string | null {
+  const properties: unknown = event.features?.[0]?.properties;
+  if (typeof properties !== 'object' || properties === null) {
+    return null;
+  }
+  if (!('id' in properties)) {
+    return null;
+  }
+  const value: unknown = properties.id;
+  return typeof value === 'string' ? value : null;
+}
+
+function networkPopupContent(city: NetworkCity): HTMLElement {
+  const content = document.createElement('div');
+  content.className = 'network-popup';
+  const title = document.createElement('strong');
+  title.textContent = city.popular ? `★ ${city.name}` : city.name;
+  content.append(title);
+  const country = document.createElement('div');
+  country.textContent = networkCitySubtitle(city.country);
+  content.append(country);
+  const hint = document.createElement('div');
+  hint.className = 'network-popup__hint';
+  hint.textContent = 'Click to add as next stop';
+  content.append(hint);
+  return content;
+}
 
 export async function loadMap(
   container: HTMLElement,
@@ -182,7 +244,11 @@ export async function loadMap(
   let features = options.features;
   let styleReady = false;
   let failed = false;
+  let showNetwork = options.showNetwork === true;
+  let networkAdded = false;
+  let lastClickEvent: MouseEvent | null = null;
   const markers: InstanceType<typeof maplibregl.Marker>[] = [];
+  let hoverPopup: InstanceType<typeof maplibregl.Popup> | null = null;
 
   function fail(): void {
     if (!failed) {
@@ -278,6 +344,218 @@ export async function loadMap(
     });
   }
 
+  function fitEurope(duration: number): void {
+    map.fitBounds(EUROPE_BOUNDS, { padding: options.padding ?? 40, maxZoom: 6, duration });
+  }
+
+  function clearNetworkHover(): void {
+    hoverPopup?.remove();
+    map.getCanvas().style.cursor = '';
+  }
+
+  function cityFromEvent(event: MapLayerMouseEvent): NetworkCity | null {
+    const id = readFeatureCityId(event);
+    if (id === null) {
+      return null;
+    }
+    return NETWORK_CITIES_BY_ID.get(id) ?? null;
+  }
+
+  function ensureNetworkLayers(): void {
+    if (networkAdded) {
+      return;
+    }
+    networkAdded = true;
+    const beforeId = `${MARKER_PREFIX}-casing`;
+    const [short, medium, long, bus, ferry] = NETWORK_BAND_STYLES;
+    if (!map.hasImage(NETWORK_STAR_ICON)) {
+      map.addImage(NETWORK_STAR_ICON, createStarIcon(), { pixelRatio: 2 });
+    }
+    map.addSource(NETWORK_LINES_SOURCE_ID, {
+      type: 'geojson',
+      data: networkLineCollection(),
+    });
+    map.addSource(NETWORK_CITIES_SOURCE_ID, {
+      type: 'geojson',
+      data: networkCityCollection(),
+    });
+    const railColor: ExpressionSpecification = [
+      'match',
+      ['get', 'band'],
+      short.band,
+      short.color,
+      medium.band,
+      medium.color,
+      long.band,
+      long.color,
+      '#8a8270',
+    ];
+    map.addLayer(
+      {
+        id: 'interrail-network-rail',
+        type: 'line',
+        source: NETWORK_LINES_SOURCE_ID,
+        filter: ['in', ['get', 'band'], ['literal', [short.band, medium.band, long.band]]],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': railColor,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.6, 7, 2.8],
+          'line-opacity': 0.7,
+        },
+      },
+      beforeId,
+    );
+    map.addLayer(
+      {
+        id: 'interrail-network-bus',
+        type: 'line',
+        source: NETWORK_LINES_SOURCE_ID,
+        filter: ['==', ['get', 'band'], bus.band],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': bus.color,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.4, 7, 2.4],
+          'line-dasharray': BUS_DASH,
+          'line-opacity': 0.75,
+        },
+      },
+      beforeId,
+    );
+    map.addLayer(
+      {
+        id: 'interrail-network-ferry',
+        type: 'line',
+        source: NETWORK_LINES_SOURCE_ID,
+        filter: ['==', ['get', 'band'], ferry.band],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ferry.color,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.4, 7, 2.4],
+          'line-dasharray': FERRY_DASH,
+          'line-opacity': 0.75,
+        },
+      },
+      beforeId,
+    );
+    map.addLayer(
+      {
+        id: 'interrail-network-cities-regular',
+        type: 'circle',
+        source: NETWORK_CITIES_SOURCE_ID,
+        filter: ['==', ['get', 'popular'], false],
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3.5, 7, 5.5],
+          'circle-color': '#fbf7ee',
+          'circle-stroke-color': '#5b5545',
+          'circle-stroke-width': 1.5,
+        },
+      },
+      beforeId,
+    );
+    map.addLayer(
+      {
+        id: 'interrail-network-cities-regular-labels',
+        type: 'symbol',
+        source: NETWORK_CITIES_SOURCE_ID,
+        minzoom: 5.5,
+        filter: ['==', ['get', 'popular'], false],
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': 11,
+          'text-offset': [0, 0.9],
+          'text-anchor': 'top',
+        },
+        paint: {
+          'text-color': '#4a4538',
+          'text-halo-color': '#fbf7ee',
+          'text-halo-width': 1.5,
+        },
+      },
+      beforeId,
+    );
+    map.addLayer(
+      {
+        id: 'interrail-network-cities-popular',
+        type: 'symbol',
+        source: NETWORK_CITIES_SOURCE_ID,
+        filter: ['==', ['get', 'popular'], true],
+        layout: {
+          'icon-image': NETWORK_STAR_ICON,
+          'icon-allow-overlap': true,
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 3, 0.75, 7, 1],
+          'text-field': ['get', 'name'],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, 7, 13],
+          'text-offset': [0, 0.95],
+          'text-anchor': 'top',
+          'text-optional': true,
+        },
+        paint: {
+          'text-color': '#17150f',
+          'text-halo-color': '#fbf7ee',
+          'text-halo-width': 1.8,
+        },
+      },
+      beforeId,
+    );
+
+    for (const layerId of NETWORK_CLICK_LAYER_IDS) {
+      map.on('mouseenter', layerId, (event) => {
+        const city = cityFromEvent(event);
+        if (city === null) {
+          return;
+        }
+        map.getCanvas().style.cursor = 'pointer';
+        hoverPopup ??= new maplibregl.Popup({
+          closeButton: false,
+          closeOnClick: false,
+          offset: 12,
+        });
+        hoverPopup
+          .setLngLat([city.lon, city.lat])
+          .setDOMContent(networkPopupContent(city))
+          .addTo(map);
+      });
+      map.on('mouseleave', layerId, () => {
+        clearNetworkHover();
+      });
+      map.on('click', layerId, (event) => {
+        // Overlapping symbol/circle layers fire separately for the same DOM click.
+        if (lastClickEvent === event.originalEvent) {
+          return;
+        }
+        lastClickEvent = event.originalEvent;
+        const city = cityFromEvent(event);
+        if (city !== null) {
+          options.onSelectNetworkCity?.(city);
+        }
+      });
+    }
+  }
+
+  function applyNetworkVisibility(visible: boolean): void {
+    if (!styleReady) {
+      return;
+    }
+    if (visible) {
+      ensureNetworkLayers();
+      for (const layerId of NETWORK_LAYER_IDS) {
+        map.setLayoutProperty(layerId, 'visibility', 'visible');
+      }
+      if (routeKey(features) === '') {
+        fitEurope(500);
+      }
+      return;
+    }
+    if (networkAdded) {
+      clearNetworkHover();
+      for (const layerId of NETWORK_LAYER_IDS) {
+        map.setLayoutProperty(layerId, 'visibility', 'none');
+      }
+    }
+  }
+
   function fitRoute(nextFeatures: MapFeatureCollection, duration: number): void {
     const view = viewFor(nextFeatures);
     if (view.bounds !== null) {
@@ -291,7 +569,12 @@ export async function loadMap(
   map.on('load', () => {
     styleReady = true;
     addLineLayers(features);
-    fitRoute(features, 0);
+    if (showNetwork) {
+      applyNetworkVisibility(true);
+    }
+    if (!showNetwork || routeKey(features) !== '') {
+      fitRoute(features, 0);
+    }
   });
 
   renderMarkers(features);
@@ -305,11 +588,18 @@ export async function loadMap(
         const nextKey = routeKey(nextFeatures);
         if (nextKey !== stopKey) {
           stopKey = nextKey;
-          fitRoute(nextFeatures, 600);
+          if (!showNetwork) {
+            fitRoute(nextFeatures, 600);
+          }
         }
       }
     },
+    setShowNetwork: (show) => {
+      showNetwork = show;
+      applyNetworkVisibility(show);
+    },
     destroy: () => {
+      hoverPopup?.remove();
       clearMarkers();
       map.remove();
       element.remove();

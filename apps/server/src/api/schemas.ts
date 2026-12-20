@@ -144,6 +144,7 @@ const tripSchema = z.object({
   baseCurrency: currencySchema,
   budgetTotalMinor: safeIntSchema,
   homeCountry: countrySchema,
+  travellers: safeIntSchema,
 });
 type TripOutput = z.output<typeof tripSchema>;
 export const tripResponse: z.ZodType<TripOutput> = tripSchema;
@@ -399,6 +400,7 @@ const budgetTotalsSchema = z.object({
   planned: safeIntSchema,
   booked: safeIntSchema,
   spent: safeIntSchema,
+  spentPerPerson: safeIntSchema,
 });
 
 const budgetSchema = z.object({

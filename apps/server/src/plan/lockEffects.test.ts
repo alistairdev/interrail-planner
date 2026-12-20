@@ -5,7 +5,12 @@ import { todayForSnapshot } from './lockEffects.js';
 
 function snapshot(): PlanSnapshot {
   return {
-    trip: { id: 'trip-1', startDate: asLocalDate('2027-05-01'), budgetTotalMinor: 0 },
+    trip: {
+      id: 'trip-1',
+      startDate: asLocalDate('2027-05-01'),
+      budgetTotalMinor: 0,
+      travellers: 1,
+    },
     pass: null,
     stops: [
       {

@@ -182,6 +182,7 @@ function makePlan(): FullPlan {
       baseCurrency: 'GBP',
       budgetTotalMinor: 150000,
       homeCountry: 'GB',
+      travellers: 1,
     },
     pass: null,
     stops: [
@@ -313,6 +314,7 @@ function makePlan(): FullPlan {
         planned: 0,
         booked: 0,
         spent: 0,
+        spentPerPerson: 0,
       },
     },
     passUsage: null,
@@ -352,6 +354,7 @@ class CostsFakeDataSource implements DataSource {
     this.plan.trip = {
       ...this.plan.trip,
       budgetTotalMinor: input.budgetTotalMinor ?? this.plan.trip.budgetTotalMinor,
+      travellers: input.travellers ?? this.plan.trip.travellers,
       version: this.plan.trip.version + 1,
     };
     return Promise.resolve(this.plan.trip);
@@ -832,6 +835,62 @@ describe('costs page', () => {
       linkedType: 'reservation',
       linkedId: 'res-overdue',
       amount: { amountMinor: 500, currency: 'GBP' },
+    });
+  });
+
+  it('updates traveller count and shows per-person spend and scaled pass/reservation totals', async () => {
+    const user = userEvent.setup();
+    const dataSource = new CostsFakeDataSource();
+    dataSource.plan.trip = { ...dataSource.plan.trip, travellers: 2, budgetTotalMinor: 200000 };
+    dataSource.plan.budget.totals = {
+      ...dataSource.plan.budget.totals,
+      spent: 70000,
+      spentPerPerson: 35000,
+    };
+    dataSource.plan.costs = [
+      makeCost({
+        id: 'cost-pass',
+        stopId: null,
+        category: 'pass',
+        amountMinor: 30000,
+        currency: 'GBP',
+        gbpMinor: 30000,
+        rate: '1',
+        status: 'spent',
+      }),
+    ];
+    renderCosts(dataSource);
+
+    const summary = await screen.findByRole('region', { name: 'Budget summary' });
+    expect(within(summary).getByText(/£1,000\.00 per person/)).toBeTruthy();
+    expect(within(summary).getByText(/£700\.00 \(£350\.00 per person\)/)).toBeTruthy();
+
+    const shared = screen.getByRole('region', { name: 'Costs for Shared' });
+    expect(within(shared).getByText('Total (×2): £600.00')).toBeTruthy();
+    await user.selectOptions(
+      within(within(shared).getByRole('form', { name: 'Add shared cost' })).getByLabelText(
+        'Category',
+      ),
+      'reservation',
+    );
+    expect(
+      within(shared).getByText('Per person — multiplied by 2 travellers in totals.'),
+    ).toBeTruthy();
+
+    const travellersForm = within(summary).getByRole('form', { name: 'Travellers' });
+    const input = within(travellersForm).getByLabelText('Travellers');
+    fireEvent.change(input, { target: { value: '0' } });
+    fireEvent.submit(travellersForm);
+    expect((await within(travellersForm).findByRole('alert')).textContent).toBe(
+      'Travellers must be at least 1',
+    );
+
+    fireEvent.change(input, { target: { value: '3' } });
+    await user.click(within(travellersForm).getByRole('button', { name: 'Save travellers' }));
+    await waitFor(() => {
+      expect(dataSource.updateTripCalls).toEqual([
+        { tripId: 'trip-1', input: { travellers: 3, version: 1 } },
+      ]);
     });
   });
 });

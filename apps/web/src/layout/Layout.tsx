@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useMatch, useNavigate } from 'react-router';
 import { SignOutButton } from '../auth/SignOutButton';
+import { TripCreatorDialog } from '../creator/TripCreatorDialog';
 import { useFullPlan, useTrips, useUndo } from '../data/hooks';
 import { NewTripDialog } from './NewTripDialog';
 
@@ -13,6 +14,7 @@ export function Layout() {
   const undo = useUndo();
   const navigate = useNavigate();
   const [newTripOpen, setNewTripOpen] = useState(false);
+  const [creatorOpen, setCreatorOpen] = useState(false);
 
   const trips = tripsQuery.data ?? [];
   const navTripId = activeTripId ?? trips[0]?.id ?? null;
@@ -70,6 +72,15 @@ export function Layout() {
           type="button"
           className="button-quiet"
           onClick={() => {
+            setCreatorOpen(true);
+          }}
+        >
+          Trip creator
+        </button>
+        <button
+          type="button"
+          className="button-quiet"
+          onClick={() => {
             setNewTripOpen(true);
           }}
         >
@@ -101,6 +112,13 @@ export function Layout() {
         <NewTripDialog
           onClose={() => {
             setNewTripOpen(false);
+          }}
+        />
+      )}
+      {creatorOpen && (
+        <TripCreatorDialog
+          onClose={() => {
+            setCreatorOpen(false);
           }}
         />
       )}

@@ -251,6 +251,7 @@ function makePlan(): FullPlan {
       baseCurrency: 'GBP',
       budgetTotalMinor: 150000,
       homeCountry: 'GB',
+      travellers: 1,
     },
     pass: {
       ...AUDIT,
@@ -307,7 +308,15 @@ function makePlan(): FullPlan {
     ],
     budget: {
       stops: [],
-      totals: { pool: 0, sharedCosts: 0, estimate: 0, planned: 0, booked: 0, spent: 0 },
+      totals: {
+        pool: 0,
+        sharedCosts: 0,
+        estimate: 0,
+        planned: 0,
+        booked: 0,
+        spent: 0,
+        spentPerPerson: 0,
+      },
     },
     passUsage: {
       travelDays: [

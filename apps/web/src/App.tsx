@@ -18,6 +18,7 @@ import { TodayPage } from './today/TodayPage';
 import { PlanPage } from './plan/PlanPage';
 import { SettingsPage } from './settings/SettingsPage';
 import { NewTripDialog } from './layout/NewTripDialog';
+import { TripCreatorDialog } from './creator/TripCreatorDialog';
 import { TripHomePage } from './home/TripHomePage';
 import { useTrips } from './data/hooks';
 
@@ -48,23 +49,41 @@ function HomeRedirect() {
 /** The start page before any trip exists: one clear next step. */
 function FirstTrip() {
   const [open, setOpen] = useState(false);
+  const [creatorOpen, setCreatorOpen] = useState(false);
   return (
     <section className="first-trip">
       <h1>Plan your first trip</h1>
       <p>Start with a name and a budget. Stops, trains and the map follow from there.</p>
-      <button
-        type="button"
-        className="button-primary"
-        onClick={() => {
-          setOpen(true);
-        }}
-      >
-        Start a trip
-      </button>
+      <div className="form-actions">
+        <button
+          type="button"
+          className="button-primary"
+          onClick={() => {
+            setOpen(true);
+          }}
+        >
+          Start a trip
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setCreatorOpen(true);
+          }}
+        >
+          Trip creator
+        </button>
+      </div>
       {open && (
         <NewTripDialog
           onClose={() => {
             setOpen(false);
+          }}
+        />
+      )}
+      {creatorOpen && (
+        <TripCreatorDialog
+          onClose={() => {
+            setCreatorOpen(false);
           }}
         />
       )}

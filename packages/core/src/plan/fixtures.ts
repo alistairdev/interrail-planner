@@ -3,7 +3,12 @@ import type { PlanSnapshot } from './types.js';
 
 // Test-only fictional trip: Vienna, Budapest, Belgrade (night train in), Sofia.
 export const tripSnapshot: PlanSnapshot = {
-  trip: { id: 'trip-1', startDate: asLocalDate('2027-05-01'), budgetTotalMinor: 200000 },
+  trip: {
+    id: 'trip-1',
+    startDate: asLocalDate('2027-05-01'),
+    budgetTotalMinor: 200000,
+    travellers: 1,
+  },
   pass: { travelDays: 7, validity: 'P1M', startDate: asLocalDate('2027-05-01') },
   stops: [
     {
@@ -204,6 +209,7 @@ export const tripSnapshot: PlanSnapshot = {
     {
       id: 'cost-pass',
       stopId: null,
+      category: 'pass',
       gbpMinor: 40000,
       status: 'planned',
       linkedType: 'pass',
@@ -212,6 +218,7 @@ export const tripSnapshot: PlanSnapshot = {
     {
       id: 'cost-vienna-stay',
       stopId: 'stop-vienna',
+      category: 'stay',
       gbpMinor: 30000,
       status: 'booked',
       linkedType: 'stay',
@@ -220,6 +227,7 @@ export const tripSnapshot: PlanSnapshot = {
     {
       id: 'cost-budapest-food',
       stopId: 'stop-budapest',
+      category: 'food',
       gbpMinor: 10000,
       status: 'estimate',
       linkedType: null,
@@ -228,6 +236,7 @@ export const tripSnapshot: PlanSnapshot = {
     {
       id: 'cost-belgrade-activity',
       stopId: 'stop-belgrade',
+      category: 'activity',
       gbpMinor: 5000,
       status: 'planned',
       linkedType: null,
@@ -236,6 +245,7 @@ export const tripSnapshot: PlanSnapshot = {
     {
       id: 'cost-sofia-stay',
       stopId: 'stop-sofia',
+      category: 'stay',
       gbpMinor: 20000,
       status: 'spent',
       linkedType: 'stay',
