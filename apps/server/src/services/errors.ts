@@ -26,6 +26,13 @@ export class UnauthorizedError extends Error {
   }
 }
 
+export class SignInLimitError extends Error {
+  constructor() {
+    super('Too many sign-in attempts. Try again later.');
+    this.name = 'SignInLimitError';
+  }
+}
+
 export class ForbiddenError extends Error {
   constructor(message = 'Forbidden') {
     super(message);

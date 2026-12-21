@@ -3,7 +3,7 @@ import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { schema, type Database } from '@interrail/db';
 import { betterAuth, type Auth, type BetterAuthOptions } from 'better-auth';
 import { uuidv7 } from 'uuidv7';
-import { apiKeyFromHeaders } from './apiKeyHeader.js';
+import { API_KEY_PREFIX, apiKeyFromHeaders } from './apiKeyHeader.js';
 
 const SESSION_EXPIRY_SECONDS = 90 * 24 * 60 * 60;
 const SIGN_IN_WINDOW_SECONDS = 15 * 60;
@@ -58,7 +58,7 @@ export function createAuth(deps: AuthDeps, options: CreateAuthOptions): AuthInst
     },
     plugins: [
       apiKey({
-        defaultPrefix: 'irp_',
+        defaultPrefix: API_KEY_PREFIX,
         requireName: true,
         rateLimit: { enabled: false },
         permissions: {

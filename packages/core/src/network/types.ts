@@ -1,6 +1,10 @@
-export type NetworkMode = 'train' | 'bus' | 'ferry';
+export const NETWORK_MODES = ['train', 'bus', 'ferry'] as const;
 
-export type NetworkBand = 'short' | 'medium' | 'long' | 'bus' | 'ferry';
+export type NetworkMode = (typeof NETWORK_MODES)[number];
+
+export const NETWORK_BANDS = ['short', 'medium', 'long', 'bus', 'ferry'] as const;
+
+export type NetworkBand = (typeof NETWORK_BANDS)[number];
 
 export interface NetworkCity {
   readonly id: string;
@@ -18,7 +22,9 @@ export interface NetworkConnection {
   readonly mode: NetworkMode;
 }
 
-export type TripPace = 'relaxed' | 'balanced' | 'fast';
+export const TRIP_PACES = ['relaxed', 'balanced', 'fast'] as const;
+
+export type TripPace = (typeof TRIP_PACES)[number];
 
 export interface DraftRouteInput {
   readonly countries: readonly string[];

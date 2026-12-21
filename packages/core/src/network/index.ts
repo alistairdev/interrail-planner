@@ -2,6 +2,7 @@ import type { NetworkBand, NetworkConnection } from './types.js';
 
 export { NETWORK_CITIES, NETWORK_CONNECTIONS } from './data.js';
 export { draftRoute } from './draft.js';
+export { NETWORK_BANDS, NETWORK_MODES, TRIP_PACES } from './types.js';
 export { matchNetworkCity, optimiseStopOrder } from './order.js';
 export type {
   DraftLeg,

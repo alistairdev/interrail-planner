@@ -1,4 +1,4 @@
-import { asInstant, asLocalDate, asTimeZoneId, type Instant } from '@interrail/core';
+import { asInstant, asLocalDate, asTimeZoneId, isInstant, type Instant } from '@interrail/core';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -1064,6 +1064,12 @@ describe('API CRUD, locking, versions and ownership', () => {
     const expected: [string, string][] = [
       ['/api/v1/health', 'get'],
       ['/api/v1/openapi.json', 'get'],
+      ['/api/v1/session', 'get'],
+      ['/api/v1/session', 'post'],
+      ['/api/v1/session', 'delete'],
+      ['/api/v1/network', 'get'],
+      ['/api/v1/network/draft-route', 'post'],
+      ['/api/v1/trips/{tripId}/suggested-order', 'get'],
       ['/api/v1/tokens', 'get'],
       ['/api/v1/tokens', 'post'],
       ['/api/v1/tokens/{tokenId}', 'delete'],
@@ -1145,6 +1151,223 @@ describe('API CRUD, locking, versions and ownership', () => {
     for (const [path, method] of expected) {
       expect(spec.paths[path]?.[method], `${method} ${path}`).toBeDefined();
     }
+  });
+
+  it('names every operation and shared type in the OpenAPI spec, for generated clients', async () => {
+    const res = await call(app, 'GET', '/api/v1/openapi.json');
+    const spec = await json<{
+      paths: Record<string, Record<string, { operationId?: string }>>;
+      components: { schemas: Record<string, unknown>; securitySchemes: Record<string, unknown> };
+    }>(res);
+    const ids = Object.values(spec.paths).flatMap((methods) =>
+      Object.values(methods).map((operation) => operation.operationId),
+    );
+    expect(ids).not.toContain(undefined);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(spec.components.schemas).toMatchObject({
+      ErrorResponse: expect.anything() as unknown,
+      FullTrip: expect.anything() as unknown,
+      Trip: expect.anything() as unknown,
+    });
+    expect(spec.components.securitySchemes).toHaveProperty('bearerAuth');
+    expect(JSON.stringify(spec)).not.toContain('allOf');
+  });
+});
+
+describe('app sessions', () => {
+  async function signIn(email: string, password = PASSWORD, ip = nextIp()) {
+    return call(app, 'POST', '/api/v1/session', { body: { email, password }, ip });
+  }
+
+  async function signedInUser() {
+    const account = await makeUser(app);
+    const res = await signIn(account.email);
+    expect(res.status).toBe(201);
+    const body = await json<{
+      token: string;
+      expiresAt: string;
+      user: { id: string; email: string; name: string };
+    }>(res);
+    return { ...account, res, body, token: body.token };
+  }
+
+  it('signs in with a password and reads and writes with the token alone', async () => {
+    const { res, body, token, userId, email } = await signedInUser();
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(body.user).toMatchObject({ id: userId, email });
+    expect(isInstant(body.expiresAt)).toBe(true);
+
+    const created = await call(app, 'POST', '/api/v1/trips', {
+      bearer: token,
+      body: { name: 'Phone trip' },
+    });
+    expect(created.status).toBe(201);
+    const trips = await call(app, 'GET', '/api/v1/trips', { bearer: token });
+    expect(await json<{ name: string }[]>(trips)).toMatchObject([{ name: 'Phone trip' }]);
+    const session = await call(app, 'GET', '/api/v1/session', { bearer: token });
+    expect(await json<{ user: { email: string } }>(session)).toMatchObject({ user: { email } });
+  });
+
+  it('ends only the signed-out session', async () => {
+    const { email, token, cookie } = await signedInUser();
+    const other = await json<{ token: string }>(await signIn(email));
+    expect((await call(app, 'DELETE', '/api/v1/session', { bearer: token })).status).toBe(200);
+    expect((await call(app, 'GET', '/api/v1/trips', { bearer: token })).status).toBe(401);
+    expect((await call(app, 'GET', '/api/v1/trips', { bearer: other.token })).status).toBe(200);
+    expect((await authCall(app, cookie, 'GET', '/api/v1/trips')).status).toBe(200);
+  });
+
+  it('lets the web session sign out a lost phone', async () => {
+    const { token, cookie } = await signedInUser();
+    const revoke = await authCall(app, cookie, 'POST', '/api/v1/auth/revoke-other-sessions', {});
+    expect(revoke.status).toBe(200);
+    expect((await call(app, 'GET', '/api/v1/trips', { bearer: token })).status).toBe(401);
+    expect((await authCall(app, cookie, 'GET', '/api/v1/trips')).status).toBe(200);
+  });
+
+  it('refuses a wrong password, a forged token and a token the cookie would have covered', async () => {
+    const { email, token, cookie } = await signedInUser();
+    expect((await signIn(email, 'wrong')).status).toBe(401);
+    expect((await signIn('not-an-email')).status).toBe(401);
+    expect((await signIn('nobody@example.com')).status).toBe(401);
+    const unsigned = token.split('.')[0] ?? '';
+    for (const bearer of [unsigned, `${unsigned}.forged`, `x; irp.session_token=${token}`]) {
+      const res = await call(app, 'GET', '/api/v1/trips', { bearer, cookie });
+      expect(res.status, bearer).toBe(401);
+    }
+  });
+
+  it('shares the sign-in limit with the web app', async () => {
+    const { email } = await makeUser(app);
+    const ip = '192.0.2.40';
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      expect((await signIn(email, 'wrong', ip)).status).toBe(401);
+      expect((await login(app, email, 'wrong', ip)).res.status).toBe(401);
+    }
+    const blocked = await signIn(email, PASSWORD, ip);
+    expect(blocked.status).toBe(429);
+    expect((await json<ErrorBody>(blocked)).error.code).toBe('sign_in_limit');
+    expect((await signIn(email)).status).toBe(201);
+  });
+
+  it('works with the secure cookie name used in production', async () => {
+    const { email } = await makeUser(app);
+    const production = makeApp(db, clock, 'production');
+    const res = await call(production, 'POST', '/api/v1/session', {
+      body: { email, password: PASSWORD },
+      ip: nextIp(),
+    });
+    expect(res.status).toBe(201);
+    const { token } = await json<{ token: string }>(res);
+    expect((await call(production, 'GET', '/api/v1/trips', { bearer: token })).status).toBe(200);
+  });
+
+  it('keeps API key management and app sign-out to their own kind of session', async () => {
+    const { token, cookie } = await signedInUser();
+    expect((await call(app, 'GET', '/api/v1/tokens', { bearer: token })).status).toBe(403);
+    expect((await authCall(app, cookie, 'DELETE', '/api/v1/session')).status).toBe(403);
+  });
+});
+
+describe('route planning', () => {
+  const CITIES: [string, string, number, number][] = [
+    ['Vienna', 'AT', 48.2, 16.37],
+    ['Paris', 'FR', 48.85, 2.35],
+    ['Budapest', 'HU', 47.5, 19.04],
+    ['Munich', 'DE', 48.14, 11.56],
+  ];
+
+  interface SuggestedOrder {
+    stopIds: string[];
+    changed: boolean;
+    originalMinutes: number;
+    optimisedMinutes: number;
+    savedMinutes: number;
+    legs: { fromStopId: string; toStopId: string }[];
+  }
+
+  it('serves the city network with journey-length bands', async () => {
+    const { cookie } = await makeUser(app);
+    expect((await call(app, 'GET', '/api/v1/network')).status).toBe(401);
+    const res = await authCall(app, cookie, 'GET', '/api/v1/network');
+    expect(res.status).toBe(200);
+    const network = await json<{
+      cities: { id: string }[];
+      connections: { from: string; to: string; band: string }[];
+    }>(res);
+    const ids = new Set(network.cities.map((city) => city.id));
+    expect(ids.has('vienna')).toBe(true);
+    expect(network.connections.length).toBeGreaterThan(0);
+    expect(network.connections.every((row) => ids.has(row.from) && ids.has(row.to))).toBe(true);
+    expect(new Set(network.connections.map((row) => row.band))).toContain('short');
+  });
+
+  it('drafts a route and refuses cities it does not know', async () => {
+    const { cookie } = await makeUser(app);
+    const draft = (body: Record<string, unknown>) =>
+      authCall(app, cookie, 'POST', '/api/v1/network/draft-route', {
+        countries: ['AT', 'HU'],
+        days: 7,
+        pace: 'balanced',
+        ...body,
+      });
+    const res = await draft({ startCityId: 'vienna' });
+    expect(res.status).toBe(200);
+    const route = await json<{
+      stops: { city: { id: string } }[];
+      legs: unknown[];
+      totalNights: number;
+    }>(res);
+    expect(route.stops[0]?.city.id).toBe('vienna');
+    expect(route.legs).toHaveLength(route.stops.length - 1);
+    expect(route.totalNights).toBe(7);
+    expect((await draft({ startCityId: 'atlantis' })).status).toBe(400);
+    expect((await draft({ mustIncludeCityIds: ['atlantis'] })).status).toBe(400);
+    expect((await draft({ days: 61 })).status).toBe(400);
+  });
+
+  it('suggests a quicker stop order that the reorder route accepts', async () => {
+    const { cookie } = await makeUser(app);
+    const trip = await json<IdRow>(
+      await authCall(app, cookie, 'POST', '/api/v1/trips', { name: 'Zigzag' }),
+    );
+    const base = `/api/v1/trips/${trip.id}`;
+    const empty = await json<SuggestedOrder>(
+      await authCall(app, cookie, 'GET', `${base}/suggested-order`),
+    );
+    expect(empty).toMatchObject({ stopIds: [], changed: false });
+
+    const stops: Record<string, string> = {};
+    for (const [position, [city, country, lat, lon]] of CITIES.entries()) {
+      const body = { position, city, country, lat, lon, nights: 2 };
+      const created = await authCall(app, cookie, 'POST', `${base}/stops`, body);
+      stops[city] = (await json<IdRow>(created)).id;
+    }
+    const kept = await json<SuggestedOrder>(
+      await authCall(app, cookie, 'GET', `${base}/suggested-order`),
+    );
+    expect(kept.stopIds[0]).toBe(stops.Vienna);
+    const free = await json<SuggestedOrder>(
+      await authCall(app, cookie, 'GET', `${base}/suggested-order?keepFirst=false`),
+    );
+    const line = [stops.Paris, stops.Munich, stops.Vienna, stops.Budapest];
+    expect([line, [...line].reverse()]).toContainEqual(free.stopIds);
+    expect(free.changed).toBe(true);
+    expect(free.savedMinutes).toBe(free.originalMinutes - free.optimisedMinutes);
+    expect(free.savedMinutes).toBeGreaterThan(0);
+    expect(free.legs.map((leg) => leg.fromStopId)).toEqual(free.stopIds.slice(0, -1));
+
+    const before = await json<IdRow[]>(await authCall(app, cookie, 'GET', `${base}/stops`));
+    expect(before.map((row) => row.id)).not.toEqual(free.stopIds);
+    const applied = await authCall(app, cookie, 'POST', `${base}/stops/reorder`, {
+      stopIds: free.stopIds,
+      syncLegs: true,
+    });
+    expect((await json<IdRow[]>(applied)).map((row) => row.id)).toEqual(free.stopIds);
+
+    const { cookie: stranger } = await makeUser(app);
+    const foreign = await authCall(app, stranger, 'GET', `${base}/suggested-order`);
+    expect(foreign.status).toBe(404);
   });
 });
 

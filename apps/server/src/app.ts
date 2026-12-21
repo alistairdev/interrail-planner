@@ -21,6 +21,7 @@ import {
   NotFoundError,
   RateNeededError,
   RoutingOffError,
+  SignInLimitError,
   UnauthorizedError,
   ValidationError,
   VersionConflictError,
@@ -68,6 +69,9 @@ function handleError(error: Error, c: Context<AppEnv>) {
   }
   if (error instanceof UnauthorizedError) {
     return c.json(errorBody('unauthorized', error.message), 401);
+  }
+  if (error instanceof SignInLimitError) {
+    return c.json(errorBody('sign_in_limit', error.message), 429);
   }
   if (error instanceof ForbiddenError) {
     return c.json(errorBody('forbidden', error.message), 403);

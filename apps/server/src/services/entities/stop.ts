@@ -1,4 +1,4 @@
-import { optimiseStopOrder, timeZoneAt } from '@interrail/core';
+import { optimiseStopOrder, timeZoneAt, type NetworkMode } from '@interrail/core';
 import { leg, pass, segment, stop, type Stop } from '@interrail/db';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { insertRow, runChangeSet, softDeleteRow, updateRow } from '../changeSet.js';
@@ -233,4 +233,36 @@ export async function reorderStops(
     }
     return ordered;
   });
+}
+
+export interface SuggestedStopOrder {
+  stopIds: string[];
+  changed: boolean;
+  originalMinutes: number;
+  optimisedMinutes: number;
+  savedMinutes: number;
+  legs: { fromStopId: string; toStopId: string; minutes: number; mode: NetworkMode }[];
+}
+
+export async function suggestStopOrder(
+  ctx: ServiceContext,
+  tripId: string,
+  keepFirst: boolean,
+): Promise<SuggestedStopOrder> {
+  const stops = (await listStops(ctx, tripId)).sort((a, b) => a.position - b.position);
+  const { ordered, legs, changed, originalMinutes, optimisedMinutes, savedMinutes } =
+    optimiseStopOrder(stops, { fixedStartId: keepFirst ? stops[0]?.id : null });
+  return {
+    stopIds: ordered.map((row) => row.id),
+    changed,
+    originalMinutes,
+    optimisedMinutes,
+    savedMinutes,
+    legs: legs.map(({ fromId, toId, minutes, mode }) => ({
+      fromStopId: fromId,
+      toStopId: toId,
+      minutes,
+      mode,
+    })),
+  };
 }

@@ -18,7 +18,7 @@ export interface ApiDeps {
 }
 
 export interface AuthInfo {
-  kind: 'session' | 'api-key';
+  kind: 'session' | 'app-session' | 'api-key';
   userId: string;
   actor: string;
 }

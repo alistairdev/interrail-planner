@@ -4,9 +4,11 @@ import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { normalizeTimestamps } from '../instant.js';
 import { asTimeZoneId } from '@interrail/core';
 import type { Station } from '@interrail/routing';
+import { readAppSession, signInApp, signOutApp } from '../auth/appSession.js';
+import { draftNetworkRoute, loadNetwork } from '../plan/network.js';
 import { dryRunLockedChange, isTrue } from './locked.js';
 import type { ApiDeps, AppEnv } from './context.js';
-import { requireAuth, requireSession } from './middleware.js';
+import { requireAppSession, requireAuth, requireSession } from './middleware.js';
 import {
   actualParams,
   actualResponse,
@@ -28,6 +30,7 @@ import {
   createStopBody,
   createTokenBody,
   createTripBody,
+  binarySchema,
   confirmQuery,
   errorResponses,
   fileErrorResponses,
@@ -87,6 +90,16 @@ import {
   updateStayBody,
   updateStopBody,
   updateTripBody,
+  draftRouteBody,
+  draftRouteResponse,
+  networkResponse,
+  sessionResponse,
+  signedInResponse,
+  signedOutResponse,
+  signInBody,
+  storedFileContent,
+  suggestedOrderResponse,
+  suggestStopOrderQuery,
 } from './schemas.js';
 import type { StayCancelInfo } from '../plan/lockEffects.js';
 import type { Clock } from '../clock.js';
@@ -159,6 +172,7 @@ import {
   reorderStops,
   replaceSegments,
   setCostActual,
+  suggestStopOrder,
   undoLatest,
   updateCost,
   updateLeg,
@@ -317,9 +331,11 @@ function responseBody<TSchema extends z.ZodType>(
 }
 
 const healthRoute = createRoute({
+  operationId: 'getHealth',
   method: 'get',
   path: '/api/v1/health',
   tags: ['health'],
+  security: [],
   responses: {
     200: jsonResponse('Service is healthy', healthSchema),
     503: jsonResponse('Service is unhealthy', healthSchema),
@@ -327,13 +343,49 @@ const healthRoute = createRoute({
 });
 
 const openapiRoute = createRoute({
+  operationId: 'getOpenApiDocument',
   method: 'get',
   path: '/api/v1/openapi.json',
   tags: ['openapi'],
+  security: [],
   responses: { 200: okResponse(openApiSchema), ...errorResponses },
 });
 
+const signInRoute = createRoute({
+  operationId: 'signIn',
+  method: 'post',
+  path: '/api/v1/session',
+  tags: ['session'],
+  summary: 'Sign in an app that cannot use cookies',
+  description:
+    'Send the returned token as `Authorization: Bearer <token>`. Using it extends its expiry.',
+  security: [],
+  request: {
+    body: { content: { 'application/json': { schema: signInBody } }, required: true },
+  },
+  responses: { 201: createdResponse(signedInResponse), ...errorResponses },
+});
+
+const getSessionRoute = createRoute({
+  operationId: 'getSession',
+  method: 'get',
+  path: '/api/v1/session',
+  tags: ['session'],
+  middleware: [requireAuth, requireAppSession],
+  responses: { 200: okResponse(sessionResponse), ...errorResponses },
+});
+
+const signOutRoute = createRoute({
+  operationId: 'signOut',
+  method: 'delete',
+  path: '/api/v1/session',
+  tags: ['session'],
+  middleware: [requireAuth, requireAppSession],
+  responses: { 200: okResponse(signedOutResponse), ...errorResponses },
+});
+
 const listTokensRoute = createRoute({
+  operationId: 'listTokens',
   method: 'get',
   path: '/api/v1/tokens',
   tags: ['tokens'],
@@ -342,6 +394,7 @@ const listTokensRoute = createRoute({
 });
 
 const createTokenRoute = createRoute({
+  operationId: 'createToken',
   method: 'post',
   path: '/api/v1/tokens',
   tags: ['tokens'],
@@ -353,6 +406,7 @@ const createTokenRoute = createRoute({
 });
 
 const revokeTokenRoute = createRoute({
+  operationId: 'revokeToken',
   method: 'delete',
   path: '/api/v1/tokens/{tokenId}',
   tags: ['tokens'],
@@ -362,6 +416,7 @@ const revokeTokenRoute = createRoute({
 });
 
 const listTripsRoute = createRoute({
+  operationId: 'listTrips',
   method: 'get',
   path: '/api/v1/trips',
   tags: ['trips'],
@@ -370,6 +425,7 @@ const listTripsRoute = createRoute({
 });
 
 const createTripRoute = createRoute({
+  operationId: 'createTrip',
   method: 'post',
   path: '/api/v1/trips',
   tags: ['trips'],
@@ -381,6 +437,7 @@ const createTripRoute = createRoute({
 });
 
 const getTripRoute = createRoute({
+  operationId: 'getTrip',
   method: 'get',
   path: '/api/v1/trips/{tripId}',
   tags: ['trips'],
@@ -390,6 +447,7 @@ const getTripRoute = createRoute({
 });
 
 const updateTripRoute = createRoute({
+  operationId: 'updateTrip',
   method: 'patch',
   path: '/api/v1/trips/{tripId}',
   tags: ['trips'],
@@ -402,6 +460,7 @@ const updateTripRoute = createRoute({
 });
 
 const deleteTripRoute = createRoute({
+  operationId: 'deleteTrip',
   method: 'delete',
   path: '/api/v1/trips/{tripId}',
   tags: ['trips'],
@@ -411,6 +470,7 @@ const deleteTripRoute = createRoute({
 });
 
 const fullTripRoute = createRoute({
+  operationId: 'getFullTrip',
   method: 'get',
   path: '/api/v1/trips/{tripId}/full',
   tags: ['trips'],
@@ -420,6 +480,7 @@ const fullTripRoute = createRoute({
 });
 
 const exportTripPdfRoute = createRoute({
+  operationId: 'exportTripPdf',
   method: 'get',
   path: '/api/v1/trips/{tripId}/export.pdf',
   tags: ['trips'],
@@ -428,7 +489,7 @@ const exportTripPdfRoute = createRoute({
   responses: {
     200: {
       description: 'The trip as a PDF',
-      content: { 'application/pdf': { schema: z.string() } },
+      content: { 'application/pdf': { schema: binarySchema } },
     },
     ...errorResponses,
   },
@@ -444,6 +505,7 @@ const uploadSizeLimit = bodyLimit({
 });
 
 const createFileRoute = createRoute({
+  operationId: 'createFile',
   method: 'post',
   path: '/api/v1/files',
   tags: ['files'],
@@ -452,6 +514,7 @@ const createFileRoute = createRoute({
 });
 
 const getFileRoute = createRoute({
+  operationId: 'getFile',
   method: 'get',
   path: '/api/v1/files/{fileId}',
   tags: ['files'],
@@ -460,13 +523,14 @@ const getFileRoute = createRoute({
   responses: {
     200: {
       description: 'The stored file',
-      content: { 'application/octet-stream': { schema: z.string() } },
+      content: storedFileContent,
     },
     ...errorResponses,
   },
 });
 
 const undoRoute = createRoute({
+  operationId: 'undo',
   method: 'post',
   path: '/api/v1/undo',
   tags: ['undo'],
@@ -475,6 +539,7 @@ const undoRoute = createRoute({
 });
 
 const getPassRoute = createRoute({
+  operationId: 'getPass',
   method: 'get',
   path: '/api/v1/trips/{tripId}/pass',
   tags: ['pass'],
@@ -484,6 +549,7 @@ const getPassRoute = createRoute({
 });
 
 const createPassRoute = createRoute({
+  operationId: 'createPass',
   method: 'post',
   path: '/api/v1/trips/{tripId}/pass',
   tags: ['pass'],
@@ -496,6 +562,7 @@ const createPassRoute = createRoute({
 });
 
 const updatePassRoute = createRoute({
+  operationId: 'updatePass',
   method: 'patch',
   path: '/api/v1/trips/{tripId}/pass',
   tags: ['pass'],
@@ -508,6 +575,7 @@ const updatePassRoute = createRoute({
 });
 
 const deletePassRoute = createRoute({
+  operationId: 'deletePass',
   method: 'delete',
   path: '/api/v1/trips/{tripId}/pass',
   tags: ['pass'],
@@ -517,6 +585,7 @@ const deletePassRoute = createRoute({
 });
 
 const listPlacesRoute = createRoute({
+  operationId: 'listPlaces',
   method: 'get',
   path: '/api/v1/places',
   tags: ['places'],
@@ -525,6 +594,7 @@ const listPlacesRoute = createRoute({
 });
 
 const createPlaceRoute = createRoute({
+  operationId: 'createPlace',
   method: 'post',
   path: '/api/v1/places',
   tags: ['places'],
@@ -536,6 +606,7 @@ const createPlaceRoute = createRoute({
 });
 
 const getPlaceRoute = createRoute({
+  operationId: 'getPlace',
   method: 'get',
   path: '/api/v1/places/{placeId}',
   tags: ['places'],
@@ -545,6 +616,7 @@ const getPlaceRoute = createRoute({
 });
 
 const updatePlaceRoute = createRoute({
+  operationId: 'updatePlace',
   method: 'patch',
   path: '/api/v1/places/{placeId}',
   tags: ['places'],
@@ -557,6 +629,7 @@ const updatePlaceRoute = createRoute({
 });
 
 const deletePlaceRoute = createRoute({
+  operationId: 'deletePlace',
   method: 'delete',
   path: '/api/v1/places/{placeId}',
   tags: ['places'],
@@ -566,6 +639,7 @@ const deletePlaceRoute = createRoute({
 });
 
 const mergePlaceRoute = createRoute({
+  operationId: 'mergePlaces',
   method: 'post',
   path: '/api/v1/places/{keepId}/merge',
   tags: ['places'],
@@ -578,6 +652,7 @@ const mergePlaceRoute = createRoute({
 });
 
 const listStopsRoute = createRoute({
+  operationId: 'listStops',
   method: 'get',
   path: '/api/v1/trips/{tripId}/stops',
   tags: ['stops'],
@@ -587,6 +662,7 @@ const listStopsRoute = createRoute({
 });
 
 const createStopRoute = createRoute({
+  operationId: 'createStop',
   method: 'post',
   path: '/api/v1/trips/{tripId}/stops',
   tags: ['stops'],
@@ -599,6 +675,7 @@ const createStopRoute = createRoute({
 });
 
 const getStopRoute = createRoute({
+  operationId: 'getStop',
   method: 'get',
   path: '/api/v1/trips/{tripId}/stops/{stopId}',
   tags: ['stops'],
@@ -608,6 +685,7 @@ const getStopRoute = createRoute({
 });
 
 const updateStopRoute = createRoute({
+  operationId: 'updateStop',
   method: 'patch',
   path: '/api/v1/trips/{tripId}/stops/{stopId}',
   tags: ['stops'],
@@ -620,6 +698,7 @@ const updateStopRoute = createRoute({
 });
 
 const deleteStopRoute = createRoute({
+  operationId: 'deleteStop',
   method: 'delete',
   path: '/api/v1/trips/{tripId}/stops/{stopId}',
   tags: ['stops'],
@@ -629,6 +708,7 @@ const deleteStopRoute = createRoute({
 });
 
 const moveStopRoute = createRoute({
+  operationId: 'moveStop',
   method: 'post',
   path: '/api/v1/trips/{tripId}/stops/{stopId}/move',
   tags: ['stops'],
@@ -641,6 +721,7 @@ const moveStopRoute = createRoute({
 });
 
 const reorderStopsRoute = createRoute({
+  operationId: 'reorderStops',
   method: 'post',
   path: '/api/v1/trips/{tripId}/stops/reorder',
   tags: ['stops'],
@@ -652,7 +733,43 @@ const reorderStopsRoute = createRoute({
   responses: { 200: okResponse(z.array(stopResponse)), ...errorResponses },
 });
 
+const suggestStopOrderRoute = createRoute({
+  operationId: 'suggestStopOrder',
+  method: 'get',
+  path: '/api/v1/trips/{tripId}/suggested-order',
+  tags: ['stops'],
+  summary: 'Work out the quickest order for the stops, without changing the trip',
+  description: 'To apply it, send `stopIds` to the reorder route with `syncLegs` set to true.',
+  middleware: [requireAuth],
+  request: { params: tripParams, query: suggestStopOrderQuery },
+  responses: { 200: okResponse(suggestedOrderResponse), ...errorResponses },
+});
+
+const getNetworkRoute = createRoute({
+  operationId: 'getNetwork',
+  method: 'get',
+  path: '/api/v1/network',
+  tags: ['network'],
+  summary: 'Interrail cities and the typical journey times between them',
+  middleware: [requireAuth],
+  responses: { 200: okResponse(networkResponse), ...errorResponses },
+});
+
+const draftRouteRoute = createRoute({
+  operationId: 'draftRoute',
+  method: 'post',
+  path: '/api/v1/network/draft-route',
+  tags: ['network'],
+  summary: 'Draft a route from countries, cities, days and pace, without saving it',
+  middleware: [requireAuth],
+  request: {
+    body: { content: { 'application/json': { schema: draftRouteBody } }, required: true },
+  },
+  responses: { 200: okResponse(draftRouteResponse), ...errorResponses },
+});
+
 const listLegsRoute = createRoute({
+  operationId: 'listLegs',
   method: 'get',
   path: '/api/v1/trips/{tripId}/legs',
   tags: ['legs'],
@@ -662,6 +779,7 @@ const listLegsRoute = createRoute({
 });
 
 const createLegRoute = createRoute({
+  operationId: 'createLeg',
   method: 'post',
   path: '/api/v1/trips/{tripId}/legs',
   tags: ['legs'],
@@ -674,6 +792,7 @@ const createLegRoute = createRoute({
 });
 
 const getLegRoute = createRoute({
+  operationId: 'getLeg',
   method: 'get',
   path: '/api/v1/trips/{tripId}/legs/{legId}',
   tags: ['legs'],
@@ -683,6 +802,7 @@ const getLegRoute = createRoute({
 });
 
 const updateLegRoute = createRoute({
+  operationId: 'updateLeg',
   method: 'patch',
   path: '/api/v1/trips/{tripId}/legs/{legId}',
   tags: ['legs'],
@@ -696,6 +816,7 @@ const updateLegRoute = createRoute({
 });
 
 const deleteLegRoute = createRoute({
+  operationId: 'deleteLeg',
   method: 'delete',
   path: '/api/v1/trips/{tripId}/legs/{legId}',
   tags: ['legs'],
@@ -705,6 +826,7 @@ const deleteLegRoute = createRoute({
 });
 
 const listSegmentsRoute = createRoute({
+  operationId: 'listSegments',
   method: 'get',
   path: '/api/v1/trips/{tripId}/legs/{legId}/segments',
   tags: ['segments'],
@@ -714,6 +836,7 @@ const listSegmentsRoute = createRoute({
 });
 
 const createSegmentRoute = createRoute({
+  operationId: 'createSegment',
   method: 'post',
   path: '/api/v1/trips/{tripId}/legs/{legId}/segments',
   tags: ['segments'],
@@ -726,6 +849,7 @@ const createSegmentRoute = createRoute({
 });
 
 const getSegmentRoute = createRoute({
+  operationId: 'getSegment',
   method: 'get',
   path: '/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}',
   tags: ['segments'],
@@ -735,6 +859,7 @@ const getSegmentRoute = createRoute({
 });
 
 const updateSegmentRoute = createRoute({
+  operationId: 'updateSegment',
   method: 'patch',
   path: '/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}',
   tags: ['segments'],
@@ -748,6 +873,7 @@ const updateSegmentRoute = createRoute({
 });
 
 const replaceSegmentsRoute = createRoute({
+  operationId: 'replaceSegments',
   method: 'put',
   path: '/api/v1/legs/{legId}/segments',
   tags: ['segments'],
@@ -761,6 +887,7 @@ const replaceSegmentsRoute = createRoute({
 });
 
 const deleteSegmentRoute = createRoute({
+  operationId: 'deleteSegment',
   method: 'delete',
   path: '/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}',
   tags: ['segments'],
@@ -770,6 +897,7 @@ const deleteSegmentRoute = createRoute({
 });
 
 const listReservationsRoute = createRoute({
+  operationId: 'listReservations',
   method: 'get',
   path: '/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}/reservations',
   tags: ['reservations'],
@@ -779,6 +907,7 @@ const listReservationsRoute = createRoute({
 });
 
 const createReservationRoute = createRoute({
+  operationId: 'createReservation',
   method: 'post',
   path: '/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}/reservations',
   tags: ['reservations'],
@@ -791,6 +920,7 @@ const createReservationRoute = createRoute({
 });
 
 const getReservationRoute = createRoute({
+  operationId: 'getReservation',
   method: 'get',
   path: '/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}/reservations/{reservationId}',
   tags: ['reservations'],
@@ -800,6 +930,7 @@ const getReservationRoute = createRoute({
 });
 
 const updateReservationRoute = createRoute({
+  operationId: 'updateReservation',
   method: 'patch',
   path: '/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}/reservations/{reservationId}',
   tags: ['reservations'],
@@ -816,6 +947,7 @@ const updateReservationRoute = createRoute({
 });
 
 const deleteReservationRoute = createRoute({
+  operationId: 'deleteReservation',
   method: 'delete',
   path: '/api/v1/trips/{tripId}/legs/{legId}/segments/{segmentId}/reservations/{reservationId}',
   tags: ['reservations'],
@@ -825,6 +957,7 @@ const deleteReservationRoute = createRoute({
 });
 
 const listStaysRoute = createRoute({
+  operationId: 'listStays',
   method: 'get',
   path: '/api/v1/trips/{tripId}/stops/{stopId}/stays',
   tags: ['stays'],
@@ -834,6 +967,7 @@ const listStaysRoute = createRoute({
 });
 
 const createStayRoute = createRoute({
+  operationId: 'createStay',
   method: 'post',
   path: '/api/v1/trips/{tripId}/stops/{stopId}/stays',
   tags: ['stays'],
@@ -846,6 +980,7 @@ const createStayRoute = createRoute({
 });
 
 const getStayRoute = createRoute({
+  operationId: 'getStay',
   method: 'get',
   path: '/api/v1/trips/{tripId}/stops/{stopId}/stays/{stayId}',
   tags: ['stays'],
@@ -855,6 +990,7 @@ const getStayRoute = createRoute({
 });
 
 const updateStayRoute = createRoute({
+  operationId: 'updateStay',
   method: 'patch',
   path: '/api/v1/trips/{tripId}/stops/{stopId}/stays/{stayId}',
   tags: ['stays'],
@@ -868,6 +1004,7 @@ const updateStayRoute = createRoute({
 });
 
 const deleteStayRoute = createRoute({
+  operationId: 'deleteStay',
   method: 'delete',
   path: '/api/v1/trips/{tripId}/stops/{stopId}/stays/{stayId}',
   tags: ['stays'],
@@ -877,6 +1014,7 @@ const deleteStayRoute = createRoute({
 });
 
 const listPlanItemsRoute = createRoute({
+  operationId: 'listPlanItems',
   method: 'get',
   path: '/api/v1/trips/{tripId}/stops/{stopId}/plan-items',
   tags: ['plan-items'],
@@ -886,6 +1024,7 @@ const listPlanItemsRoute = createRoute({
 });
 
 const createPlanItemRoute = createRoute({
+  operationId: 'createPlanItem',
   method: 'post',
   path: '/api/v1/trips/{tripId}/stops/{stopId}/plan-items',
   tags: ['plan-items'],
@@ -898,6 +1037,7 @@ const createPlanItemRoute = createRoute({
 });
 
 const getPlanItemRoute = createRoute({
+  operationId: 'getPlanItem',
   method: 'get',
   path: '/api/v1/trips/{tripId}/stops/{stopId}/plan-items/{planItemId}',
   tags: ['plan-items'],
@@ -907,6 +1047,7 @@ const getPlanItemRoute = createRoute({
 });
 
 const updatePlanItemRoute = createRoute({
+  operationId: 'updatePlanItem',
   method: 'patch',
   path: '/api/v1/trips/{tripId}/stops/{stopId}/plan-items/{planItemId}',
   tags: ['plan-items'],
@@ -919,6 +1060,7 @@ const updatePlanItemRoute = createRoute({
 });
 
 const deletePlanItemRoute = createRoute({
+  operationId: 'deletePlanItem',
   method: 'delete',
   path: '/api/v1/trips/{tripId}/stops/{stopId}/plan-items/{planItemId}',
   tags: ['plan-items'],
@@ -928,6 +1070,7 @@ const deletePlanItemRoute = createRoute({
 });
 
 const listCostsRoute = createRoute({
+  operationId: 'listCosts',
   method: 'get',
   path: '/api/v1/trips/{tripId}/costs',
   tags: ['costs'],
@@ -937,6 +1080,7 @@ const listCostsRoute = createRoute({
 });
 
 const createCostRoute = createRoute({
+  operationId: 'createCost',
   method: 'post',
   path: '/api/v1/trips/{tripId}/costs',
   tags: ['costs'],
@@ -949,6 +1093,7 @@ const createCostRoute = createRoute({
 });
 
 const getCostRoute = createRoute({
+  operationId: 'getCost',
   method: 'get',
   path: '/api/v1/trips/{tripId}/costs/{costId}',
   tags: ['costs'],
@@ -958,6 +1103,7 @@ const getCostRoute = createRoute({
 });
 
 const updateCostRoute = createRoute({
+  operationId: 'updateCost',
   method: 'patch',
   path: '/api/v1/trips/{tripId}/costs/{costId}',
   tags: ['costs'],
@@ -970,6 +1116,7 @@ const updateCostRoute = createRoute({
 });
 
 const deleteCostRoute = createRoute({
+  operationId: 'deleteCost',
   method: 'delete',
   path: '/api/v1/trips/{tripId}/costs/{costId}',
   tags: ['costs'],
@@ -979,6 +1126,7 @@ const deleteCostRoute = createRoute({
 });
 
 const costActualRoute = createRoute({
+  operationId: 'setCostActual',
   method: 'patch',
   path: '/api/v1/costs/{costId}/actual',
   tags: ['costs'],
@@ -991,6 +1139,7 @@ const costActualRoute = createRoute({
 });
 
 const listActualsRoute = createRoute({
+  operationId: 'listActuals',
   method: 'get',
   path: '/api/v1/trips/{tripId}/actuals',
   tags: ['actuals'],
@@ -1000,6 +1149,7 @@ const listActualsRoute = createRoute({
 });
 
 const getActualRoute = createRoute({
+  operationId: 'getActual',
   method: 'get',
   path: '/api/v1/trips/{tripId}/actuals/{actualId}',
   tags: ['actuals'],
@@ -1009,6 +1159,7 @@ const getActualRoute = createRoute({
 });
 
 const createSegmentTakenRoute = createRoute({
+  operationId: 'createSegmentTaken',
   method: 'post',
   path: '/api/v1/trips/{tripId}/actuals/segment-taken',
   tags: ['actuals'],
@@ -1021,6 +1172,7 @@ const createSegmentTakenRoute = createRoute({
 });
 
 const createPlaceVisitedRoute = createRoute({
+  operationId: 'createPlaceVisited',
   method: 'post',
   path: '/api/v1/trips/{tripId}/actuals/place-visited',
   tags: ['actuals'],
@@ -1033,6 +1185,7 @@ const createPlaceVisitedRoute = createRoute({
 });
 
 const createDaySpendRoute = createRoute({
+  operationId: 'createDaySpend',
   method: 'post',
   path: '/api/v1/trips/{tripId}/actuals/day-spend',
   tags: ['actuals'],
@@ -1045,6 +1198,7 @@ const createDaySpendRoute = createRoute({
 });
 
 const deleteActualRoute = createRoute({
+  operationId: 'deleteActual',
   method: 'delete',
   path: '/api/v1/trips/{tripId}/actuals/{actualId}',
   tags: ['actuals'],
@@ -1054,6 +1208,7 @@ const deleteActualRoute = createRoute({
 });
 
 const getFxRatesRoute = createRoute({
+  operationId: 'getFxRates',
   method: 'get',
   path: '/api/v1/fx/rates',
   tags: ['fx'],
@@ -1062,6 +1217,7 @@ const getFxRatesRoute = createRoute({
 });
 
 const createManualRateRoute = createRoute({
+  operationId: 'createManualRate',
   method: 'post',
   path: '/api/v1/fx/manual',
   tags: ['fx'],
@@ -1073,6 +1229,7 @@ const createManualRateRoute = createRoute({
 });
 
 const routingStatusRoute = createRoute({
+  operationId: 'getRoutingStatus',
   method: 'get',
   path: '/api/v1/routing/status',
   tags: ['routing'],
@@ -1081,6 +1238,7 @@ const routingStatusRoute = createRoute({
 });
 
 const routingStationsRoute = createRoute({
+  operationId: 'searchStations',
   method: 'get',
   path: '/api/v1/routing/stations',
   tags: ['routing'],
@@ -1090,6 +1248,7 @@ const routingStationsRoute = createRoute({
 });
 
 const routingJourneysRoute = createRoute({
+  operationId: 'searchJourneys',
   method: 'get',
   path: '/api/v1/routing/journeys',
   tags: ['routing'],
@@ -1119,6 +1278,12 @@ export function createApiApp(deps: ApiDeps) {
     },
   });
 
+  app.openAPIRegistry.registerComponent('securitySchemes', 'bearerAuth', {
+    type: 'http',
+    scheme: 'bearer',
+    description: 'A token from signIn, or an API key',
+  });
+
   app.use('/api/v1/*', async (c, next) => {
     c.set('deps', deps);
     await next();
@@ -1139,11 +1304,31 @@ export function createApiApp(deps: ApiDeps) {
           app.getOpenAPIDocument({
             openapi: '3.0.0',
             info: { title: 'Interrail Planner API', version: '1.0.0' },
+            security: [{ bearerAuth: [] }],
           }),
         ),
         200,
       ),
     )
+    .openapi(signInRoute, async (c) =>
+      c.json(
+        responseBody(
+          signedInResponse,
+          await signInApp(c.var.deps.auth, c.req.raw, c.req.valid('json')),
+        ),
+        201,
+      ),
+    )
+    .openapi(getSessionRoute, async (c) =>
+      c.json(
+        responseBody(sessionResponse, await readAppSession(c.var.deps.auth, c.req.raw.headers)),
+        200,
+      ),
+    )
+    .openapi(signOutRoute, async (c) => {
+      await signOutApp(c.var.deps.auth, c.req.raw.headers);
+      return c.json({ signedOut: true }, 200);
+    })
     .openapi(listTokensRoute, async (c) =>
       c.json(
         responseBody(
@@ -1450,6 +1635,18 @@ export function createApiApp(deps: ApiDeps) {
         200,
       );
     })
+    .openapi(suggestStopOrderRoute, async (c) => {
+      const suggestion = await suggestStopOrder(
+        c.var.serviceContext,
+        c.req.valid('param').tripId,
+        c.req.valid('query').keepFirst !== 'false',
+      );
+      return c.json(responseBody(suggestedOrderResponse, suggestion), 200);
+    })
+    .openapi(getNetworkRoute, (c) => c.json(responseBody(networkResponse, loadNetwork()), 200))
+    .openapi(draftRouteRoute, (c) =>
+      c.json(responseBody(draftRouteResponse, draftNetworkRoute(c.req.valid('json'))), 200),
+    )
     .openapi(listLegsRoute, async (c) =>
       c.json(
         responseBody(

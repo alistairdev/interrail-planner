@@ -1,6 +1,7 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { z } from 'zod';
-import { apiKeyFromHeaders } from '../auth/apiKeyHeader.js';
+import { apiKeyFromHeaders, bearerFromHeaders } from '../auth/apiKeyHeader.js';
+import { readAppSession } from '../auth/appSession.js';
 import { ForbiddenError, UnauthorizedError } from '../services/errors.js';
 import type { AppEnv, AuthInfo } from './context.js';
 
@@ -29,6 +30,12 @@ async function authenticateApiKey(c: Context<AppEnv>, key: string): Promise<Auth
   };
 }
 
+// Browsers never attach a bearer token by themselves, so a write needs no Origin check here.
+async function authenticateAppSession(c: Context<AppEnv>): Promise<AuthInfo> {
+  const session = await readAppSession(c.var.deps.auth, c.req.raw.headers);
+  return { kind: 'app-session', userId: session.user.id, actor: 'user' };
+}
+
 async function authenticateSession(c: Context<AppEnv>): Promise<AuthInfo> {
   const session = await c.var.deps.auth.api.getSession({ headers: c.req.raw.headers });
   if (session === null) {
@@ -47,9 +54,17 @@ async function authenticateSession(c: Context<AppEnv>): Promise<AuthInfo> {
   };
 }
 
+function authenticate(c: Context<AppEnv>): Promise<AuthInfo> {
+  const headers = c.req.raw.headers;
+  const key = apiKeyFromHeaders(headers);
+  if (key !== null) {
+    return authenticateApiKey(c, key);
+  }
+  return bearerFromHeaders(headers) === null ? authenticateSession(c) : authenticateAppSession(c);
+}
+
 export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const key = apiKeyFromHeaders(c.req.raw.headers);
-  const auth = key !== null ? await authenticateApiKey(c, key) : await authenticateSession(c);
+  const auth = await authenticate(c);
   c.set('auth', auth);
   c.set('serviceContext', {
     db: c.var.deps.db,
@@ -63,6 +78,13 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
 export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (c.var.auth.kind !== 'session') {
     throw new ForbiddenError('Session authentication required');
+  }
+  await next();
+};
+
+export const requireAppSession: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (c.var.auth.kind !== 'app-session') {
+    throw new ForbiddenError('App session required');
   }
   await next();
 };

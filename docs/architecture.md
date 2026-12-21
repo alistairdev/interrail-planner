@@ -80,11 +80,21 @@ The screen shows these and repeats the request with `confirm=true`.
 
 Better Auth handles sessions (cookie) and API keys (`Authorization: Bearer irp_…`). Keys are hashed, named and either read-only or read-write. Changes made with a key are recorded under the key's name. Cookie-authenticated writes must come from `APP_ORIGIN`. Sign-up is off: the first user is created with `pnpm setup-user`.
 
+A native app signs in with `POST /api/v1/session` and sends the returned token as `Authorization: Bearer …`. The token is an ordinary session, so it lasts 90 days from last use, shares the web's sign-in limit, and ends with `DELETE /api/v1/session`. Its writes need no Origin check, because a browser never attaches a bearer token by itself. It can't manage API keys.
+
 ## Train lookup
 
 `RoutingProvider` has two methods: one searches stations near a point, one searches journeys. `MotisProvider` implements it for the MOTIS 2 API, which Transitous runs, so pointing it at a self-hosted MOTIS is a config change.
 
 Responses are cached for 24 hours in Postgres. Journey searches are limited per UTC day (720 by default), and only searches that return a usable response count. With no `ROUTING_CONTACT`, lookup is off and legs are entered by hand.
+
+## Route planning
+
+`packages/core/src/network` holds a fixed list of cities and typical journey times. The API serves it at `/api/v1/network`, drafts a route from it at `/api/v1/network/draft-route`, and suggests a quicker stop order at `/api/v1/trips/:id/suggested-order`. None of these change the trip. An app applies a suggested order by sending it to the reorder route.
+
+## API description
+
+`/api/v1/openapi.json` is meant for generating clients. Every operation has an id and shared types have names. Dates and instants are plain strings, so a client doesn't convert them to its own time zone by accident. Nullable objects are described inline, because naming them would add wrapper types to generated code.
 
 ## Files
 

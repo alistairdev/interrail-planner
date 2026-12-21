@@ -22,6 +22,8 @@ import {
   SEGMENT_SOURCES,
   STAY_STATUSES,
 } from '@interrail/db';
+import { NETWORK_BANDS, NETWORK_MODES, TRIP_PACES } from '@interrail/core';
+import { ALLOWED_FILE_TYPES } from '../files/fileType.js';
 import { UUIDV7_PATTERN } from '../services/ids.js';
 import {
   countrySchema,
@@ -114,6 +116,11 @@ export const createPlaceBody = createPlaceSchema;
 export const updatePlaceBody = updatePlaceSchema.extend({ version: versionField });
 export const mergePlaceBody = mergePlaceSchema;
 
+export const signInBody = z.object({
+  email: z.string().min(1),
+  password: z.string().min(1),
+});
+
 export const createTokenBody = z.object({
   name: z.string().min(1),
   scopes: z.array(z.enum(['read', 'write'])).min(1),
@@ -127,6 +134,19 @@ const auditFields = {
   deletedAt: z.string().nullable(),
   version: z.number().int(),
 };
+
+const sessionSchema = z.object({
+  user: z.object({ id: idField, email: z.string(), name: z.string() }).openapi('User'),
+  expiresAt: instantSchema,
+});
+type SessionOutput = z.output<typeof sessionSchema>;
+export const sessionResponse: z.ZodType<SessionOutput> = sessionSchema.openapi('Session');
+
+const signedInSchema = sessionSchema.extend({ token: z.string() });
+type SignedInOutput = z.output<typeof signedInSchema>;
+export const signedInResponse: z.ZodType<SignedInOutput> = signedInSchema.openapi('SignedIn');
+
+export const signedOutResponse = z.object({ signedOut: z.boolean() }).openapi('SignedOut');
 
 export const healthSchema = z.object({ status: z.string(), db: z.string() });
 
@@ -150,7 +170,7 @@ const tripSchema = z.object({
   autoOrganise: z.boolean(),
 });
 type TripOutput = z.output<typeof tripSchema>;
-export const tripResponse: z.ZodType<TripOutput> = tripSchema;
+export const tripResponse: z.ZodType<TripOutput> = tripSchema.openapi('Trip');
 
 const passSchema = z.object({
   ...auditFields,
@@ -167,7 +187,7 @@ const passSchema = z.object({
   notes: z.string().nullable(),
 });
 type PassOutput = z.output<typeof passSchema>;
-export const passResponse: z.ZodType<PassOutput> = passSchema;
+export const passResponse: z.ZodType<PassOutput> = passSchema.openapi('Pass');
 
 const placeSchema = z.object({
   ...auditFields,
@@ -201,24 +221,28 @@ const placeSchema = z.object({
   openingCheckedAt: instantSchema.nullable(),
 });
 type PlaceOutput = z.output<typeof placeSchema>;
-export const placeResponse: z.ZodType<PlaceOutput> = placeSchema;
+export const placeResponse: z.ZodType<PlaceOutput> = placeSchema.openapi('Place');
 
-const placeLinkSchema = z.object({
-  ...auditFields,
-  placeId: idField,
-  url: z.string(),
-  label: z.string().nullable(),
-});
+const placeLinkSchema = z
+  .object({
+    ...auditFields,
+    placeId: idField,
+    url: z.string(),
+    label: z.string().nullable(),
+  })
+  .openapi('PlaceLink');
 
 const placeWithLinksSchema = placeSchema.extend({
   links: z.array(placeLinkSchema),
 });
 type PlaceWithLinksOutput = z.output<typeof placeWithLinksSchema>;
-export const placeWithLinksResponse: z.ZodType<PlaceWithLinksOutput> = placeWithLinksSchema;
+export const placeWithLinksResponse: z.ZodType<PlaceWithLinksOutput> =
+  placeWithLinksSchema.openapi('PlaceWithLinks');
 
 const placeListItemSchema = placeWithLinksSchema.extend({ planned: z.boolean() });
 type PlaceListItemOutput = z.output<typeof placeListItemSchema>;
-export const placeListItemResponse: z.ZodType<PlaceListItemOutput> = placeListItemSchema;
+export const placeListItemResponse: z.ZodType<PlaceListItemOutput> =
+  placeListItemSchema.openapi('PlaceListItem');
 
 const stopSchema = z.object({
   ...auditFields,
@@ -236,7 +260,7 @@ const stopSchema = z.object({
   notes: z.string().nullable(),
 });
 type StopOutput = z.output<typeof stopSchema>;
-export const stopResponse: z.ZodType<StopOutput> = stopSchema;
+export const stopResponse: z.ZodType<StopOutput> = stopSchema.openapi('Stop');
 
 const stopWithDatesSchema = stopSchema.extend({
   arrivalDate: localDateSchema.nullable(),
@@ -255,7 +279,7 @@ const legSchema = z.object({
   chosenOptionRef: z.string().nullable(),
 });
 type LegOutput = z.output<typeof legSchema>;
-export const legResponse: z.ZodType<LegOutput> = legSchema;
+export const legResponse: z.ZodType<LegOutput> = legSchema.openapi('Leg');
 
 const segmentSchema = z.object({
   ...auditFields,
@@ -279,7 +303,7 @@ const segmentSchema = z.object({
   source: z.enum(SEGMENT_SOURCES),
 });
 type SegmentOutput = z.output<typeof segmentSchema>;
-export const segmentResponse: z.ZodType<SegmentOutput> = segmentSchema;
+export const segmentResponse: z.ZodType<SegmentOutput> = segmentSchema.openapi('Segment');
 
 const reservationSchema = z.object({
   ...auditFields,
@@ -294,7 +318,8 @@ const reservationSchema = z.object({
   ticketFileId: idField.nullable(),
 });
 type ReservationOutput = z.output<typeof reservationSchema>;
-export const reservationResponse: z.ZodType<ReservationOutput> = reservationSchema;
+export const reservationResponse: z.ZodType<ReservationOutput> =
+  reservationSchema.openapi('Reservation');
 
 const staySchema = z.object({
   ...auditFields,
@@ -310,7 +335,7 @@ const staySchema = z.object({
   status: z.enum(STAY_STATUSES),
 });
 type StayOutput = z.output<typeof staySchema>;
-export const stayResponse: z.ZodType<StayOutput> = staySchema;
+export const stayResponse: z.ZodType<StayOutput> = staySchema.openapi('Stay');
 
 const planItemSchema = z.object({
   ...auditFields,
@@ -322,7 +347,7 @@ const planItemSchema = z.object({
   booked: z.boolean(),
 });
 type PlanItemOutput = z.output<typeof planItemSchema>;
-export const planItemResponse: z.ZodType<PlanItemOutput> = planItemSchema;
+export const planItemResponse: z.ZodType<PlanItemOutput> = planItemSchema.openapi('PlanItem');
 
 const costSchema = z.object({
   ...auditFields,
@@ -340,7 +365,7 @@ const costSchema = z.object({
   status: z.enum(COST_STATUSES),
 });
 type CostOutput = z.output<typeof costSchema>;
-export const costResponse: z.ZodType<CostOutput> = costSchema;
+export const costResponse: z.ZodType<CostOutput> = costSchema.openapi('Cost');
 
 const fileSchema = z.object({
   ...auditFields,
@@ -350,7 +375,7 @@ const fileSchema = z.object({
   storageKey: z.string(),
 });
 type FileOutput = z.output<typeof fileSchema>;
-export const fileResponse: z.ZodType<FileOutput> = fileSchema;
+export const fileResponse: z.ZodType<FileOutput> = fileSchema.openapi('StoredFile');
 
 const actualSchema = z.object({
   ...auditFields,
@@ -372,62 +397,76 @@ const actualSchema = z.object({
   differentArrivesTz: timeZoneSchema.nullable(),
 });
 type ActualOutput = z.output<typeof actualSchema>;
-export const actualResponse: z.ZodType<ActualOutput> = actualSchema;
+export const actualResponse: z.ZodType<ActualOutput> = actualSchema.openapi('Actual');
 
 const checkSeveritySchema = z.enum(['error', 'warning', 'info']);
 
-const checkResultSchema = z.object({
-  severity: checkSeveritySchema,
-  code: z.string(),
-  message: z.string(),
-  entityRefs: z.array(z.string()),
-});
+const checkResultSchema = z
+  .object({
+    severity: checkSeveritySchema,
+    code: z.string(),
+    message: z.string(),
+    entityRefs: z.array(z.string()),
+  })
+  .openapi('CheckResult');
 
-const budgetStopSchema = z.object({
-  stopId: idField,
-  allocated: safeIntSchema,
-  estimate: safeIntSchema,
-  planned: safeIntSchema,
-  booked: safeIntSchema,
-  spent: safeIntSchema,
-  projected: safeIntSchema,
-  remaining: safeIntSchema,
-  remainingDays: safeIntSchema,
-  remainingPerDay: safeIntSchema.nullable(),
-  likelyToGoOver: z.boolean(),
-});
+const budgetStopSchema = z
+  .object({
+    stopId: idField,
+    allocated: safeIntSchema,
+    estimate: safeIntSchema,
+    planned: safeIntSchema,
+    booked: safeIntSchema,
+    spent: safeIntSchema,
+    projected: safeIntSchema,
+    remaining: safeIntSchema,
+    remainingDays: safeIntSchema,
+    remainingPerDay: safeIntSchema.nullable(),
+    likelyToGoOver: z.boolean(),
+  })
+  .openapi('BudgetStop');
 
-const budgetTotalsSchema = z.object({
-  pool: safeIntSchema,
-  sharedCosts: safeIntSchema,
-  estimate: safeIntSchema,
-  planned: safeIntSchema,
-  booked: safeIntSchema,
-  spent: safeIntSchema,
-  spentPerPerson: safeIntSchema,
-});
+const budgetTotalsSchema = z
+  .object({
+    pool: safeIntSchema,
+    sharedCosts: safeIntSchema,
+    estimate: safeIntSchema,
+    planned: safeIntSchema,
+    booked: safeIntSchema,
+    spent: safeIntSchema,
+    spentPerPerson: safeIntSchema,
+  })
+  .openapi('BudgetTotals');
 
-const budgetSchema = z.object({
-  stops: z.array(budgetStopSchema),
-  totals: budgetTotalsSchema,
-});
+const budgetSchema = z
+  .object({
+    stops: z.array(budgetStopSchema),
+    totals: budgetTotalsSchema,
+  })
+  .openapi('Budget');
 
-const travelDaySchema = z.object({
-  date: localDateSchema,
-  segmentIds: z.array(z.string()),
-});
+const travelDaySchema = z
+  .object({
+    date: localDateSchema,
+    segmentIds: z.array(z.string()),
+  })
+  .openapi('TravelDay');
 
-const passWarningSchema = z.object({
-  code: z.enum(['too_many_days', 'outside_window', 'estimate', 'no_start_date']),
-  message: z.string(),
-  entityRefs: z.array(z.string()),
-});
+const passWarningSchema = z
+  .object({
+    code: z.enum(['too_many_days', 'outside_window', 'estimate', 'no_start_date']),
+    message: z.string(),
+    entityRefs: z.array(z.string()),
+  })
+  .openapi('PassWarning');
 
-const legPassDeductionSchema = z.object({
-  kind: z.enum(['dated', 'estimated', 'none']),
-  dates: z.array(localDateSchema),
-  days: safeIntSchema,
-});
+const legPassDeductionSchema = z
+  .object({
+    kind: z.enum(['dated', 'estimated', 'none']),
+    dates: z.array(localDateSchema),
+    days: safeIntSchema,
+  })
+  .openapi('LegPassDeduction');
 
 const passUsageSchema = z.object({
   travelDays: z.array(travelDaySchema),
@@ -443,22 +482,28 @@ const passUsageSchema = z.object({
 });
 
 const stayWithPlaceSchema = staySchema.extend({
-  place: placeSchema,
+  place: placeSchema.openapi('Place'),
 });
 
+const fullTripSegmentSchema = segmentSchema
+  .extend({ reservations: z.array(reservationSchema.openapi('Reservation')) })
+  .openapi('FullTripSegment');
+
+// Nullable objects stay inline: OpenAPI 3.0 can only make a named schema nullable by wrapping it in
+// allOf, which client generators turn into an awkward extra type.
 const fullTripSchema = z.object({
-  trip: tripSchema,
+  trip: tripSchema.openapi('Trip'),
   pass: passSchema.nullable(),
-  stops: z.array(stopWithDatesSchema),
+  stops: z.array(stopWithDatesSchema.openapi('FullTripStop')),
   legs: z.array(
-    legSchema.extend({
-      segments: z.array(segmentSchema.extend({ reservations: z.array(reservationSchema) })),
-    }),
+    legSchema.extend({ segments: z.array(fullTripSegmentSchema) }).openapi('FullTripLeg'),
   ),
-  stays: z.array(stayWithPlaceSchema),
-  planItems: z.array(planItemSchema.extend({ place: placeSchema })),
-  costs: z.array(costSchema),
-  actuals: z.array(actualSchema.extend({ segmentDeleted: z.boolean() })),
+  stays: z.array(stayWithPlaceSchema.openapi('FullTripStay')),
+  planItems: z.array(
+    planItemSchema.extend({ place: placeSchema.openapi('Place') }).openapi('FullTripPlanItem'),
+  ),
+  costs: z.array(costSchema.openapi('Cost')),
+  actuals: z.array(actualSchema.extend({ segmentDeleted: z.boolean() }).openapi('FullTripActual')),
   checks: z.array(checkResultSchema),
   budget: budgetSchema,
   passUsage: passUsageSchema.nullable(),
@@ -467,11 +512,11 @@ const fullTripSchema = z.object({
   now: instantSchema,
 });
 type FullTripOutput = z.output<typeof fullTripSchema>;
-export const fullTripResponse: z.ZodType<FullTripOutput> = fullTripSchema;
+export const fullTripResponse: z.ZodType<FullTripOutput> = fullTripSchema.openapi('FullTrip');
 
 const undoSchema = z.object({ changeSetId: idField });
 type UndoOutput = z.output<typeof undoSchema>;
-export const undoResponse: z.ZodType<UndoOutput> = undoSchema;
+export const undoResponse: z.ZodType<UndoOutput> = undoSchema.openapi('UndoResult');
 
 const fxRateSchema = z.object({
   date: localDateSchema,
@@ -481,14 +526,14 @@ const fxRateSchema = z.object({
   source: z.enum(RATE_SOURCES),
 });
 type FxRateOutput = z.output<typeof fxRateSchema>;
-export const fxRateResponse: z.ZodType<FxRateOutput> = fxRateSchema;
+export const fxRateResponse: z.ZodType<FxRateOutput> = fxRateSchema.openapi('FxRate');
 
 const fxRatesSchema = z.object({
-  rates: z.array(fxRateSchema),
+  rates: z.array(fxRateSchema.openapi('FxRate')),
   stale: z.boolean(),
 });
 type FxRatesOutput = z.output<typeof fxRatesSchema>;
-export const fxRatesResponse: z.ZodType<FxRatesOutput> = fxRatesSchema;
+export const fxRatesResponse: z.ZodType<FxRatesOutput> = fxRatesSchema.openapi('FxRates');
 
 const apiKeyPermissionsSchema = z.record(z.string(), z.array(z.string())).nullable();
 
@@ -516,64 +561,171 @@ const apiKeySchema = z.object({
   metadata: z.union([z.string(), z.looseObject({})]).nullable(),
 });
 type ApiKeyOutput = z.output<typeof apiKeySchema>;
-export const apiKeyResponse: z.ZodType<ApiKeyOutput> = apiKeySchema;
+export const apiKeyResponse: z.ZodType<ApiKeyOutput> = apiKeySchema.openapi('ApiKey');
 
 const apiKeyCreatedSchema = apiKeySchema.extend({ token: z.string() });
 type ApiKeyCreatedOutput = z.output<typeof apiKeyCreatedSchema>;
-export const apiKeyCreatedResponse: z.ZodType<ApiKeyCreatedOutput> = apiKeyCreatedSchema;
+export const apiKeyCreatedResponse: z.ZodType<ApiKeyCreatedOutput> =
+  apiKeyCreatedSchema.openapi('CreatedApiKey');
 
-const errorSchema = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string(),
-    details: z.record(z.string(), z.looseObject({})).optional(),
-  }),
-});
+const errorSchema = z
+  .object({
+    error: z.object({
+      code: z.string(),
+      message: z.string(),
+      details: z.record(z.string(), z.looseObject({})).optional(),
+    }),
+  })
+  .openapi('ErrorResponse');
 
 const routingAttributionSchema = z.object({ text: z.string(), url: z.string() });
-export const routingStatusResponse = z.object({
-  enabled: z.boolean(),
-  attribution: routingAttributionSchema,
-});
+export const routingStatusResponse = z
+  .object({
+    enabled: z.boolean(),
+    attribution: routingAttributionSchema,
+  })
+  .openapi('RoutingStatus');
 
-const stationSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  lat: z.number(),
-  lon: z.number(),
-  timeZone: timeZoneSchema,
-});
+const stationSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    lat: z.number(),
+    lon: z.number(),
+    timeZone: timeZoneSchema,
+  })
+  .openapi('Station');
 export const stationResponse = stationSchema;
 
-const zonedInstantSchema = z.object({
-  at: instantSchema,
-  timeZone: timeZoneSchema,
-});
+const zonedInstantSchema = z
+  .object({
+    at: instantSchema,
+    timeZone: timeZoneSchema,
+  })
+  .openapi('ZonedInstant');
 
-const polylineSchema = z.object({
-  encoded: z.string(),
-  precision: z.number().int().positive(),
-});
+const polylineSchema = z
+  .object({
+    encoded: z.string(),
+    precision: z.number().int().positive(),
+  })
+  .openapi('EncodedPolyline');
 
-const journeySegmentSchema = z.object({
-  mode: z.enum(['train', 'bus', 'flight', 'ferry', 'other']),
-  isTrain: z.boolean(),
-  isNight: z.boolean(),
-  operator: z.string().nullable(),
-  serviceName: z.string().nullable(),
-  from: stationSchema,
-  to: stationSchema,
-  departs: zonedInstantSchema,
-  arrives: zonedInstantSchema,
-  geometry: polylineSchema.nullable(),
-});
+const journeySegmentSchema = z
+  .object({
+    mode: z.enum(['train', 'bus', 'flight', 'ferry', 'other']),
+    isTrain: z.boolean(),
+    isNight: z.boolean(),
+    operator: z.string().nullable(),
+    serviceName: z.string().nullable(),
+    from: stationSchema,
+    to: stationSchema,
+    departs: zonedInstantSchema,
+    arrives: zonedInstantSchema,
+    geometry: polylineSchema.nullable(),
+  })
+  .openapi('JourneySegment');
 
 const journeyOptionSchema = z.object({
   id: z.string(),
   segments: z.array(journeySegmentSchema),
 });
 type JourneyOptionOutput = z.output<typeof journeyOptionSchema>;
-export const journeyOptionResponse: z.ZodType<JourneyOptionOutput> = journeyOptionSchema;
+export const journeyOptionResponse: z.ZodType<JourneyOptionOutput> =
+  journeyOptionSchema.openapi('JourneyOption');
+
+const networkModeSchema = z.enum(NETWORK_MODES);
+
+const networkCitySchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    country: countrySchema,
+    lat: z.number(),
+    lon: z.number(),
+    popular: z.boolean(),
+  })
+  .openapi('NetworkCity');
+
+export const networkResponse = z
+  .object({
+    cities: z.array(networkCitySchema),
+    connections: z.array(
+      z
+        .object({
+          from: z.string(),
+          to: z.string(),
+          minutes: safeIntSchema,
+          mode: networkModeSchema,
+          band: z.enum(NETWORK_BANDS),
+        })
+        .openapi('NetworkConnection'),
+    ),
+  })
+  .openapi('Network');
+
+const MAX_DRAFT_DAYS = 60;
+
+export const draftRouteBody = z
+  .object({
+    countries: z.array(countrySchema).max(50),
+    mustIncludeCityIds: z.array(z.string()).max(MAX_DRAFT_DAYS).optional(),
+    startCityId: z.string().optional(),
+    days: z.number().int().min(1).max(MAX_DRAFT_DAYS),
+    pace: z.enum(TRIP_PACES),
+  })
+  .openapi('DraftRouteRequest');
+
+export const draftRouteResponse = z
+  .object({
+    stops: z.array(
+      z.object({ city: networkCitySchema, nights: safeIntSchema }).openapi('DraftStop'),
+    ),
+    legs: z.array(
+      z
+        .object({
+          fromCityId: z.string(),
+          toCityId: z.string(),
+          minutes: safeIntSchema,
+          mode: networkModeSchema,
+        })
+        .openapi('DraftLeg'),
+    ),
+    totalNights: safeIntSchema,
+    totalTravelMinutes: safeIntSchema,
+    autoPickedStart: z.boolean(),
+  })
+  .openapi('DraftRoute');
+
+export const suggestStopOrderQuery = z.object({
+  keepFirst: z.enum(['true', 'false']).optional(),
+});
+
+export const suggestedOrderResponse = z
+  .object({
+    stopIds: z.array(idField),
+    changed: z.boolean(),
+    originalMinutes: safeIntSchema,
+    optimisedMinutes: safeIntSchema,
+    savedMinutes: safeIntSchema,
+    legs: z.array(
+      z
+        .object({
+          fromStopId: idField,
+          toStopId: idField,
+          minutes: safeIntSchema,
+          mode: networkModeSchema,
+        })
+        .openapi('SuggestedLeg'),
+    ),
+  })
+  .openapi('SuggestedOrder');
+
+export const binarySchema = z.string().openapi({ format: 'binary' });
+
+export const storedFileContent = Object.fromEntries(
+  [...ALLOWED_FILE_TYPES].map((mime) => [mime, { schema: binarySchema }]),
+);
 
 export const routingStationsQuery = z
   .object({
