@@ -190,8 +190,8 @@ function pointLabel(feature: MapPointFeature): {
 /** Route line looks by journey length, matched by the map key. */
 export const LENGTH_STYLES = [
   { length: 'short', label: 'Under 3h', color: '#d99a4e', width: 4 },
-  { length: 'medium', label: '3–6h', color: '#b8551f', width: 5 },
-  { length: 'long', label: '6h+', color: '#6e2310', width: 6 },
+  { length: 'medium', label: '3h–5h30', color: '#b8551f', width: 5 },
+  { length: 'long', label: 'Over 5h30', color: '#6e2310', width: 6 },
   { length: 'unknown', label: 'Times not set', color: '#8a8270', width: 4 },
 ] as const;
 

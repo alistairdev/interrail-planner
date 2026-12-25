@@ -6,6 +6,8 @@ export const NETWORK_BANDS = ['short', 'medium', 'long', 'bus', 'ferry'] as cons
 
 export type NetworkBand = (typeof NETWORK_BANDS)[number];
 
+export type JourneyBand = Exclude<NetworkBand, NetworkMode>;
+
 export interface NetworkCity {
   readonly id: string;
   readonly name: string;

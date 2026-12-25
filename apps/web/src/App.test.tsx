@@ -1742,8 +1742,9 @@ describe('trip home', () => {
     });
     expect(networkStates.at(-1)).toBe(true);
     expect(screen.getByText('Popular city')).toBeTruthy();
-    expect(screen.getByText('3h–5h30')).toBeTruthy();
-    expect(screen.getByText('Over 5h30')).toBeTruthy();
+    // Once in the trip's own key and once in the network's: both use the same bands.
+    expect(screen.getAllByText('3h–5h30')).toHaveLength(2);
+    expect(screen.getAllByText('Over 5h30')).toHaveLength(2);
     expect(screen.getByText('Bus')).toBeTruthy();
     expect(screen.getByText('Ferry')).toBeTruthy();
     expect(screen.getByText('Click a city to add stop')).toBeTruthy();

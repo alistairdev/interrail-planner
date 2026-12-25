@@ -66,8 +66,8 @@ describe('journey length', () => {
     expect(journeyLength(null)).toBe('unknown');
     expect(journeyLength(179)).toBe('short');
     expect(journeyLength(180)).toBe('medium');
-    expect(journeyLength(359)).toBe('medium');
-    expect(journeyLength(360)).toBe('long');
+    expect(journeyLength(330)).toBe('medium');
+    expect(journeyLength(331)).toBe('long');
   });
 });
 

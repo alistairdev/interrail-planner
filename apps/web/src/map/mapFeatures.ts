@@ -1,4 +1,4 @@
-import { isInstant, minutesBetween } from '@interrail/core';
+import { isInstant, journeyBand, minutesBetween, type JourneyBand } from '@interrail/core';
 import { decodePolyline } from '@interrail/core';
 import { z } from 'zod';
 
@@ -74,7 +74,7 @@ export interface MapFeaturesOptions {
 }
 
 /** How long a leg takes door to door, in the bands the map key shows. */
-export type JourneyLength = 'short' | 'medium' | 'long' | 'unknown';
+export type JourneyLength = JourneyBand | 'unknown';
 
 interface MapLineProperties {
   kind: 'line';
@@ -86,17 +86,8 @@ interface MapLineProperties {
   onPass: boolean;
 }
 
-const SHORT_MINUTES = 3 * 60;
-const LONG_MINUTES = 6 * 60;
-
 export function journeyLength(minutes: number | null): JourneyLength {
-  if (minutes === null) {
-    return 'unknown';
-  }
-  if (minutes < SHORT_MINUTES) {
-    return 'short';
-  }
-  return minutes < LONG_MINUTES ? 'medium' : 'long';
+  return minutes === null ? 'unknown' : journeyBand(minutes);
 }
 
 function legMinutes(leg: MapPlanLeg): number | null {
